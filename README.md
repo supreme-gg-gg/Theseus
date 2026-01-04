@@ -2,6 +2,8 @@
 
 Theseus is the AI-cohost for Of Sand and Stars (Season 2), a podcast about life and the human condition in technological era. Theseus is experimental and open-source.
 
+<img width="70%" alt="Screenshot 2026-01-03 at 7 00 03 pm" src="https://github.com/user-attachments/assets/d74a71f3-d1de-4a11-8d7c-147900fe50b5" />
+
 ## What Theseus Can Do
 
 1. **Long-form Conversational AI**: Optimized for multi-hour discussions with persistent session and context management.
