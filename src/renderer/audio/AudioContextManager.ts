@@ -7,7 +7,6 @@ export class AudioContextManager {
 
   constructor() {
     // Initialize IPC listeners for incoming audio
-    // @ts-ignore
     window.electronAPI.onAudioChunk((base64Audio: string) => {
       this.playAudioChunk(base64Audio);
     });
@@ -16,9 +15,8 @@ export class AudioContextManager {
   async start() {
     this.nextStartTime = 0;
     this.audioContext = new AudioContext({ sampleRate: 16000 }); // Force 16kHz if possible, or resample
-    await this.audioContext.audioWorklet.addModule(
-      "src/renderer/audio/audio-processor.js",
-    );
+    const workletUrl = new URL("./audio-processor.js", import.meta.url).href;
+    await this.audioContext.audioWorklet.addModule(workletUrl);
 
     try {
       this.stream = await navigator.mediaDevices.getUserMedia({
@@ -34,23 +32,17 @@ export class AudioContextManager {
       const source = this.audioContext.createMediaStreamSource(this.stream);
       this.workletNode = new AudioWorkletNode(
         this.audioContext,
-        "audio-processor",
+        "audio-processor"
       );
 
       this.workletNode.port.onmessage = (event) => {
         const pcmBuffer = event.data;
-        // Convert ArrayBuffer to Base64
         const base64 = this.arrayBufferToBase64(pcmBuffer);
-        // @ts-ignore
         window.electronAPI.sendAudioChunk(base64);
       };
 
       source.connect(this.workletNode);
-      this.workletNode.connect(this.audioContext.destination); // Connect to destination to keep it alive, but maybe mute it to avoid self-hearing?
-      // Actually, we don't want to hear ourselves.
-      // source.connect(workletNode) is enough if worklet returns true.
-      // But some browsers need connection to destination.
-      // Let's disconnect from destination for input path.
+      this.workletNode.connect(this.audioContext.destination);
       this.workletNode.disconnect();
     } catch (err) {
       console.error("Error accessing microphone:", err);
@@ -72,7 +64,7 @@ export class AudioContextManager {
     const buffer = this.audioContext.createBuffer(
       1,
       float32Array.length,
-      24000,
+      24000
     ); // Gemini output is often 24kHz
     buffer.copyToChannel(float32Array, 0);
 

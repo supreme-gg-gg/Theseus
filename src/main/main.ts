@@ -1,3 +1,4 @@
+import "dotenv/config";
 import { app, BrowserWindow, ipcMain } from "electron";
 import path from "node:path";
 import {
@@ -9,8 +10,9 @@ import {
   Behavior,
   FunctionResponseScheduling,
   FunctionResponse,
+  StartSensitivity,
+  EndSensitivity,
 } from "@google/genai";
-import { spawn } from "child_process";
 
 // --- Configuration ---
 const GEMINI_API_KEY = process.env.GEMINI_API_KEY || "";
@@ -42,6 +44,10 @@ const tools: any[] = [
               description: "The content or data found.",
             },
             source_url: { type: Type.STRING, description: "Source URL." },
+            image_url: {
+              type: Type.STRING,
+              description: "Optional URL for an image to display.",
+            },
           },
           required: ["title", "data", "source_url"],
         },
@@ -71,7 +77,7 @@ const tools: any[] = [
   },
 ];
 
-const systemInstruction = `You are a "Silent Researcher" AI Podcast Assistant name Gemini.
+const systemInstruction = `You are a "Silent Researcher" AI Podcast Assistant name Theseus.
 Your goal is to listen passively to the conversation and provide real-time, proactive research.
 
 CRITICAL: You can perform actions without speaking and without the host asking you a question.
@@ -82,7 +88,8 @@ CRITICAL: You can perform actions without speaking and without the host asking y
 Do NOT speak unless:
 1. A factual error is detected (speak briefly to correct it).
 2. You have a piece of information so vital it needs to be said aloud.
-3. The host explicitly asks "Gemini, [question]".
+3. The host explicitly asks "Theseus, [question]".
+4. The guests mentioned that they're not certain about something, like "don't quote me on that", then you should interrupt and support them
 
 You may call any tools at any time, even when you're not speaking and just listening passively.
 Before you talk about your research findings, always call the 'display_research_card' tool to show them first.
@@ -129,6 +136,15 @@ async function connectToGemini() {
     },
     sessionResumption: {
       handle: currentSessionHandle || undefined,
+    },
+    // Reduce VAD sensitivity to minimize interruptions from background noise
+    realtimeInputConfig: {
+      automaticActivityDetection: {
+        startOfSpeechSensitivity: StartSensitivity.START_SENSITIVITY_LOW,
+        endOfSpeechSensitivity: EndSensitivity.END_SENSITIVITY_LOW,
+        prefixPaddingMs: 100,
+        silenceDurationMs: 300,
+      },
     },
   };
 
@@ -281,12 +297,15 @@ function handleGeminiMessage(message: LiveServerMessage) {
     }
 
     if (functionResponses.length > 0) {
-      mainWindow?.webContents.send("model-event", {
-        timestamp: Date.now(),
-        type: "tool-call",
-        name: "display_research_card",
-        status: "executing",
-      });
+      // Emit an event for each function call with its actual name
+      for (const fr of functionResponses) {
+        mainWindow?.webContents.send("model-event", {
+          timestamp: Date.now(),
+          type: "tool-call",
+          name: fr.name,
+          status: "executing",
+        });
+      }
       session.sendToolResponse({ functionResponses });
     }
   }

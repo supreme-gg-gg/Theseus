@@ -1,21 +1,36 @@
 # Theseus, the AI Podcast Co-Host
 
-Theseus is the experimental AI-cohost for Of Sand and Stars (Season 2), a podcast about life and the human condition in technological era. Theseus is the experimental, open-source version of EverythingHuman's AI conversational agent, expected to launch for production and commercial use in 2026 Q1.
+Theseus is the AI-cohost for Of Sand and Stars (Season 2), a podcast about life and the human condition in technological era. Theseus is experimental and open-source.
 
-## Features
+## What Theseus Can Do
 
-- Google's Gemini Live API to provide real-time research and insights during a podcast conversation
-- Perform actions in the background like research, presenting findings and ideas, showing URL contents, etc.
-- Take notes and organise ideas discussed in the conversation, suggest topics and directions to explore
-- Optimized for long-form conversation lasting up to hours with session resumption, long-context, and context compression
+1. **Long-form Conversational AI**: Optimized for multi-hour discussions with persistent session and context management.
+2. **Real-time Research & Fact-checking**: Delivers background insights, multimedia, and proactive sourced corrections.
+3. **Dynamic Ideation & Note-taking**: Organizes conversation threads and suggests new topics to explore.
 
-## Installation
+## Why We Built Theseus
 
-- Clone the repository
+During Season 1, manual research often impeded the flow of deep discussion, leaving spontaneous topics without the necessary context or depth. We built Theseus to automate this process, providing real-time insights so hosts can stay fully engaged in the conversation.
+
+The project's mission is to leverage audio-native models, search grounding, and computer use to enrich in-person dialogue and enhance podcast production without sacrificing quality.
+
+## Limitations
+
+Gemini Live API's server-side VAD cancels pending tasks and model response streaming if a speaker interrupts, which makes the AI co-host less responsive. A potential solution could be implementing client-side VAD to allow background processing during speech. We welcome community contributions on this as Gemini Live API is quite new.
+
+## Usage
+
 - Install dependencies: `npm install`
 - Set up environment variables `GEMINI_API_KEY`, in the future we will try to use ephemeral tokens
 - Run the application: `npm run dev`
-- The application will start and open a window with the AI co-host interface
-- Use the interface to interact with the AI co-host
+- This launches the electron application with an interface for the AI co-host
 - Build the application: `npm run build`
 - The application will be built in the `dist` directory
+
+## Testing
+
+We love testing in prod. We have been testing this during our podcast. When developing, you can test with another person or another voice AI agent (e.g. Gemini, ChatGPT) and simulate podcast conversation.
+
+## Contributions
+
+We welcome contributions to the project. This project will always remain open-source, free, and not-for-profit.

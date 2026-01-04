@@ -19,17 +19,20 @@ const EventLogPanel: React.FC = () => {
       (event: ModelEvent) => {
         setEvents((prev) => {
           const lastEvent = prev[prev.length - 1];
-          // Deduplicate consecutive events of the same type
+          // Only deduplicate if same type AND same identifying info (name or message)
+          // This allows consecutive tool calls with different names to show up
           if (
             lastEvent &&
             lastEvent.type === event.type &&
+            lastEvent.name === event.name &&
+            lastEvent.message === event.message &&
             event.type !== "raw"
           ) {
             return prev;
           }
           return [...prev, event];
         });
-      },
+      }
     );
 
     return () => {

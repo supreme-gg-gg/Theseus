@@ -1,9 +1,11 @@
 import React, { useEffect, useState } from "react";
+import ReactMarkdown from "react-markdown";
 
 interface ResearchItem {
   title: string;
   data: string;
   source_url: string;
+  image_url?: string;
   timestamp: number;
 }
 
@@ -66,17 +68,77 @@ const ResearchFeed: React.FC<ResearchFeedProps> = ({ onOpenUrl }) => {
           >
             {card.title}
           </h3>
-          <p
+
+          {card.image_url && (
+            <div
+              style={{
+                marginBottom: "16px",
+                borderRadius: "8px",
+                overflow: "hidden",
+              }}
+            >
+              <img
+                src={card.image_url}
+                alt={card.title}
+                style={{
+                  width: "100%",
+                  maxHeight: "300px",
+                  objectFit: "cover",
+                  display: "block",
+                }}
+              />
+            </div>
+          )}
+
+          <div
             style={{
               margin: "0 0 16px 0",
               lineHeight: "1.6",
               fontSize: "0.95rem",
               color: "#A9B1D6",
-              whiteSpace: "pre-wrap",
             }}
           >
-            {card.data}
-          </p>
+            <ReactMarkdown
+              components={{
+                p: ({ node, ...props }) => (
+                  <p style={{ margin: "0 0 8px 0" }} {...props} />
+                ),
+                ul: ({ node, ...props }) => (
+                  <ul
+                    style={{ paddingLeft: "20px", margin: "0 0 8px 0" }}
+                    {...props}
+                  />
+                ),
+                ol: ({ node, ...props }) => (
+                  <ol
+                    style={{ paddingLeft: "20px", margin: "0 0 8px 0" }}
+                    {...props}
+                  />
+                ),
+                li: ({ node, ...props }) => (
+                  <li style={{ marginBottom: "4px" }} {...props} />
+                ),
+                strong: ({ node, ...props }) => (
+                  <strong
+                    style={{ color: "var(--color-desert-sand)" }}
+                    {...props}
+                  />
+                ),
+                a: ({ node, ...props }) => (
+                  <a
+                    style={{
+                      color: "var(--color-starry-blue)",
+                      textDecoration: "underline",
+                    }}
+                    {...props}
+                  />
+                ),
+              }}
+            >
+              {card.data}
+            </ReactMarkdown>
+          </div>
+
           <div style={{ display: "flex", flexWrap: "wrap", gap: "12px" }}>
             {card.source_url.split(",").map((url, i) => {
               const trimmedUrl = url.trim();

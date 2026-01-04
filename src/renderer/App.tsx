@@ -106,7 +106,7 @@ function App() {
                 paddingBottom: "4px",
               }}
             >
-              Of Sand and Stars
+              Theseus
             </h1>
             <span
               style={{
@@ -116,7 +116,7 @@ function App() {
                 fontWeight: 600,
               }}
             >
-              AI AGENT CO-HOST
+              OF SAND AND STARS
             </span>
           </div>
 
