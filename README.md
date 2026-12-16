@@ -9,8 +9,6 @@ Theseus never speaks. You can ask it directly by saying **"Hey Theseus, …"**, 
 
 Everything podcast-specific from the original brief has been removed for this MVP: recording, takes, loudness, export and the episode catalog. The goal is only to test whether transcription + LLM + argument mapping + evidence cards works as an approach.
 
-> ⚠️ **This was written without being compiled.** It was drafted on Linux, where Swift's Apple frameworks aren't available. Expect a few compile errors on the first build. Paste them back to me and I'll fix them.
-
 ---
 
 ## Run it
@@ -131,4 +129,4 @@ These are the questions this v0 is meant to answer. Each item says what to look 
 5. **Restraint.** Proactive cards are capped at one per check and paced, but whether they help or distract is exactly what to judge. Try Quiet versus Balanced.
 6. **Cost.** All calls use Claude Opus 5.5. Prompt caching keeps the repeated transcript cheap, but the map refresh is the biggest cost because it writes the whole map each time. Check the token counter in the ⋯ menu after a test run.
 7. **English only, Mac only, one window.** Cards are not yet mirrored to phones.
-8. **Not compiled yet** (see the top). The build may also show some Swift concurrency warnings. Those are harmless for a test build.
+8. **Build status:** builds cleanly (no errors or warnings) with Xcode 27 / Swift 6.4 on macOS 27. The Claude calls haven't been exercised end to end yet.
