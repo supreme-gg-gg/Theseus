@@ -22,6 +22,11 @@ final class Session: ObservableObject {
     @Published private(set) var pendingQuestions: [String] = []
 
     let dir: URL
+    let clock: SessionClock
+    /// Every line, call, card and map change, for the CLI's events.jsonl.
+    var onEvent: ((EngineEvent) -> Void)?
+    private let fixedConfig: EngineConfig?
+    private var config: EngineConfig { fixedConfig ?? .fromDefaults() }
     private var timer: Timer?
     private var researchInFlight = false
     private var mapInFlight = false
@@ -37,11 +42,9 @@ final class Session: ObservableObject {
     private let mapMinInterval: TimeInterval = 25
     private let mapMinNewWords = 15
     private let askWindow: TimeInterval = 12
-    private var model: String { UserDefaults.standard.string(forKey: "model") ?? ClaudeClient.defaultModel }
-    private var proactiveCardLifetime: Double {
-        let v = UserDefaults.standard.double(forKey: "proactiveCardLifetime")
-        return v > 0 ? v : 90
-    }
+    private var proactiveCardLifetime: Double { config.proactiveCardLifetime }
+    /// CLI --no-map: research cards only.
+    var disableMap = false
 
     // "Hey Theseus" plus common speech-recognition mishearings.
     private static let wake = try! NSRegularExpression(
@@ -59,21 +62,32 @@ final class Session: ObservableObject {
 
     // MARK: Create / open / list
 
-    init(meta: SessionMeta) {
+    /// - dir: where the session is stored (default: under `root`).
+    /// - clock: the app uses real time; the CLI uses a manual or sped-up clock.
+    /// - config: fixed settings (CLI); nil reads Settings on every call (app).
+    /// - tickInterval: how often the scheduler runs on its own; nil means the caller calls `tick()`.
+    init(meta: SessionMeta, dir: URL? = nil, clock: SessionClock = SystemClock(), config: EngineConfig? = nil,
+         tickInterval: TimeInterval? = 2) {
         self.meta = meta
-        dir = Self.root.appendingPathComponent(meta.id, isDirectory: true)
-        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-        timer = Timer.scheduledTimer(withTimeInterval: 2, repeats: true) { [weak self] _ in
-            Task { @MainActor [weak self] in self?.tick() }
+        self.dir = dir ?? Self.root.appendingPathComponent(meta.id, isDirectory: true)
+        self.clock = clock
+        self.fixedConfig = config
+        try? FileManager.default.createDirectory(at: self.dir, withIntermediateDirectories: true)
+        if let tickInterval {
+            timer = Timer.scheduledTimer(withTimeInterval: tickInterval, repeats: true) { [weak self] _ in
+                Task { @MainActor [weak self] in self?.tick() }
+            }
         }
     }
 
-    static func create(title: String = "") -> Session {
+    static func create(title: String = "", dir: URL? = nil, clock: SessionClock = SystemClock(), config: EngineConfig? = nil,
+                       tickInterval: TimeInterval? = 2) -> Session {
         let f = DateFormatter()
         f.dateFormat = "yyyy-MM-dd HH.mm.ss"
         let id = f.string(from: Date())
         let s = Session(meta: SessionMeta(id: id, title: title.isEmpty ? "Discussion \(id)" : title,
-                                          createdAt: Date(), outline: "", proactivity: .balanced))
+                                          createdAt: clock.now(), outline: "", proactivity: .balanced),
+                        dir: dir, clock: clock, config: config, tickInterval: tickInterval)
         s.saveMeta()
         return s
     }
@@ -121,7 +135,7 @@ final class Session: ObservableObject {
 
     /// Hotkey: the next utterance is a question for Theseus.
     func armQuestion() {
-        askArmedUntil = Date().addingTimeInterval(askWindow)
+        askArmedUntil = clock.now().addingTimeInterval(askWindow)
     }
 
     /// A finished utterance from speech recognition, a replay, or typing.
@@ -140,15 +154,16 @@ final class Session: ObservableObject {
             isAsk = true
             let rest = String(text[r]).trimmingCharacters(in: .whitespacesAndNewlines)
             if rest.wordCount >= 3 { question = rest } else { armQuestion() }   // "Hey Theseus" … pause … question
-        } else if let until = askArmedUntil, Date() < until {
+        } else if let until = askArmedUntil, clock.now() < until {
             question = text
             isAsk = true
             askArmedUntil = nil
         }
 
-        let line = TranscriptLine(n: lines.count + 1, at: Date(), text: text, source: source, ask: isAsk)
+        let line = TranscriptLine(n: lines.count + 1, at: clock.now(), text: text, source: source, ask: isAsk)
         lines.append(line)
         Files.appendLine(line, to: dir.appendingPathComponent("transcript.jsonl"))
+        onEvent?(.line(line))
 
         if let question {
             ask(question)
@@ -159,8 +174,12 @@ final class Session: ObservableObject {
 
     // MARK: Scheduler
 
-    private func tick() {
-        let now = Date()
+    /// True while any model call is running or queued.
+    var isBusy: Bool { researchInFlight || mapInFlight || !pendingQuestions.isEmpty }
+
+    /// Run the scheduler once: expire cards, then start a proactive check or a map refresh if due.
+    func tick() {
+        let now = clock.now()
         expireOldCards(now)
         if let until = askArmedUntil, now >= until { askArmedUntil = nil }
         guard now >= backoffUntil else { return }
@@ -169,12 +188,14 @@ final class Session: ObservableObject {
             let newWords = wordsSince(lastResearchLine)
             let hedgeReady = pendingHedge != nil && now.timeIntervalSince(lastResearchAt) > 10
             if hedgeReady || (newWords >= pacing.minWords && now.timeIntervalSince(lastResearchAt) >= pacing.cooldown) {
+                researchInFlight = true
                 Task { await self.proactive() }
             }
         }
 
-        if !mapInFlight, now.timeIntervalSince(lastMapAt) >= mapMinInterval {
+        if !disableMap, !mapInFlight, now.timeIntervalSince(lastMapAt) >= mapMinInterval {
             if wordsSince(lastMapLine) >= mapMinNewWords || (mapDirty && !lines.isEmpty) {
+                mapInFlight = true
                 Task { await self.updateMap() }
             }
         }
@@ -196,23 +217,39 @@ final class Session: ObservableObject {
         if changed { saveCards() }
     }
 
-    // MARK: Claude calls
+    /// Bring the map up to date with every line so far (the CLI calls this at the end of a replay).
+    func flushMap() async {
+        guard !lines.isEmpty, lastMapLine < lines.count || mapDirty else { return }
+        while mapInFlight { try? await Task.sleep(nanoseconds: 100_000_000) }
+        mapInFlight = true
+        await updateMap()
+    }
 
-    private var client: ClaudeClient { ClaudeClient(model: model.isEmpty ? ClaudeClient.defaultModel : model) }
+    // MARK: Model calls
 
-    /// Transcript as content blocks. Older lines go in a block marked for prompt caching;
-    /// it changes only every 40 lines, so most calls read it from the cache.
-    private func transcriptBlocks(_ intro: String) -> [[String: Any]] {
+    /// Transcript plus task. Older lines change only every 40 lines, so providers can cache them.
+    private func promptInput(_ intro: String, task: String) -> PromptInput {
         let cut = (lines.count / 40) * 40
         let fmt: (ArraySlice<TranscriptLine>) -> String = { slice in slice.map { self.format($0) }.joined(separator: "\n") }
-        if cut > 0 {
-            return [
-                ["type": "text", "text": "\(intro)\n<transcript>\n\(fmt(lines[0..<cut]))", "cache_control": ["type": "ephemeral"]] as [String: Any],
-                ["type": "text", "text": "\(fmt(lines[cut...]))\n</transcript>"],
-            ]
+        if lines.isEmpty { return PromptInput(intro: intro, stableLines: "", recentLines: "(nothing said yet)", task: task) }
+        return PromptInput(intro: intro, stableLines: cut > 0 ? fmt(lines[0..<cut]) : "",
+                           recentLines: cut < lines.count ? fmt(lines[cut...]) : "", task: task)
+    }
+
+    /// Wraps a model call with timing and events.
+    private func timed<T>(_ kind: String, _ body: () async throws -> T) async throws -> T {
+        let atLine = lines.count
+        let started = Date()
+        onEvent?(.callStarted(kind: kind, atLine: atLine))
+        do {
+            let r = try await body()
+            onEvent?(.callFinished(kind: kind, atLine: atLine, seconds: Date().timeIntervalSince(started), error: nil))
+            return r
+        } catch {
+            onEvent?(.callFinished(kind: kind, atLine: atLine, seconds: Date().timeIntervalSince(started),
+                                   error: (error as? LLMError)?.message ?? error.localizedDescription))
+            throw error
         }
-        let body = lines.isEmpty ? "(nothing said yet)" : fmt(lines[...])
-        return [["type": "text", "text": "\(intro)\n<transcript>\n\(body)\n</transcript>"]]
     }
 
     private func format(_ l: TranscriptLine) -> String {
@@ -222,24 +259,26 @@ final class Session: ObservableObject {
     }
 
     private func proactive() async {
-        guard meta.proactivity != .off, !researchInFlight else { return }
-        researchInFlight = true
         defer { researchInFlight = false }
+        guard meta.proactivity != .off else { return }
         let hedge = pendingHedge
         pendingHedge = nil
         let from = lastResearchLine
         lastResearchLine = lines.count
-        lastResearchAt = Date()
+        lastResearchAt = clock.now()
         researchState = .working
 
         let newLines = lines.count > from ? lines[from...].map { format($0) }.joined(separator: "\n") : "(nothing new)"
-        let task = Prompts.proactiveTask(proactivity: meta.proactivity, newLines: newLines, cards: cards, map: map, hedge: hedge)
+        let model = config.makeModel()
+        let task = Prompts.proactiveTask(provider: model.provider, proactivity: meta.proactivity, newLines: newLines,
+                                         cards: cards, map: map, hedge: hedge)
         do {
-            let res = try await client.research(
-                system: Prompts.researchSystem(outline: meta.outline),
-                userBlocks: transcriptBlocks("Full transcript of the discussion so far:") + [["type": "text", "text": task]],
-                tools: [Prompts.webSearchTool(maxUses: 3), Prompts.showCardsTool],
-                effort: .low)
+            let res = try await timed("proactive") {
+                try await model.research(
+                    system: Prompts.researchSystem(provider: model.provider, outline: meta.outline),
+                    input: promptInput("Full transcript of the discussion so far:", task: task),
+                    maxSearches: 3, effort: .low)
+            }
             usage = usage + res.usage
             for card in makeCards(res, origin: .proactive, question: nil).prefix(1) { add(card) }
             succeeded { researchState = .idle }
@@ -256,17 +295,19 @@ final class Session: ObservableObject {
             defer {
                 if let i = pendingQuestions.firstIndex(of: question) { pendingQuestions.remove(at: i) }
             }
+            let model = config.makeModel()
             do {
-                let res = try await client.research(
-                    system: Prompts.researchSystem(outline: meta.outline),
-                    userBlocks: transcriptBlocks("Full transcript of the discussion so far:")
-                        + [["type": "text", "text": Prompts.directTask(question: question, cards: cards, map: map)]],
-                    tools: [Prompts.webSearchTool(maxUses: 5), Prompts.showCardsTool],
-                    effort: .medium)
+                let task = Prompts.directTask(provider: model.provider, question: question, cards: cards, map: map)
+                let res = try await timed("ask") {
+                    try await model.research(
+                        system: Prompts.researchSystem(provider: model.provider, outline: meta.outline),
+                        input: promptInput("Full transcript of the discussion so far:", task: task),
+                        maxSearches: 5, effort: .medium)
+                }
                 usage = usage + res.usage
                 let made = makeCards(res, origin: .direct, question: question).prefix(2)
                 if made.isEmpty {
-                    add(Card(id: Self.newId(), createdAt: Date(), origin: .direct, question: question, kind: .answer,
+                    add(Card(id: Self.newId(), createdAt: clock.now(), origin: .direct, question: question, kind: .answer,
                              about: question, headline: "No reliable answer found",
                              detail: "Theseus searched but couldn't find a trustworthy answer.",
                              verdict: .unclear, confidence: .low, sources: []))
@@ -281,27 +322,28 @@ final class Session: ObservableObject {
     }
 
     private func updateMap() async {
-        guard !mapInFlight else { return }
-        mapInFlight = true
         defer { mapInFlight = false }
         mapDirty = false
-        lastMapAt = Date()
+        lastMapAt = clock.now()
         let upTo = lines.count
         mapState = .working
         do {
-            let (data, u) = try await client.structured(
-                system: Prompts.mapSystem(outline: meta.outline),
-                userBlocks: transcriptBlocks("Transcript of the discussion:")
-                    + [["type": "text", "text": Prompts.mapTask(previous: map, cards: cards, lastLine: upTo)]],
-                schema: Prompts.mapSchema,
-                effort: .medium)
+            let model = config.makeModel()
+            let task = Prompts.mapTask(previous: map, cards: cards, lastLine: upTo)
+            let (data, u) = try await timed("map") {
+                try await model.structured(
+                    system: Prompts.mapSystem(outline: meta.outline),
+                    input: promptInput("Transcript of the discussion:", task: task),
+                    schema: Prompts.mapSchema, effort: .medium)
+            }
             usage = usage + u
             guard let dto = try? JSONDecoder().decode(MapDTO.self, from: data) else {
-                throw ClaudeClient.ClaudeError(kind: .format, message: "The argument map came back as invalid JSON.")
+                throw LLMError(kind: .format, message: "The argument map came back as invalid JSON.")
             }
             map = ArgumentMap.sanitized(dto, knownCardIds: Set(cards.map(\.id)))
             lastMapLine = upTo
             Files.writeJSON(map, to: dir.appendingPathComponent("map.json"))
+            onEvent?(.map(map, upToLine: upTo))
             succeeded { mapState = .idle }
         } catch {
             failed(error) { mapState = .error }
@@ -310,20 +352,20 @@ final class Session: ObservableObject {
 
     // MARK: Cards
 
-    private func makeCards(_ res: ClaudeClient.ResearchResult, origin: CardOrigin, question: String?) -> [Card] {
-        guard let data = res.toolInput, let dto = try? JSONDecoder().decode(CardsDTO.self, from: data) else { return [] }
+    private func makeCards(_ res: ResearchResult, origin: CardOrigin, question: String?) -> [Card] {
+        guard let data = res.cardsJSON, let dto = try? JSONDecoder().decode(CardsDTO.self, from: data) else { return [] }
         return (dto.cards ?? []).compactMap { (c: CardsDTO.CardDTO) -> Card? in
             guard let headline = c.headline?.trimmingCharacters(in: .whitespacesAndNewlines), !headline.isEmpty else { return nil }
             let sources: [CardSource] = (c.sources ?? []).compactMap { (s: CardsDTO.CardDTO.SourceDTO) -> CardSource? in
                 guard let url = s.url, url.hasPrefix("http") else { return nil }
                 let title = (s.title ?? "").isEmpty ? hostName(url) : s.title!
-                return CardSource(title: title, url: url, fromSearch: res.searchedURLs[ClaudeClient.normalizeURL(url)] != nil)
+                return CardSource(title: title, url: url, fromSearch: res.searchedURLs[HTTP.normalizeURL(url)] != nil)
             }.prefix(3).map { $0 }
             var confidence = Confidence(rawValue: c.confidence ?? "") ?? .low
             // A card with no source from a real search this turn can't be shown as confident.
             if !sources.contains(where: \.fromSearch) { confidence = .low }
             let nodeId = (c.map_node_id ?? "").trimmingCharacters(in: .whitespaces)
-            return Card(id: Self.newId(), createdAt: Date(), origin: origin, question: question,
+            return Card(id: Self.newId(), createdAt: clock.now(), origin: origin, question: question,
                         kind: CardKind(rawValue: c.kind ?? "") ?? (origin == .direct ? .answer : .factCheck),
                         about: c.about ?? "", headline: headline, detail: c.detail ?? "",
                         verdict: Verdict(rawValue: c.verdict ?? "") ?? .unclear,
@@ -335,6 +377,7 @@ final class Session: ObservableObject {
     private func add(_ card: Card) {
         cards.append(card)
         saveCards()
+        onEvent?(.card(card, atLine: lines.count))
         // Link the evidence into the map right away; the next map refresh keeps it.
         if let nodeId = card.mapNodeId, let i = map.nodes.firstIndex(where: { $0.id == nodeId }) {
             switch card.verdict {
@@ -376,18 +419,18 @@ final class Session: ObservableObject {
 
     private func succeeded(_ update: () -> Void) {
         update()
-        lastOkAt = Date()
+        lastOkAt = clock.now()
     }
 
     private func failed(_ error: Error, _ update: () -> Void) {
         update()
-        let e = error as? ClaudeClient.ClaudeError
+        let e = error as? LLMError
         lastError = e?.message ?? error.localizedDescription
-        lastErrorAt = Date()
+        lastErrorAt = clock.now()
         NSLog("[Theseus] %@", lastError ?? "")
         switch e?.kind {
-        case .rateLimit: backoffUntil = Date().addingTimeInterval(30)
-        case .auth, .noCredentials: backoffUntil = Date().addingTimeInterval(60)
+        case .rateLimit: backoffUntil = clock.now().addingTimeInterval(30)
+        case .auth, .noCredentials: backoffUntil = clock.now().addingTimeInterval(60)
         default: break
         }
     }
@@ -395,4 +438,41 @@ final class Session: ObservableObject {
     private func saveMeta() { Files.writeJSON(meta, to: dir.appendingPathComponent("meta.json")) }
     private func saveCards() { Files.writeJSON(cards, to: dir.appendingPathComponent("cards.json")) }
     private static func newId() -> String { "card-" + UUID().uuidString.prefix(8).lowercased() }
+}
+
+// MARK: - Clock and events
+
+/// The session's sense of time. The app uses the wall clock; the CLI drives a manual clock
+/// so a 10-minute transcript can replay in seconds with the same pacing rules.
+protocol SessionClock: AnyObject {
+    func now() -> Date
+}
+
+final class SystemClock: SessionClock {
+    func now() -> Date { Date() }
+}
+
+/// Time moves only when told to.
+final class ManualClock: SessionClock {
+    private(set) var current: Date
+    init(start: Date = Date()) { current = start }
+    func now() -> Date { current }
+    func advance(_ seconds: TimeInterval) { current = current.addingTimeInterval(max(0, seconds)) }
+    func set(_ date: Date) { if date > current { current = date } }
+}
+
+/// Wall time sped up by a factor.
+final class ScaledClock: SessionClock {
+    private let start = Date()
+    let speed: Double
+    init(speed: Double) { self.speed = max(0.1, speed) }
+    func now() -> Date { start.addingTimeInterval(Date().timeIntervalSince(start) * speed) }
+}
+
+enum EngineEvent {
+    case line(TranscriptLine)
+    case callStarted(kind: String, atLine: Int)
+    case callFinished(kind: String, atLine: Int, seconds: Double, error: String?)
+    case card(Card, atLine: Int)
+    case map(ArgumentMap, upToLine: Int)
 }

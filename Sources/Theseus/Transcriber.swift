@@ -1,14 +1,24 @@
 import AVFoundation
 import Combine
+import CoreMedia
 import Foundation
 import Speech
 
-/// Live speech-to-text using Apple's Speech framework (on-device when the Mac supports it).
+/// One finished utterance from an audio file, with its position in the recording.
+struct TimedUtterance: Sendable, Codable {
+    var text: String
+    var start: Double   // seconds into the recording
+    var end: Double
+}
+
+/// Speech-to-text with Apple's SpeechAnalyzer + SpeechTranscriber (macOS 26+), fully on-device.
 ///
-/// The mic feeds one recognition request at a time. When the partial transcript stops
-/// changing for `pauseToCommit` seconds (someone paused), the text is committed as one
-/// utterance and a fresh request starts. Rotating on pauses keeps each request short,
-/// which avoids the recognizer's time limits and its habit of rewriting older words.
+/// Live mic: audio is converted to the analyzer's format and streamed in. Volatile (in-progress)
+/// results show as grey partial text; finalized results are collected, and when nobody has said
+/// anything new for `pauseToCommit` seconds they are committed as one utterance.
+///
+/// Audio files are transcribed much faster than real time (`transcribeFile`), then replayed at
+/// the chosen speed using the timestamps, so a 1-hour episode can be tested in 15 minutes or less.
 @MainActor
 final class Transcriber: ObservableObject {
     enum State: Equatable { case off, starting, listening, replaying, error(String) }
@@ -17,183 +27,154 @@ final class Transcriber: ObservableObject {
     @Published private(set) var partial = ""
     @Published private(set) var level: Float = 0          // 0...1, mic input level for the meter
     @Published private(set) var lastHeardAt: Date?
-    @Published private(set) var onDevice = false
+    /// SpeechAnalyzer always runs on this Mac.
+    let onDevice = true
 
     /// Called on the main actor with each finished utterance.
     var onUtterance: ((String, LineSource) -> Void)?
 
     private let pauseToCommit: TimeInterval = 1.3
-    private let maxUtterance: TimeInterval = 25
+    private let maxUtteranceWords = 60
 
-    private var recognizer = SFSpeechRecognizer(locale: Locale(identifier: "en-US"))
-    private let feed = RequestFeed()
     private var engine: AVAudioEngine?
-    private var task: SFSpeechRecognitionTask?
-    private var generation = 0
-    private var lastChange = Date()
-    private var utteranceStart = Date()
-    private var timer: Timer?
-    private var source: LineSource = .mic
+    private var analyzer: SpeechAnalyzer?
+    private var inputContinuation: AsyncStream<AnalyzerInput>.Continuation?
+    private var resultsTask: Task<Void, Never>?
     private var replayTask: Task<Void, Never>?
-    private var rapidFailures = 0
-    private var preferOnDevice = true
+    private var timer: Timer?
+    private var finalized = ""        // finalized text not yet committed
+    private var volatile = ""         // the in-progress guess after it
+    private var lastChange = Date()
 
-    // MARK: Permissions
+    nonisolated static let locale = Locale(identifier: "en-US")
 
-    static func requestPermissions() async -> String? {
-        let speech = await withCheckedContinuation { (c: CheckedContinuation<SFSpeechRecognizerAuthorizationStatus, Never>) in
-            SFSpeechRecognizer.requestAuthorization { c.resume(returning: $0) }
+    // MARK: Setup shared by mic and files
+
+    /// A transcriber module for the closest supported English locale, with its model installed.
+    nonisolated static func makeModule(live: Bool) async throws -> SpeechTranscriber {
+        guard SpeechTranscriber.isAvailable else {
+            throw LLMError(kind: .api, message: "On-device speech transcription isn't available on this Mac.")
         }
-        guard speech == .authorized else {
-            return "Speech recognition isn't allowed. Turn it on in System Settings → Privacy & Security → Speech Recognition."
+        guard let locale = await SpeechTranscriber.supportedLocale(equivalentTo: locale) else {
+            throw LLMError(kind: .api, message: "English speech transcription isn't supported on this Mac.")
         }
-        let mic = await AVCaptureDevice.requestAccess(for: .audio)
-        guard mic else {
-            return "Microphone access isn't allowed. Turn it on in System Settings → Privacy & Security → Microphone."
+        let module = SpeechTranscriber(locale: locale, transcriptionOptions: [],
+                                       reportingOptions: live ? [.volatileResults, .fastResults] : [],
+                                       attributeOptions: [.audioTimeRange])
+        if let request = try await AssetInventory.assetInstallationRequest(supporting: [module]) {
+            try await request.downloadAndInstall()   // first run only: downloads the English model
         }
-        return nil
+        return module
+    }
+
+    nonisolated static func context() -> AnalysisContext {
+        let c = AnalysisContext()
+        c.contextualStrings[AnalysisContext.ContextualStringsTag("general")] = ["Theseus", "Hey Theseus"]
+        return c
     }
 
     // MARK: Mic
 
+    static func requestMicPermission() async -> String? {
+        let mic = await AVCaptureDevice.requestAccess(for: .audio)
+        return mic ? nil : "Microphone access isn't allowed. Turn it on in System Settings → Privacy & Security → Microphone."
+    }
+
     func startMic() async {
         guard state == .off || isError else { return }
         state = .starting
-        if let problem = await Self.requestPermissions() { state = .error(problem); return }
-        guard let recognizer, recognizer.isAvailable else {
-            state = .error("Speech recognizer unavailable (check Siri & Dictation language is English).")
-            return
-        }
-        onDevice = recognizer.supportsOnDeviceRecognition
-
-        let engine = AVAudioEngine()
-        let input = engine.inputNode
-        let format = input.outputFormat(forBus: 0)
-        guard format.sampleRate > 0, format.channelCount > 0 else {
-            state = .error("No microphone input found.")
-            return
-        }
-        let onLevel: @Sendable (Float) -> Void = { [weak self] lvl in
-            Task { @MainActor [weak self] in self?.level = lvl }
-        }
-        input.installTap(onBus: 0, bufferSize: 1024, format: format, block: Self.makeTap(feed: self.feed, onLevel: onLevel))
+        if let problem = await Self.requestMicPermission() { state = .error(problem); return }
         do {
+            let module = try await Self.makeModule(live: true)
+            let analyzer = SpeechAnalyzer(modules: [module])
+            try? await analyzer.setContext(Self.context())
+            guard let format = await SpeechAnalyzer.bestAvailableAudioFormat(compatibleWith: [module]) else {
+                state = .error("No audio format is compatible with the speech model.")
+                return
+            }
+            try await analyzer.prepareToAnalyze(in: format)
+
+            let engine = AVAudioEngine()
+            let input = engine.inputNode
+            let micFormat = input.outputFormat(forBus: 0)
+            guard micFormat.sampleRate > 0, micFormat.channelCount > 0 else {
+                state = .error("No microphone input found.")
+                return
+            }
+            let (stream, continuation) = AsyncStream<AnalyzerInput>.makeStream(bufferingPolicy: .unbounded)
+            let onLevel: @Sendable (Float) -> Void = { [weak self] lvl in
+                Task { @MainActor [weak self] in self?.level = lvl }
+            }
+            // The macOS 27 throwing variant (the old installTap is deprecated).
+            try input.__installTap(onBus: 0, bufferSize: 2048, format: micFormat, error: (),
+                                   block: Self.makeTap(from: micFormat, to: format, continuation: continuation, onLevel: onLevel))
             engine.prepare()
             try engine.start()
+
+            self.engine = engine
+            self.analyzer = analyzer
+            self.inputContinuation = continuation
+            try await analyzer.start(inputSequence: stream)
+            listen(to: module)
+            startTimer()
+            state = .listening
         } catch {
-            input.removeTap(onBus: 0)
-            state = .error("Couldn't start the microphone: \(error.localizedDescription)")
-            return
+            stop()
+            state = .error("Couldn't start listening: \(error.localizedDescription)")
         }
-        self.engine = engine
-        source = .mic
-        beginRequest()
-        startTimer()
-        state = .listening
+    }
+
+    private func listen(to module: SpeechTranscriber) {
+        resultsTask = Task { @MainActor [weak self] in
+            do {
+                for try await result in module.results {
+                    guard let self else { return }
+                    let text = String(result.text.characters)
+                    if result.isFinal {
+                        self.finalized = [self.finalized, text.trimmingCharacters(in: .whitespaces)]
+                            .filter { !$0.isEmpty }.joined(separator: " ")
+                        self.volatile = ""
+                    } else {
+                        self.volatile = text
+                    }
+                    self.lastChange = Date()
+                    self.lastHeardAt = Date()
+                    self.partial = [self.finalized, self.volatile].filter { !$0.isEmpty }.joined(separator: " ")
+                    if self.finalized.wordCount >= self.maxUtteranceWords && self.volatile.isEmpty { self.commit() }
+                }
+            } catch {
+                guard let self, self.state == .listening else { return }
+                self.state = .error("Speech recognition stopped: \(error.localizedDescription)")
+            }
+        }
     }
 
     func stop() {
         replayTask?.cancel()
         replayTask = nil
-        commitIfAny()
         timer?.invalidate()
         timer = nil
         engine?.inputNode.removeTap(onBus: 0)
         engine?.stop()
         engine = nil
-        feed.set(nil)?.endAudio()
-        task?.cancel()
-        task = nil
+        inputContinuation?.finish()
+        inputContinuation = nil
+        if let analyzer {
+            Task { try? await analyzer.finalizeAndFinishThroughEndOfInput() }
+        }
+        analyzer = nil
+        // Whatever was heard, finalized or not, is kept.
+        finalized = [finalized, volatile].filter { !$0.isEmpty }.joined(separator: " ")
+        volatile = ""
+        commit()
+        resultsTask?.cancel()
+        resultsTask = nil
         partial = ""
         level = 0
         state = .off
     }
 
     private var isError: Bool { if case .error = state { return true } else { return false } }
-
-    // MARK: Replay an audio file through the same pipeline (for testing on past recordings)
-
-    func replayAudio(url: URL) async {
-        stop()
-        if let problem = await Self.requestPermissions() { state = .error(problem); return }
-        guard let recognizer, recognizer.isAvailable else { state = .error("Speech recognizer unavailable."); return }
-        let file: AVAudioFile
-        do { file = try AVAudioFile(forReading: url) } catch {
-            state = .error("Couldn't open audio: \(error.localizedDescription)")
-            return
-        }
-        onDevice = recognizer.supportsOnDeviceRecognition
-        source = .replay
-        beginRequest()
-        startTimer()
-        state = .replaying
-        let feed = self.feed
-        let format = file.processingFormat
-        let chunkFrames = AVAudioFrameCount(format.sampleRate / 10) // 100 ms
-        replayTask = Task { @MainActor [weak self] in
-            // Feed in real time so pauses in speech look like pauses to the commit logic.
-            while !Task.isCancelled {
-                guard let buf = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: chunkFrames) else { break }
-                do { try file.read(into: buf, frameCount: chunkFrames) } catch { break }
-                if buf.frameLength == 0 { break }
-                feed.append(buf)
-                self?.level = Self.rms(buf)
-                try? await Task.sleep(nanoseconds: 100_000_000)
-            }
-            try? await Task.sleep(nanoseconds: 2_000_000_000)
-            if !Task.isCancelled { self?.stop() }
-        }
-    }
-
-    // MARK: Recognition
-
-    private func beginRequest() {
-        guard let recognizer else { return }
-        generation += 1
-        let gen = generation
-        let request = SFSpeechAudioBufferRecognitionRequest()
-        request.shouldReportPartialResults = true
-        request.addsPunctuation = true
-        request.contextualStrings = ["Theseus", "Hey Theseus"]
-        if preferOnDevice && recognizer.supportsOnDeviceRecognition { request.requiresOnDeviceRecognition = true }
-        onDevice = request.requiresOnDeviceRecognition
-        feed.set(request)?.endAudio()
-        task?.cancel()
-        lastChange = Date()
-        utteranceStart = Date()
-        task = recognizer.recognitionTask(with: request) { [weak self] result, error in
-            let text = result?.bestTranscription.formattedString
-            let isFinal = result?.isFinal ?? false
-            let failed = error != nil
-            let errorText = error?.localizedDescription
-            Task { @MainActor [weak self] in
-                guard let self, gen == self.generation else { return } // stale task
-                if let text, text != self.partial {
-                    if self.partial.isEmpty { self.utteranceStart = Date() }
-                    self.partial = text
-                    self.lastChange = Date()
-                    self.lastHeardAt = Date()
-                }
-                if isFinal || failed {
-                    // Recognizer ended this request (final result, silence timeout, or error): commit and start fresh.
-                    let quick = Date().timeIntervalSince(self.utteranceStart) < 2 && self.partial.isEmpty
-                    self.rapidFailures = failed && quick ? self.rapidFailures + 1 : 0
-                    self.commitIfAny()
-                    if self.rapidFailures == 3 && self.preferOnDevice {
-                        // On-device model may be missing: fall back to Apple's server recognition.
-                        self.preferOnDevice = false
-                    }
-                    if self.rapidFailures >= 6 {
-                        let msg = "Speech recognition keeps failing: \(errorText ?? "unknown error")"
-                        self.stop()
-                        self.state = .error(msg)
-                        return
-                    }
-                    if self.engine != nil || self.state == .replaying { self.beginRequest() }
-                }
-            }
-        }
-    }
 
     private func startTimer() {
         timer?.invalidate()
@@ -203,26 +184,40 @@ final class Transcriber: ObservableObject {
     }
 
     private func checkForPause() {
-        guard !partial.isEmpty else { return }
-        let now = Date()
-        if now.timeIntervalSince(lastChange) >= pauseToCommit || now.timeIntervalSince(utteranceStart) >= maxUtterance {
-            commitIfAny()
-            beginRequest()
-        }
+        guard !finalized.isEmpty, volatile.isEmpty, Date().timeIntervalSince(lastChange) >= pauseToCommit else { return }
+        commit()
     }
 
-    private func commitIfAny() {
-        let text = partial.trimmingCharacters(in: .whitespacesAndNewlines)
-        partial = ""
+    private func commit() {
+        let text = finalized.trimmingCharacters(in: .whitespacesAndNewlines)
+        finalized = ""
+        partial = volatile
         guard !text.isEmpty else { return }
-        onUtterance?(text, source)
+        onUtterance?(text, .mic)
     }
 
     /// Built outside the main actor: the tap runs on a real-time audio thread.
-    nonisolated private static func makeTap(feed: RequestFeed, onLevel: @escaping @Sendable (Float) -> Void) -> AVAudioNodeTapBlock {
+    nonisolated private static func makeTap(from: AVAudioFormat, to: AVAudioFormat,
+                                            continuation: AsyncStream<AnalyzerInput>.Continuation,
+                                            onLevel: @escaping @Sendable (Float) -> Void) -> AVAudioNodeTapBlock {
+        let converter = from == to ? nil : AVAudioConverter(from: from, to: to)
+        var counter = 0
         return { buffer, _ in
-            feed.append(buffer)
-            if feed.tickLevelCounter() { onLevel(rms(buffer)) }
+            counter += 1
+            if counter % 4 == 0 { onLevel(rms(buffer)) }
+            guard let converter else { continuation.yield(AnalyzerInput(buffer: buffer)); return }
+            let ratio = to.sampleRate / from.sampleRate
+            let capacity = AVAudioFrameCount(Double(buffer.frameLength) * ratio) + 64
+            guard let out = AVAudioPCMBuffer(pcmFormat: to, frameCapacity: capacity) else { return }
+            var fed = false
+            var error: NSError?
+            converter.convert(to: out, error: &error) { _, status in
+                if fed { status.pointee = .noDataNow; return nil }
+                fed = true
+                status.pointee = .haveData
+                return buffer
+            }
+            if error == nil, out.frameLength > 0 { continuation.yield(AnalyzerInput(buffer: out)) }
         }
     }
 
@@ -234,32 +229,71 @@ final class Transcriber: ObservableObject {
         let db = 20 * log10(max(sqrt(sum / Float(n)), 1e-7))
         return max(0, min(1, (db + 60) / 60)) // -60 dB...0 dB -> 0...1
     }
-}
 
-/// Holds the current recognition request so the audio thread can append to it safely.
-final class RequestFeed: @unchecked Sendable {
-    private let lock = NSLock()
-    private var request: SFSpeechAudioBufferRecognitionRequest?
+    // MARK: Audio files
 
-    /// Swap in a new request; returns the previous one.
-    @discardableResult
-    func set(_ new: SFSpeechAudioBufferRecognitionRequest?) -> SFSpeechAudioBufferRecognitionRequest? {
-        lock.lock(); defer { lock.unlock() }
-        let old = request
-        request = new
-        return old
+    /// Transcribe a whole recording, faster than real time. Each finalized phrase becomes one utterance.
+    nonisolated static func transcribeFile(_ url: URL) async throws -> [TimedUtterance] {
+        let module = try await makeModule(live: false)
+        let file = try AVAudioFile(forReading: url)
+        let analyzer = SpeechAnalyzer(modules: [module])
+        try? await analyzer.setContext(context())
+        let collector = Task { () -> [TimedUtterance] in
+            var out: [TimedUtterance] = []
+            for try await r in module.results where r.isFinal {
+                let text = String(r.text.characters).trimmingCharacters(in: .whitespacesAndNewlines)
+                guard !text.isEmpty else { continue }
+                out.append(TimedUtterance(text: text, start: r.range.start.seconds, end: r.range.end.seconds))
+            }
+            return out
+        }
+        if let last = try await analyzer.analyzeSequence(from: file) {
+            try await analyzer.finalizeAndFinish(through: last)
+        } else {
+            await analyzer.cancelAndFinishNow()
+        }
+        return merge(try await collector.value)
     }
 
-    private var levelCounter = 0
-    /// True every 6th buffer, to throttle level-meter updates (~8 per second).
-    func tickLevelCounter() -> Bool {
-        lock.lock(); defer { lock.unlock() }
-        levelCounter += 1
-        return levelCounter % 6 == 0
+    /// The analyzer finalizes roughly sentence by sentence. Join sentences spoken without a real
+    /// pause into one utterance, the same way the live mic commits on a pause.
+    nonisolated static func merge(_ parts: [TimedUtterance], pause: Double = 0.6, maxWords: Int = 45) -> [TimedUtterance] {
+        var out: [TimedUtterance] = []
+        for p in parts {
+            if var last = out.last, p.start - last.end < pause, last.text.wordCount + p.text.wordCount <= maxWords {
+                last.text += " " + p.text
+                last.end = p.end
+                out[out.count - 1] = last
+            } else {
+                out.append(p)
+            }
+        }
+        return out
     }
 
-    func append(_ buffer: AVAudioPCMBuffer) {
-        lock.lock(); defer { lock.unlock() }
-        request?.append(buffer)
+    /// App replay: transcribe the file first, then play the utterances out at `speed`× using their timestamps.
+    func replayAudio(url: URL, speed: Double) async {
+        stop()
+        state = .replaying
+        partial = "Transcribing \(url.lastPathComponent)…"
+        let utterances: [TimedUtterance]
+        do { utterances = try await Self.transcribeFile(url) } catch {
+            partial = ""
+            state = .error("Couldn't transcribe the recording: \(error.localizedDescription)")
+            return
+        }
+        partial = ""
+        replayTask = Task { @MainActor [weak self] in
+            let started = Date()
+            for u in utterances {
+                let due = started.addingTimeInterval(u.end / max(speed, 0.1))
+                let wait = due.timeIntervalSinceNow
+                if wait > 0 { try? await Task.sleep(nanoseconds: UInt64(wait * 1_000_000_000)) }
+                guard let self, !Task.isCancelled else { return }
+                self.lastHeardAt = Date()
+                self.onUtterance?(u.text, .replay)
+            }
+            if !Task.isCancelled, let self, self.state == .replaying { self.state = .off }
+        }
     }
 }

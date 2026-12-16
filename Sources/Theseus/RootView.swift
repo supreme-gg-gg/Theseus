@@ -82,7 +82,7 @@ struct TopBar: View {
                 Divider()
                 Button("Replay transcript file…") { app.pickTranscriptForReplay() }
                 Button("Replay audio file…") { app.pickAudioForReplay() }
-                Picker("Transcript replay speed", selection: $app.replaySpeed) {
+                Picker("Replay speed", selection: $app.replaySpeed) {
                     Text("1×").tag(1.0); Text("2×").tag(2.0); Text("4×").tag(4.0); Text("8×").tag(8.0)
                 }
                 if app.replayingTranscript || transcriber.state == .replaying {

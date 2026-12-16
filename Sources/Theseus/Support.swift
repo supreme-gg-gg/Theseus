@@ -7,9 +7,10 @@ import Security
 
 enum Keychain {
     private static let service = "app.theseus.mvp"
-    private static let account = "anthropic-api-key"
+    static let anthropicAccount = "anthropic-api-key"
+    static let geminiAccount = "gemini-api-key"
 
-    static func saveAPIKey(_ key: String) {
+    static func saveKey(_ key: String, account: String) {
         let base: [String: Any] = [kSecClass as String: kSecClassGenericPassword,
                                    kSecAttrService as String: service,
                                    kSecAttrAccount as String: account]
@@ -21,7 +22,7 @@ enum Keychain {
         SecItemAdd(add as CFDictionary, nil)
     }
 
-    static func loadAPIKey() -> String? {
+    static func loadKey(account: String) -> String? {
         let query: [String: Any] = [kSecClass as String: kSecClassGenericPassword,
                                     kSecAttrService as String: service,
                                     kSecAttrAccount as String: account,

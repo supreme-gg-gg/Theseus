@@ -13,32 +13,70 @@ Everything podcast-specific from the original brief has been removed for this MV
 
 ## Run it
 
-**Requirements:** macOS 14 (Sonoma) or later, Xcode 15+ (or the Command Line Tools: `xcode-select --install`), and access to the Claude API.
+**Requirements:** macOS 27, Xcode 27 (or its Command Line Tools: `xcode-select --install`), and a Claude API key (or a Gemini one).
 
 ```bash
-cd theseus-mvp
 bash build-app.sh          # builds build/Theseus.app
 open build/Theseus.app
 ```
 
-The first time you press **Start listening**, macOS asks for **Microphone** and **Speech Recognition** access. Allow both. Because dev builds are signed ad hoc, macOS may ask again after a rebuild.
+The first time you press **Start listening**, macOS asks for **Microphone** access. Speech-to-text runs on this Mac with Apple's SpeechAnalyzer; the first run downloads the English speech model. Because dev builds are signed ad hoc, macOS may ask again after a rebuild.
 
-Use the build script instead of pressing Run in Xcode. The app needs its `Info.plist`, which holds the permission texts, or the Speech framework refuses to start. `open Package.swift` is still fine for reading and editing the code in Xcode.
+Use the build script instead of pressing Run in Xcode. The app needs its `Info.plist`, which holds the permission texts. `open Package.swift` is still fine for reading and editing the code in Xcode.
 
-### Claude credentials (pick one)
+### Model and credentials
+
+**Claude is the default** (Claude Opus 5.5, `claude-opus-5-5`). **Gemini** (`gemini-3.8-flash` by default) is the alternative: pick it in **Settings → Model → Provider**, or with `--provider gemini` on the command line. Both go through the same `ResearchModel` interface, so prompts, cards and the map work the same way.
+
+Claude credentials (pick one):
 
 - **`ant auth login`** (Claude Console sign-in, no key to copy): if the `ant` CLI is installed in `/opt/homebrew/bin`, `/usr/local/bin` or `~/.local/bin`, Theseus picks up the sign-in automatically.
 - **API key in Settings:** open **Theseus → Settings… (⌘,)**, paste the key and click **Save to Keychain**. Settings also shows which credential is in use.
 - **Environment variable:** launch the binary from Terminal so it inherits the variable:
   `ANTHROPIC_API_KEY=sk-ant-… build/Theseus.app/Contents/MacOS/Theseus`
 
-The model defaults to **Claude Opus 5.5** (`claude-opus-5-5`). You can change it in Settings.
+- **A `.env` file** (command line only): `ANTHROPIC_API_KEY=...` in the folder you run from. The repo's `.gitignore` excludes it.
+
+Gemini credentials: a key saved in Settings, or `GEMINI_API_KEY` in the environment or `.env`. Research cards need **Grounding with Google Search**, which a free-tier key may not have quota for.
+
+---
+
+## Automated testing from the command line
+
+The app binary is also a command-line tool. It runs the real engine (same prompts, same scheduler, same cards and map) without the window, so a test run needs no clicking and can be driven by a script or a coding agent.
+
+```bash
+swift build                       # a debug build is fine for the CLI
+B=.build/debug/Theseus
+
+# Replay a text transcript (one utterance per line). Writes runs/<name>-<provider>-<time>/
+$B replay samples/sample-discussion.txt
+
+# Replay a recording: transcribed on-device first (about 1 s per minute of audio), then replayed
+$B replay ~/Podcast/s1e03.m4a --proactivity eager
+
+# Just transcribe a recording into a text replay file (+ .timed.jsonl with timestamps)
+$B transcribe ~/Podcast/s1e03.m4a -o samples/external/s1e03.txt
+
+$B help                           # all options
+```
+
+**Step mode (default).** Time is simulated: each line advances the session clock by how long it takes to say (about 150 words a minute, or the real timestamps for audio). After each line the scheduler runs, and the replay waits for every call that line triggered. Pacing rules (cooldowns, word counts, map interval) behave as in a live session, runs are comparable, and a run goes as fast as the model answers.
+
+**Real-time mode** (`--speed 4`): the transcript plays at 4x and calls take their real time, so you can see whether cards arrive late.
+
+Each run folder holds:
+- `summary.md`: every card with its line, kind, verdict, confidence and sources; the final argument map as an outline with drift, evidence and branch points; call counts and timings; tokens; errors. **Start here.**
+- `events.jsonl`: one JSON object per line, call start/end (with seconds and errors), card and map update, in order.
+- `transcript.jsonl`, `cards.json`, `map.json`, `meta.json`: the session files, same as the app's.
+
+Other useful flags: `--provider gemini`, `--model ...`, `--outline outline.md`, `--lines 20-60`, `--no-map` (cards only, faster). The exit code is 0 when every call succeeded and 3 when any failed. Run folders go to `runs/`, which git ignores.
 
 ---
 
 ## Try it without talking
 
-Open **Session → Replay Transcript File…** and pick `samples/sample-discussion.txt`. That's a sprawling 31-line debate about car-free city centres. It has hedged claims, a "Hey Theseus" question, a tangent about e-scooters and an off-track lunch break. Each line is fed in as if spoken. Use the **⋯ menu → Transcript replay speed** to speed it up.
+Open **Session → Replay Transcript File…** and pick `samples/sample-discussion.txt`. That's a sprawling 31-line debate about car-free city centres. It has hedged claims, a "Hey Theseus" question, a tangent about e-scooters and an off-track lunch break. Each line is fed in as if spoken. Use the **⋯ menu → Replay speed** to speed it up.
 
 **Public debates as test input.** `tools/make-replay.py` turns a public transcript page into a replay file (one utterance per line, speaker names dropped, long turns split like the live recognizer would). The output goes to `samples/external/`, which git ignores because the transcripts belong to their publishers:
 
@@ -52,7 +90,7 @@ python3 tools/make-replay.py https://chomsky.info/1971xxxx \
 ```
 
 Other ways to test:
-- **Session → Replay Audio File…** plays a past recording (e.g. a Season 1 episode) through the real speech recognizer, in real time.
+- **Session → Replay Audio File…** transcribes a past recording (e.g. a Season 1 episode) on this Mac, then plays it out at the replay speed (1x to 8x), keeping the recording’s own timing.
 - Type lines into the box under the transcript, as if they were spoken.
 - Paste your outline in **⋯ → Outline / agenda…**. It sets the central question and makes the off-track judgement much sharper.
 
@@ -90,16 +128,17 @@ The map and the research feed each other. Claims marked `?` are offered to the r
 ## How it works
 
 ```
-Mic ─► Apple Speech (on-device if available) ─► utterance on each ~1.3 s pause
+Mic ─► SpeechAnalyzer (on-device) ─────────► utterance on each ~1.3 s pause
                                                    │
              ┌─────────────────────────────────────┼───────────────────────────┐
              ▼                                     ▼                           ▼
   "Hey Theseus …" / hotkey / typed     proactive check (paced)          argument map refresh
   → direct question                    "is one card worth it now?"      (every ≥25 s when new talk)
-  Claude + web search → show_cards     Claude + web search → show_cards Claude → JSON schema map
+  model + web search → cards          model + web search → cards       model → JSON schema map
   (effort: medium)                     (effort: low)                    (effort: medium)
 ```
 
+- **Gemini API** (`GeminiClient.swift`): Grounding with Google Search plus JSON output in the same cards schema. Gemini can't see result URLs, so the app attaches the pages Google Search actually returned (resolved from Google's redirect links) as the card's sources.
 - **Claude API:** called directly over HTTPS (there is no official Swift SDK) in `ClaudeClient.swift`. Research calls use the server-side **web search** tool plus a strict client tool, `show_cards`, so cards always come back in a fixed shape. The map uses **structured outputs** (a JSON schema). The server-side **refusal fallback** beta is enabled: if a safety classifier declines a request, the API reruns it on a fallback model. If your account rejects that beta, the app drops it and retries automatically.
 - **Memory:** every call gets the whole session transcript, so Theseus remembers the full discussion across pauses and restarts. It also gets the cards already shown, to avoid repeats, and the current map. The older part of the transcript is marked for **prompt caching**, so long sessions stay cheaper and faster.
 - **Sources are checked:** each card's URLs are compared with the results the web search actually returned in that turn. A card with no searched source is forced to low confidence.
@@ -111,8 +150,10 @@ Mic ─► Apple Speech (on-device if available) ─► utterance on each ~1.3 s
 |---|---|
 | `Session.swift` | Scheduler, wake phrase, hedge detection, calls, cards, persistence. **Tunables are at the top.** |
 | `PromptText.swift`, `Prompts.swift` | All prompt text, the `show_cards` tool and the map schema. **Edit these to iterate on behaviour.** |
-| `ClaudeClient.swift` | HTTP client, `pause_turn` handling, retries, credentials. |
-| `Transcriber.swift` | Mic, speech recognition, utterance splitting, audio-file replay. |
+| `ModelProvider.swift` | The `ResearchModel` interface, provider choice, engine settings, API keys. |
+| `ClaudeClient.swift`, `GeminiClient.swift` | HTTP clients for each provider: search, cards, JSON output, retries. |
+| `Transcriber.swift` | Mic and audio files through SpeechAnalyzer, utterance splitting, audio replay. |
+| `CLI.swift` | `replay` and `transcribe` commands, events.jsonl and summary.md. |
 | `ArgumentMapView.swift` | Tree layout and drawing, path strip, inspector, legend. |
 | `CardsView.swift`, `RootView.swift`, `TranscriptPanel.swift` | The rest of the UI and Settings. |
 
@@ -135,9 +176,9 @@ These are the questions this v0 is meant to answer. Each item says what to look 
 
 1. **Latency.** A proactive card takes roughly 10–40 s after the claim: the pacing wait, then web search, then the model. A map refresh takes about 25 s plus the call. Watch whether cards still feel relevant by the time they land.
 2. **Map stability on long, sprawling talks.** The model regenerates the whole map each time, with instructions to keep ids stable and stay under ~90 nodes. Watch for nodes jumping around, threads being merged wrongly, or detail being lost as it compacts. If this is the weak point, v1 should send incremental edits (add, move, merge) instead of a full map.
-3. **Speech recognition.** Names, jargon and crosstalk get misheard. With one shared mic there are **no speaker labels**, so the map can't say *who* claimed what, and opposing views from different people are inferred from wording only. Apple's on-device recognizer is good but not Whisper-level. If the on-device model keeps failing, the app falls back to Apple's server recognition.
+3. **Speech recognition.** Names, jargon and crosstalk get misheard. With one shared mic there are **no speaker labels**, so the map can't say *who* claimed what, and opposing views from different people are inferred from wording only. Apple's on-device SpeechAnalyzer is fast and good, but it still mishears names (“Graz” became “grass” in a test).
 4. **Evidence quality.** The app checks that a cited URL came from the search, but not that the page actually supports the card. "Supported" or "disputed" is the model's judgement. The research step only runs about three searches per card, so contested scientific topics may come back as "mixed" or "low confidence" more often than you'd like. That is deliberate.
 5. **Restraint.** Proactive cards are capped at one per check and paced, but whether they help or distract is exactly what to judge. Try Quiet versus Balanced.
-6. **Cost.** All calls use Claude Opus 5.5. Prompt caching keeps the repeated transcript cheap, but the map refresh is the biggest cost because it writes the whole map each time. Check the token counter in the ⋯ menu after a test run.
+6. **Cost.** By default all calls use Claude Opus 5.5. Prompt caching keeps the repeated transcript cheap, but the map refresh is the biggest cost because it writes the whole map each time. Check the token counter in the ⋯ menu, or the summary of a command-line run.
 7. **English only, Mac only, one window.** Cards are not yet mirrored to phones.
-8. **Build status:** builds cleanly (no errors or warnings) with Xcode 27 / Swift 6.4 on macOS 27. The Claude calls haven't been exercised end to end yet.
+8. **Build status:** builds cleanly (no errors or warnings) with Xcode 27 / Swift 6.4 on macOS 27. The Claude path is tested end to end from the command line. The Gemini path is untested, because the available key had no Google Search quota.

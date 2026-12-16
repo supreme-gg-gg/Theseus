@@ -4,3 +4,5 @@ build/
 *.xcodeproj
 DerivedData/
 samples/external/
+.env
+runs/

@@ -8,11 +8,17 @@ extension Prompts {
         return ["type": "web_search_20260318", "name": "web_search", "max_uses": maxUses]
     }
 
-    static let showCardsTool: [String: Any] = [
-        "name": "show_cards",
-        "description": "Put research cards on the shared screen. Call exactly once at the end of your turn. Pass an empty list when nothing is worth showing.",
-        "strict": true,
-        "input_schema": [
+    static var showCardsTool: [String: Any] {
+        [
+            "name": "show_cards",
+            "description": "Put research cards on the shared screen. Call exactly once at the end of your turn. Pass an empty list when nothing is worth showing.",
+            "strict": true,
+            "input_schema": cardsSchema,
+        ]
+    }
+
+    /// {"cards": [...]}: the show_cards tool input for Claude, the JSON response schema for Gemini.
+    static let cardsSchema: [String: Any] = [
             "type": "object",
             "additionalProperties": false,
             "required": ["cards"],
@@ -44,7 +50,6 @@ extension Prompts {
                     ] as [String: Any],
                 ] as [String: Any],
             ] as [String: Any],
-        ] as [String: Any],
     ]
 
     static let mapSchema: [String: Any] = [
@@ -104,7 +109,7 @@ extension Prompts {
         return items.map { "- \($0.id): \($0.label) - \($0.summary)" }.joined(separator: "\n")
     }
 
-    static func proactiveTask(proactivity: Proactivity, newLines: String, cards: [Card], map: ArgumentMap, hedge: String?) -> String {
+    static func proactiveTask(provider: Provider, proactivity: Proactivity, newLines: String, cards: [Card], map: ArgumentMap, hedge: String?) -> String {
         var s = """
         <cards_already_shown>
         \(cardsAlreadyShown(cards))
@@ -120,11 +125,11 @@ extension Prompts {
 
         """
         if let hedge { s += "\nSomeone just signalled uncertainty: \"\(hedge)\". Check that first.\n" }
-        s += "\nDecide whether ONE card about the new part of the conversation (or an unverified claim from the map) would help the participants right now. \(restraint(proactivity)) If you decide to show a card, research it with web_search first. Show at most 1 card. Call show_cards (with an empty list if nothing clears the bar)."
+        s += "\nDecide whether ONE card about the new part of the conversation (or an unverified claim from the map) would help the participants right now. \(restraint(proactivity)) If you decide to show a card, research it with \(provider.searchToolName) first. Show at most 1 card. \(provider.deliverInstruction) (with an empty list if nothing clears the bar)."
         return s
     }
 
-    static func directTask(question: String, cards: [Card], map: ArgumentMap) -> String {
+    static func directTask(provider: Provider, question: String, cards: [Card], map: ArgumentMap) -> String {
         let nodes = map.nodes.filter { $0.type != .root }.prefix(80).map { "- \($0.id) (\($0.type.rawValue)): \($0.label)" }.joined(separator: "\n")
         return """
         <cards_already_shown>
@@ -137,7 +142,7 @@ extension Prompts {
 
         A participant asked you directly: "\(question)"
 
-        Answer it with exactly ONE card. Use kind "answer" unless another kind fits clearly better. If the question refers to something just said ("that", "what she said"), resolve it from the latest transcript lines. Research with web_search unless it is a pure definition or arithmetic. Then call show_cards.
+        Answer it with exactly ONE card. Use kind "answer" unless another kind fits clearly better. If the question refers to something just said ("that", "what she said"), resolve it from the latest transcript lines. Research with \(provider.searchToolName) unless it is a pure definition or arithmetic. Then \(provider.deliverInstruction.prefix(1).lowercased() + provider.deliverInstruction.dropFirst()).
         """
     }
 

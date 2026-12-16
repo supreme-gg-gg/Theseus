@@ -4,6 +4,13 @@ import SwiftUI
 import UniformTypeIdentifiers
 
 @main
+enum Entry {
+    static func main() {
+        if CLI.runIfRequested() { return }
+        TheseusApp.main()
+    }
+}
+
 struct TheseusApp: App {
     @NSApplicationDelegateAdaptor(AppDelegate.self) private var delegate
     @StateObject private var app = AppModel()
@@ -135,10 +142,10 @@ final class AppModel: ObservableObject {
     func pickAudioForReplay() {
         let panel = NSOpenPanel()
         panel.allowedContentTypes = [.audio]
-        panel.message = "Choose a recording. It is transcribed in real time, as if it were said live."
+        panel.message = "Choose a recording. It is transcribed on this Mac first, then replayed at the replay speed."
         guard panel.runModal() == .OK, let url = panel.url else { return }
         stopReplay()
-        Task { await transcriber.replayAudio(url: url) }
+        Task { await transcriber.replayAudio(url: url, speed: replaySpeed) }
     }
 
     func stopReplay() {

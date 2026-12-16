@@ -4,29 +4,33 @@ import Foundation
 /// Two call shapes:
 ///  - research(): web search (server-side) + the `show_cards` client tool
 ///  - structured(): JSON constrained by a schema (structured outputs), used for the argument map
-struct ClaudeClient {
+struct ClaudeClient: ResearchModel {
     static let defaultModel = "claude-opus-5-5"
+    typealias ClaudeError = LLMError
 
     var model: String
+    var provider: Provider { .claude }
 
-    struct ClaudeError: LocalizedError {
-        enum Kind { case noCredentials, auth, rateLimit, refusal, network, api, format }
-        var kind: Kind
-        var message: String
-        var errorDescription: String? { message }
+    /// Transcript as content blocks. The older lines go in a block marked for prompt caching.
+    static func blocks(_ input: PromptInput) -> [[String: Any]] {
+        var out: [[String: Any]]
+        if !input.stableLines.isEmpty {
+            out = [
+                ["type": "text", "text": "\(input.intro)\n<transcript>\n\(input.stableLines)", "cache_control": ["type": "ephemeral"]] as [String: Any],
+                ["type": "text", "text": "\(input.recentLines)\n</transcript>"],
+            ]
+        } else {
+            out = [["type": "text", "text": "\(input.intro)\n<transcript>\n\(input.recentLines)\n</transcript>"]]
+        }
+        out.append(["type": "text", "text": input.task])
+        return out
     }
-
-    struct ResearchResult: Sendable {
-        var toolInput: Data?                 // JSON of the show_cards input, nil if no call
-        var searchedURLs: [String: String]   // normalized url -> title, from real search results
-        var usage: Usage
-    }
-
-    enum Effort: String { case low, medium, high }
 
     // MARK: Research (web search + show_cards)
 
-    func research(system: String, userBlocks: [[String: Any]], tools: [[String: Any]], effort: Effort) async throws -> ResearchResult {
+    func research(system: String, input: PromptInput, maxSearches: Int, effort: Effort) async throws -> ResearchResult {
+        let userBlocks = Self.blocks(input)
+        let tools = [Prompts.webSearchTool(maxUses: maxSearches), Prompts.showCardsTool]
         var messages: [[String: Any]] = [["role": "user", "content": userBlocks]]
         var searched: [String: String] = [:]
         var usage = Usage()
@@ -53,21 +57,22 @@ struct ClaudeClient {
             if let call = content.first(where: { ($0["type"] as? String) == "tool_use" && ($0["name"] as? String) == "show_cards" }),
                let input = call["input"] {
                 let data = try? JSONSerialization.data(withJSONObject: input)
-                return ResearchResult(toolInput: data, searchedURLs: searched, usage: usage)
+                return ResearchResult(cardsJSON: data, searchedURLs: searched, usage: usage)
             }
             if stop == "pause_turn" {
                 messages.append(["role": "assistant", "content": content])
                 continue
             }
             // Ended without calling the tool: treat as "nothing worth showing".
-            return ResearchResult(toolInput: nil, searchedURLs: searched, usage: usage)
+            return ResearchResult(cardsJSON: nil, searchedURLs: searched, usage: usage)
         }
-        return ResearchResult(toolInput: nil, searchedURLs: searched, usage: usage)
+        return ResearchResult(cardsJSON: nil, searchedURLs: searched, usage: usage)
     }
 
     // MARK: Structured JSON output
 
-    func structured(system: String, userBlocks: [[String: Any]], schema: [String: Any], effort: Effort) async throws -> (Data, Usage) {
+    func structured(system: String, input: PromptInput, schema: [String: Any], effort: Effort) async throws -> (Data, Usage) {
+        let userBlocks = Self.blocks(input)
         var body = baseBody(system: system, effort: effort)
         body["output_config"] = ["effort": effort.rawValue, "format": ["type": "json_schema", "schema": schema] as [String: Any]] as [String: Any]
         body["messages"] = [["role": "user", "content": userBlocks]]
@@ -100,7 +105,7 @@ struct ClaudeClient {
 
     private func send(_ body: [String: Any]) async throws -> [String: Any] {
         guard let cred = await Credentials.shared.current() else {
-            throw ClaudeError(kind: .noCredentials, message: "No API key. Add one in Settings (⌘,) or set ANTHROPIC_API_KEY.")
+            throw ClaudeError(kind: .noCredentials, message: "No Claude API key. Add one in Settings (⌘,) or set ANTHROPIC_API_KEY.")
         }
         var request = URLRequest(url: URL(string: "https://api.anthropic.com/v1/messages")!)
         request.httpMethod = "POST"
@@ -171,13 +176,7 @@ struct ClaudeClient {
         }
     }
 
-    static func normalizeURL(_ s: String) -> String {
-        guard var c = URLComponents(string: s.trimmingCharacters(in: .whitespaces)) else { return s }
-        c.fragment = nil
-        var out = c.string ?? s
-        if out.hasSuffix("/") { out.removeLast() }
-        return out
-    }
+    static func normalizeURL(_ s: String) -> String { HTTP.normalizeURL(s) }
 }
 
 // MARK: - Credentials
@@ -193,7 +192,7 @@ actor Credentials {
     private var cachedBearer: (token: String, at: Date)?
 
     func current() async -> Credential? {
-        if let k = Keychain.loadAPIKey(), !k.isEmpty { return .apiKey(k) }
+        if let k = Keychain.loadKey(account: Keychain.anthropicAccount), !k.isEmpty { return .apiKey(k) }
         if let k = ProcessInfo.processInfo.environment["ANTHROPIC_API_KEY"], !k.isEmpty { return .apiKey(k) }
         if let c = cachedBearer, Date().timeIntervalSince(c.at) < 300 { return .bearer(c.token) }
         if let t = Self.antAccessToken() {
@@ -204,7 +203,7 @@ actor Credentials {
     }
 
     func describe() async -> String {
-        if let k = Keychain.loadAPIKey(), !k.isEmpty { return "API key from Settings" }
+        if let k = Keychain.loadKey(account: Keychain.anthropicAccount), !k.isEmpty { return "API key from Settings" }
         if ProcessInfo.processInfo.environment["ANTHROPIC_API_KEY"]?.isEmpty == false { return "ANTHROPIC_API_KEY" }
         if Self.antAccessToken() != nil { return "ant auth login profile" }
         return "none"

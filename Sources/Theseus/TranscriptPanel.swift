@@ -76,7 +76,9 @@ struct LineRow: View {
 }
 
 struct SettingsView: View {
-    @AppStorage("model") private var model = ClaudeClient.defaultModel
+    @AppStorage("provider") private var provider: Provider = .claude
+    @AppStorage("model.claude") private var claudeModel = ClaudeClient.defaultModel
+    @AppStorage("model.gemini") private var geminiModel = GeminiClient.defaultModel
     @AppStorage("maxVisibleCards") private var maxVisible = 4
     @AppStorage("proactiveCardLifetime") private var lifetime: Double = 90
     @State private var apiKey = ""
@@ -85,11 +87,22 @@ struct SettingsView: View {
 
     var body: some View {
         Form {
-            Section("Claude API") {
-                SecureField("API key (sk-ant-…)", text: $apiKey)
+            Section("Model") {
+                Picker("Provider", selection: $provider) {
+                    ForEach(Provider.allCases) { Text($0.title).tag($0) }
+                }
+                .onChange(of: provider) { apiKey = ""; saved = false; refresh() }
+                if provider == .claude {
+                    TextField("Model", text: $claudeModel)
+                    Text("Default: \(ClaudeClient.defaultModel)").font(.caption).foregroundStyle(.secondary)
+                } else {
+                    TextField("Model", text: $geminiModel)
+                    Text("Default: \(GeminiClient.defaultModel)").font(.caption).foregroundStyle(.secondary)
+                }
+                SecureField(provider == .claude ? "Claude API key (sk-ant-…)" : "Gemini API key", text: $apiKey)
                 HStack {
                     Button("Save to Keychain") {
-                        Keychain.saveAPIKey(apiKey)
+                        Keychain.saveKey(apiKey, account: provider == .claude ? Keychain.anthropicAccount : Keychain.geminiAccount)
                         apiKey = ""
                         saved = true
                         refresh()
@@ -98,10 +111,10 @@ struct SettingsView: View {
                     Spacer()
                     Text("In use: \(source)").foregroundStyle(.secondary)
                 }
-                Text("Leave empty and save to remove the stored key. Without one, Theseus uses ANTHROPIC_API_KEY (when launched from Terminal) or an `ant auth login` sign-in.")
+                Text(provider == .claude
+                     ? "Leave empty and save to remove the stored key. Without one, Theseus uses ANTHROPIC_API_KEY (when launched from Terminal) or an `ant auth login` sign-in."
+                     : "Leave empty and save to remove the stored key. Without one, Theseus uses GEMINI_API_KEY (when launched from Terminal).")
                     .font(.caption).foregroundStyle(.secondary)
-                TextField("Model", text: $model)
-                Text("Default: \(ClaudeClient.defaultModel)").font(.caption).foregroundStyle(.secondary)
             }
             Section("Cards") {
                 Stepper("Cards on screen at once: \(maxVisible)", value: $maxVisible, in: 1...8)
@@ -119,6 +132,7 @@ struct SettingsView: View {
     }
 
     private func refresh() {
+        if provider == .gemini { source = APIKeys.describeGemini(); return }
         Task { source = await Credentials.shared.describe() }
     }
 }
