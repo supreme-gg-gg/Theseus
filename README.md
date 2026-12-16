@@ -40,6 +40,17 @@ The model defaults to **Claude Opus 5.5** (`claude-opus-5-5`). You can change it
 
 Open **Session → Replay Transcript File…** and pick `samples/sample-discussion.txt`. That's a sprawling 31-line debate about car-free city centres. It has hedged claims, a "Hey Theseus" question, a tangent about e-scooters and an off-track lunch break. Each line is fed in as if spoken. Use the **⋯ menu → Transcript replay speed** to speed it up.
 
+**Public debates as test input.** `tools/make-replay.py` turns a public transcript page into a replay file (one utterance per line, speaker names dropped, long turns split like the live recognizer would). The output goes to `samples/external/`, which git ignores because the transcripts belong to their publishers:
+
+```bash
+# ~9 min: Shapiro vs Destiny (Lex Fridman #410), Israel-Palestine switching to Ukraine
+python3 tools/make-replay.py https://lexfridman.com/ben-shapiro-destiny-debate-transcript \
+    --start 01:08:30 --end 01:14:30 -o samples/external/shapiro-destiny-israel-to-ukraine.txt
+# ~9 min: Chomsky vs Foucault (1971), opening on human nature
+python3 tools/make-replay.py https://chomsky.info/1971xxxx \
+    --words 1300 -o samples/external/chomsky-foucault-opening.txt
+```
+
 Other ways to test:
 - **Session → Replay Audio File…** plays a past recording (e.g. a Season 1 episode) through the real speech recognizer, in real time.
 - Type lines into the box under the transcript, as if they were spoken.
