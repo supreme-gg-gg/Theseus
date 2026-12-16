@@ -1,0 +1,103 @@
+import AppKit
+import Carbon.HIToolbox
+import Foundation
+import Security
+
+// MARK: - Keychain (API key storage)
+
+enum Keychain {
+    private static let service = "app.theseus.mvp"
+    private static let account = "anthropic-api-key"
+
+    static func saveAPIKey(_ key: String) {
+        let base: [String: Any] = [kSecClass as String: kSecClassGenericPassword,
+                                   kSecAttrService as String: service,
+                                   kSecAttrAccount as String: account]
+        SecItemDelete(base as CFDictionary)
+        let trimmed = key.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return }
+        var add = base
+        add[kSecValueData as String] = Data(trimmed.utf8)
+        SecItemAdd(add as CFDictionary, nil)
+    }
+
+    static func loadAPIKey() -> String? {
+        let query: [String: Any] = [kSecClass as String: kSecClassGenericPassword,
+                                    kSecAttrService as String: service,
+                                    kSecAttrAccount as String: account,
+                                    kSecReturnData as String: true,
+                                    kSecMatchLimit as String: kSecMatchLimitOne]
+        var item: CFTypeRef?
+        guard SecItemCopyMatching(query as CFDictionary, &item) == errSecSuccess, let data = item as? Data else { return nil }
+        return String(data: data, encoding: .utf8)
+    }
+}
+
+// MARK: - Global hotkey (works while other apps are frontmost; no Accessibility permission needed)
+
+final class GlobalHotKey {
+    private var hotKeyRef: EventHotKeyRef?
+    private var handlerRef: EventHandlerRef?
+    private let action: () -> Void
+
+    /// Default: Control-Option-Space.
+    init(keyCode: Int = kVK_Space, modifiers: Int = controlKey | optionKey, action: @escaping () -> Void) {
+        self.action = action
+        var spec = EventTypeSpec(eventClass: OSType(kEventClassKeyboard), eventKind: UInt32(kEventHotKeyPressed))
+        let userData = Unmanaged.passUnretained(self).toOpaque()
+        InstallEventHandler(GetApplicationEventTarget(), { _, _, userData in
+            guard let userData else { return noErr }
+            let me = Unmanaged<GlobalHotKey>.fromOpaque(userData).takeUnretainedValue()
+            DispatchQueue.main.async { me.action() }
+            return noErr
+        }, 1, &spec, userData, &handlerRef)
+        let id = EventHotKeyID(signature: OSType(0x5448_5345), id: 1) // 'THSE'
+        RegisterEventHotKey(UInt32(keyCode), UInt32(modifiers), id, GetApplicationEventTarget(), 0, &hotKeyRef)
+    }
+
+    deinit {
+        if let hotKeyRef { UnregisterEventHotKey(hotKeyRef) }
+        if let handlerRef { RemoveEventHandler(handlerRef) }
+    }
+}
+
+// MARK: - Small helpers
+
+extension String {
+    var wordCount: Int { split(whereSeparator: { $0.isWhitespace }).count }
+}
+
+func hostName(_ url: String) -> String {
+    (URL(string: url)?.host ?? url).replacingOccurrences(of: "www.", with: "")
+}
+
+enum Files {
+    static func readJSON<T: Decodable>(_ url: URL, as: T.Type) -> T? {
+        guard let data = try? Data(contentsOf: url) else { return nil }
+        let d = JSONDecoder()
+        d.dateDecodingStrategy = .iso8601
+        return try? d.decode(T.self, from: data)
+    }
+
+    static func writeJSON<T: Encodable>(_ value: T, to url: URL) {
+        let e = JSONEncoder()
+        e.dateEncodingStrategy = .iso8601
+        e.outputFormatting = [.prettyPrinted, .sortedKeys]
+        guard let data = try? e.encode(value) else { return }
+        try? data.write(to: url, options: .atomic)
+    }
+
+    static func appendLine<T: Encodable>(_ value: T, to url: URL) {
+        let e = JSONEncoder()
+        e.dateEncodingStrategy = .iso8601
+        guard var data = try? e.encode(value) else { return }
+        data.append(0x0A)
+        if let h = try? FileHandle(forWritingTo: url) {
+            defer { try? h.close() }
+            _ = try? h.seekToEnd()
+            try? h.write(contentsOf: data)
+        } else {
+            try? data.write(to: url)
+        }
+    }
+}

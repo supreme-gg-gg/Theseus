@@ -1,36 +1,134 @@
-# Theseus, the AI Podcast Co-Host
+# Theseus MVP (v0)
 
-Theseus is the AI-cohost for Of Sand and Stars (Season 2), a podcast about life and the human condition in technological era. Theseus is experimental and open-source.
+A native Mac app that listens to a live discussion and, in the background, does two things:
 
-## What Theseus Can Do
+1. **Evidence**: shows short research cards that check claims, give the real numbers and bring in what the research says. Every card links its sources, and low-confidence findings are clearly marked.
+2. **Systematic thinking**: builds a live **argument map**. This is one tree rooted at the central question. It holds threads of discussion, claims, the reasons for and against each claim, linked evidence, open questions and gaps. It also shows where the conversation **branched** and where it **drifted off track**.
 
-1. **Long-form Conversational AI**: Optimized for multi-hour discussions with persistent session and context management.
-2. **Real-time Research & Fact-checking**: Delivers background insights, multimedia, and proactive sourced corrections.
-3. **Dynamic Ideation & Note-taking**: Organizes conversation threads and suggests new topics to explore.
+Theseus never speaks. You can ask it directly by saying **"Hey Theseus, …"**, by pressing **⌃⌥Space** and then speaking, or by typing.
 
-## Why We Built Theseus
+Everything podcast-specific from the original brief has been removed for this MVP: recording, takes, loudness, export and the episode catalog. The goal is only to test whether transcription + LLM + argument mapping + evidence cards works as an approach.
 
-During Season 1, manual research often impeded the flow of deep discussion, leaving spontaneous topics without the necessary context or depth. We built Theseus to automate this process, providing real-time insights so hosts can stay fully engaged in the conversation.
+> ⚠️ **This was written without being compiled.** It was drafted on Linux, where Swift's Apple frameworks aren't available. Expect a few compile errors on the first build. Paste them back to me and I'll fix them.
 
-The project's mission is to leverage audio-native models, search grounding, and computer use to enrich in-person dialogue and enhance podcast production without sacrificing quality.
+---
 
-## Limitations
+## Run it
 
-Gemini Live API's server-side VAD cancels pending tasks and model response streaming if a speaker interrupts, which makes the AI co-host less responsive. A potential solution could be implementing client-side VAD to allow background processing during speech. We welcome community contributions on this as Gemini Live API is quite new.
+**Requirements:** macOS 14 (Sonoma) or later, Xcode 15+ (or the Command Line Tools: `xcode-select --install`), and access to the Claude API.
 
-## Usage
+```bash
+cd theseus-mvp
+bash build-app.sh          # builds build/Theseus.app
+open build/Theseus.app
+```
 
-- Install dependencies: `npm install`
-- Set up environment variables `GEMINI_API_KEY`, in the future we will try to use ephemeral tokens
-- Run the application: `npm run dev`
-- This launches the electron application with an interface for the AI co-host
-- Build the application: `npm run build`
-- The application will be built in the `dist` directory
+The first time you press **Start listening**, macOS asks for **Microphone** and **Speech Recognition** access. Allow both. Because dev builds are signed ad hoc, macOS may ask again after a rebuild.
 
-## Testing
+Use the build script instead of pressing Run in Xcode. The app needs its `Info.plist`, which holds the permission texts, or the Speech framework refuses to start. `open Package.swift` is still fine for reading and editing the code in Xcode.
 
-We love testing in prod. We have been testing this during our podcast. When developing, you can test with another person or another voice AI agent (e.g. Gemini, ChatGPT) and simulate podcast conversation.
+### Claude credentials (pick one)
 
-## Contributions
+- **`ant auth login`** (Claude Console sign-in, no key to copy): if the `ant` CLI is installed in `/opt/homebrew/bin`, `/usr/local/bin` or `~/.local/bin`, Theseus picks up the sign-in automatically.
+- **API key in Settings:** open **Theseus → Settings… (⌘,)**, paste the key and click **Save to Keychain**. Settings also shows which credential is in use.
+- **Environment variable:** launch the binary from Terminal so it inherits the variable:
+  `ANTHROPIC_API_KEY=sk-ant-… build/Theseus.app/Contents/MacOS/Theseus`
 
-We welcome contributions to the project. This project will always remain open-source, free, and not-for-profit.
+The model defaults to **Claude Opus 5.5** (`claude-opus-5-5`). You can change it in Settings.
+
+---
+
+## Try it without talking
+
+Open **Session → Replay Transcript File…** and pick `samples/sample-discussion.txt`. That's a sprawling 31-line debate about car-free city centres. It has hedged claims, a "Hey Theseus" question, a tangent about e-scooters and an off-track lunch break. Each line is fed in as if spoken. Use the **⋯ menu → Transcript replay speed** to speed it up.
+
+Other ways to test:
+- **Session → Replay Audio File…** plays a past recording (e.g. a Season 1 episode) through the real speech recognizer, in real time.
+- Type lines into the box under the transcript, as if they were spoken.
+- Paste your outline in **⋯ → Outline / agenda…**. It sets the central question and makes the off-track judgement much sharper.
+
+Sessions are saved in `~/Documents/Theseus Sessions/<date time>/`: `transcript.jsonl`, `cards.json`, `map.json` and `meta.json`. Reopen one from **⋯ → Open recent**. The app also reopens the latest session on launch, so the map and memory carry across pauses and restarts.
+
+---
+
+## What's on screen
+
+| Area | What it shows |
+|---|---|
+| **Top bar** | Start/pause listening with a mic level meter. Status lights for **Mic**, **Research**, **Answers** and **Map**: grey = not used yet, green = OK, blue = working, red = error. The last error is shown in red. If the mic hears sound but nothing has been transcribed for 20 s, the Mic light turns amber. Also the proactivity setting and the Ask box. |
+| **Research (left)** | Up to 4 cards: pinned first, then newest. **YOU ASKED** cards, which answer a direct question, are tinted and show the question. **THESEUS NOTICED** cards are the ones it offered on its own. Low-confidence cards get a dashed orange border and say "verify". A source link that didn't come from a real web search gets a ⚠️. Pin or dismiss a card. **All cards** holds the history. |
+| **Argument map (centre)** | The tree, plus a **PATH** strip showing the order the conversation moved through threads and claims. Click a node for its summary, the transcript line where it was first said and its linked evidence card. An unchecked claim also gets a **Check this claim now** button. Threads can be collapsed. **Hide off-track** removes digressions. Use zoom when the map gets big. |
+| **Transcript (right)** | Numbered lines (L1, L2, …) with the live partial text in grey. Lines addressed to Theseus are highlighted. |
+
+### Argument map design
+
+The brief only says "mind map", so I used a standard argument-mapping structure adapted for live speech:
+
+- **Central question** (root): taken from your outline if you give one, otherwise inferred and refined as the discussion goes.
+- **Threads**: distinct lines of discussion, nested when one is a sub-discussion. There are at most 7 under the root. Related threads get grouped under a broader parent instead of piling up as siblings, which is how sprawl stays readable.
+- **Claims**, with **For** (green) and **Against** (red) children. Rebuttals can nest under a for or against point.
+- **Evidence** (purple): a research card attached to the claim it checks.
+- **Open questions** (teal) and **gaps** (yellow, dashed): gaps are at most 3 important points nobody has raised yet, such as a missing counterargument or an unstated assumption.
+- **Evidence badges** on claims: `?` checkable fact nobody has checked yet, `✓` supported, `✗` disputed, `±` mixed.
+- **Drift:** each thread is *on track*, a *tangent* (dashed orange) or *off track* (faded grey, tagged). Off-topic talk is kept in off-track threads, not dropped, so you can see when and where it happened.
+- **Branch points:** a dashed purple arrow runs from the node where the conversation diverged to the new thread it started.
+- **NOW:** the node being discussed is outlined and tagged, and the view scrolls to it.
+
+The map and the research feed each other. Claims marked `?` are offered to the research step as candidates to check. A card that checks a claim immediately turns its badge to ✓, ✗ or ±.
+
+---
+
+## How it works
+
+```
+Mic ─► Apple Speech (on-device if available) ─► utterance on each ~1.3 s pause
+                                                   │
+             ┌─────────────────────────────────────┼───────────────────────────┐
+             ▼                                     ▼                           ▼
+  "Hey Theseus …" / hotkey / typed     proactive check (paced)          argument map refresh
+  → direct question                    "is one card worth it now?"      (every ≥25 s when new talk)
+  Claude + web search → show_cards     Claude + web search → show_cards Claude → JSON schema map
+  (effort: medium)                     (effort: low)                    (effort: medium)
+```
+
+- **Claude API:** called directly over HTTPS (there is no official Swift SDK) in `ClaudeClient.swift`. Research calls use the server-side **web search** tool plus a strict client tool, `show_cards`, so cards always come back in a fixed shape. The map uses **structured outputs** (a JSON schema). The server-side **refusal fallback** beta is enabled: if a safety classifier declines a request, the API reruns it on a fallback model. If your account rejects that beta, the app drops it and retries automatically.
+- **Memory:** every call gets the whole session transcript, so Theseus remembers the full discussion across pauses and restarts. It also gets the cards already shown, to avoid repeats, and the current map. The older part of the transcript is marked for **prompt caching**, so long sessions stay cheaper and faster.
+- **Sources are checked:** each card's URLs are compared with the results the web search actually returned in that turn. A card with no searched source is forced to low confidence.
+- **Recovery:** each transcript line is appended to disk as it arrives. API failures never stop listening. They show in the status bar, and rate limits or auth errors back off for 30 or 60 s.
+
+### Files
+
+| File | What it does |
+|---|---|
+| `Session.swift` | Scheduler, wake phrase, hedge detection, calls, cards, persistence. **Tunables are at the top.** |
+| `PromptText.swift`, `Prompts.swift` | All prompt text, the `show_cards` tool and the map schema. **Edit these to iterate on behaviour.** |
+| `ClaudeClient.swift` | HTTP client, `pause_turn` handling, retries, credentials. |
+| `Transcriber.swift` | Mic, speech recognition, utterance splitting, audio-file replay. |
+| `ArgumentMapView.swift` | Tree layout and drawing, path strip, inspector, legend. |
+| `CardsView.swift`, `RootView.swift`, `TranscriptPanel.swift` | The rest of the UI and Settings. |
+
+---
+
+## Defaults I chose for the brief's open questions
+
+| Question | Default in this MVP | Where to change it |
+|---|---|---|
+| Cards on screen | 4 at once, pinned first then newest. Proactive cards fade after 90 s unless pinned. Answers to direct questions stay until dismissed. Pin, dismiss and history are all there. | Settings |
+| How proactive | **Balanced**: at most one unprompted card per 45 s, and only after 40+ new words. **Quiet**: 120 s / 80 words. **Eager**: 20 s / 20 words. **Off**: direct questions only. A hedge like "don't quote me" or "I think it was" triggers a check within ~10 s. | Top bar picker; `Proactivity.pacing` in `Models.swift` |
+| "Hey Theseus" false triggers | Only fires on *hey / hi / ok* + *Theseus* (plus common mishearings like "thesis"). If fewer than 3 words follow, Theseus waits 12 s for the question. The **⌃⌥Space hotkey is the reliable path**: press it, then speak. | `wake` regex in `Session.swift` |
+| Crash recovery | Each transcript line is written to disk immediately, and cards and the map are saved after every change. Reopening the session restores everything. | n/a |
+
+---
+
+## Known limitations (what to watch for when you test)
+
+These are the questions this v0 is meant to answer. Each item says what to look for.
+
+1. **Latency.** A proactive card takes roughly 10–40 s after the claim: the pacing wait, then web search, then the model. A map refresh takes about 25 s plus the call. Watch whether cards still feel relevant by the time they land.
+2. **Map stability on long, sprawling talks.** The model regenerates the whole map each time, with instructions to keep ids stable and stay under ~90 nodes. Watch for nodes jumping around, threads being merged wrongly, or detail being lost as it compacts. If this is the weak point, v1 should send incremental edits (add, move, merge) instead of a full map.
+3. **Speech recognition.** Names, jargon and crosstalk get misheard. With one shared mic there are **no speaker labels**, so the map can't say *who* claimed what, and opposing views from different people are inferred from wording only. Apple's on-device recognizer is good but not Whisper-level. If the on-device model keeps failing, the app falls back to Apple's server recognition.
+4. **Evidence quality.** The app checks that a cited URL came from the search, but not that the page actually supports the card. "Supported" or "disputed" is the model's judgement. The research step only runs about three searches per card, so contested scientific topics may come back as "mixed" or "low confidence" more often than you'd like. That is deliberate.
+5. **Restraint.** Proactive cards are capped at one per check and paced, but whether they help or distract is exactly what to judge. Try Quiet versus Balanced.
+6. **Cost.** All calls use Claude Opus 5.5. Prompt caching keeps the repeated transcript cheap, but the map refresh is the biggest cost because it writes the whole map each time. Check the token counter in the ⋯ menu after a test run.
+7. **English only, Mac only, one window.** Cards are not yet mirrored to phones.
+8. **Not compiled yet** (see the top). The build may also show some Swift concurrency warnings. Those are harmless for a test build.
