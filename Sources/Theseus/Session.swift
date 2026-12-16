@@ -45,6 +45,8 @@ final class Session: ObservableObject {
     private var proactiveCardLifetime: Double { config.proactiveCardLifetime }
     /// CLI --no-map: research cards only.
     var disableMap = false
+    /// Opened from a past run: cards don't fade, so the run shows as it ended.
+    private(set) var isReview = false
 
     // "Hey Theseus" plus common speech-recognition mishearings.
     private static let wake = try! NSRegularExpression(
@@ -93,9 +95,15 @@ final class Session: ObservableObject {
     }
 
     static func open(id: String) -> Session? {
-        let dir = root.appendingPathComponent(id, isDirectory: true)
+        open(dir: root.appendingPathComponent(id, isDirectory: true))
+    }
+
+    /// Open a session folder anywhere, e.g. a command-line run in runs/<name>/.
+    /// `review`: keep every card as it was (no fading), for looking at a past run.
+    static func open(dir: URL, review: Bool = false) -> Session? {
         guard let meta = Files.readJSON(dir.appendingPathComponent("meta.json"), as: SessionMeta.self) else { return nil }
-        let s = Session(meta: meta)
+        let s = Session(meta: meta, dir: dir)
+        s.isReview = review
         let decoder = JSONDecoder()
         decoder.dateDecodingStrategy = .iso8601
         if let text = try? String(contentsOf: dir.appendingPathComponent("transcript.jsonl"), encoding: .utf8) {
@@ -180,7 +188,7 @@ final class Session: ObservableObject {
     /// Run the scheduler once: expire cards, then start a proactive check or a map refresh if due.
     func tick() {
         let now = clock.now()
-        expireOldCards(now)
+        if !isReview { expireOldCards(now) }
         if let until = askArmedUntil, now >= until { askArmedUntil = nil }
         guard now >= backoffUntil else { return }
 

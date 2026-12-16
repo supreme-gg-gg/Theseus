@@ -70,6 +70,14 @@ Each run folder holds:
 - `events.jsonl`: one JSON object per line, call start/end (with seconds and errors), card and map update, in order.
 - `transcript.jsonl`, `cards.json`, `map.json`, `meta.json`: the session files, same as the app's.
 
+**Look at a run in the app:** **Session → Open Run Folder… (⇧⌘O)** and pick a folder in `runs/`, or from Terminal:
+
+```bash
+open build/Theseus.app --args --open "$PWD/runs/shapiro-destiny"
+```
+
+The run opens as it ended: transcript, every card (none fade out), the argument map and its path. Nothing calls the model unless you add new lines.
+
 Other useful flags: `--provider gemini`, `--model ...`, `--outline outline.md`, `--lines 20-60`, `--no-map` (cards only, faster). The exit code is 0 when every call succeeded and 3 when any failed. Run folders go to `runs/`, which git ignores.
 
 ---

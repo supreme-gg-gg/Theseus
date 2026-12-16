@@ -79,6 +79,7 @@ struct TopBar: View {
                         Button(m.title) { app.open(m.id) }
                     }
                 }
+                Button("Open run folder…") { app.pickRunFolder() }
                 Divider()
                 Button("Replay transcript file…") { app.pickTranscriptForReplay() }
                 Button("Replay audio file…") { app.pickAudioForReplay() }
