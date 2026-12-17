@@ -69,10 +69,15 @@ struct SessionView: View {
             .tint(app.isListening ? .red : .accentColor)
             .help("Start or pause listening (⌘L)")
         }
-        ToolbarItem(placement: .status) {
-            HStack(spacing: 8) {
-                if app.isListening { LevelMeter(level: transcriber.level).frame(width: 36, height: 5) }
-                StatusIndicator(session: session, transcriber: transcriber)
+        // Only shown while listening or when something is happening or wrong; when paused and idle
+        // the Listen button already says so.
+        if StatusIndicator.hasNews(session: session, transcriber: transcriber, listening: app.isListening) {
+            ToolbarItem(placement: .status) {
+                HStack(spacing: 8) {
+                    if app.isListening { LevelMeter(level: transcriber.level).frame(width: 36, height: 5) }
+                    StatusIndicator(session: session, transcriber: transcriber)
+                }
+                .padding(.horizontal, 12)
             }
         }
         ToolbarItemGroup(placement: .primaryAction) {
@@ -138,14 +143,24 @@ struct StatusIndicator: View {
                 Circle().fill(color).frame(width: 8, height: 8)
                 Text(text).font(.caption).foregroundStyle(color == .red ? Color.red : Color.secondary).lineLimit(1)
             }
-            .frame(maxWidth: 260)
+            .fixedSize()
+            .frame(maxWidth: 280)
             .help(details(ctx.date))
         }
     }
 
-    private var hasError: Bool {
+    private var hasError: Bool { Self.hasError(session) }
+
+    static func hasError(_ session: Session) -> Bool {
         guard let at = session.lastErrorAt else { return false }
         return at > (session.lastOkAt ?? .distantPast)
+    }
+
+    static func hasNews(session: Session, transcriber: Transcriber, listening: Bool) -> Bool {
+        if listening || hasError(session) { return true }
+        if case .error = transcriber.state { return true }
+        if case .starting = transcriber.state { return true }
+        return session.researchState == .working || session.mapState == .working || !session.pendingQuestions.isEmpty
     }
 
     private func summary(_ now: Date) -> (Color, String) {
