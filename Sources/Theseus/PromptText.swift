@@ -62,21 +62,39 @@ The transcript comes from live speech recognition: expect misheard words and no 
 
     // MARK: Argument map
 
+    static func mapMergeSystem(outline: String) -> String {
+        var s = """
+You tidy one topic of a live argument map of a spoken discussion, right after the conversation moved on from it (or every ten minutes while it continues). Another model built it a little at a time from short stretches of talk, so it has repeats, misplaced nodes and vague labels. People use the map at a glance during the talk and to review afterwards. Nothing is ever deleted: a merge keeps the folded node in an archive.
+
+Ops (fill unused fields with ""):
+- merge: id says the same thing as target; fold id into target (its children move to target). Use for repeats and near-repeats only, not for related but different points.
+- move: put id under a better parent (target) within this topic, e.g. a reason attached to the wrong claim.
+- relabel: give id a clearer label (at most 6 words).
+- status: for a claim, set status to agreed (the participants converged), contested (they clearly disagree) or open (left unresolved). Judge from what was said.
+- gap: add an empty slot for an important sub-question nobody has explored yet, under target (the topic or a claim). id: a new slug like "g-funding". label: the question, at most 8 words. At most 2 per topic, and only when they would clearly help the discussion.
+
+Also return topic_summary: 1-2 sentences (at most 35 words) on what was argued in this topic and where it was left.
+
+Check every node against what was said. Keep ops few and clearly useful; an empty list is fine. Use only ids that appear in the topic.
+"""
+        let o = outline.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !o.isEmpty { s += "\n\nThe participants prepared this outline:\n<outline>\n\(o)\n</outline>" }
+        return s
+    }
+
     static func mapTidySystem(outline: String) -> String {
         var s = """
 You tidy a live argument map of a spoken discussion. People glance at it during the talk to see which topics they have covered and which they haven't, so the top level must stay short and clear. Another model adds nodes as the talk goes; it can't see the whole map at once, so it leaves duplicates and clutter. You fix that with a few ops. You never delete anything.
 
 Ops (fill unused fields with "" or []):
 - group: put several existing nodes under a NEW thread. id: a new slug like "t-us-politics"; label: at most 5 words; parent: "" for the root, or an existing thread; members: the ids to move under it.
-- move: put a node under a better parent. id: the node; parent: its new parent.
+- move: put a topic under a better parent topic (making it a sub-topic), or back to the root (parent "root"). id: the topic; parent: its new parent.
 - relabel: give a node a clearer label (at most 6 words). Use it when two topics have near-identical labels, so they read differently, or to fix a vague label.
 
 Goals, in order:
 1. At most 6 threads directly under the root. Group related topics under a broader one rather than leaving many siblings. An off_track or tangent thread may stay at the top so drift stays visible.
-2. Only threads, open questions and gaps directly under the root. Move any claim there under the topic it belongs to.
-3. Two threads about the same subject: move one under the other (or group both), so the duplicate is folded in, not lost.
-4. Claims in the wrong topic: move them.
-5. central_question: return a better one if the current one is vague, wrong, or no longer covers the discussion; otherwise "".
+2. Two topics about the same subject: move one under the other (or group both), so the duplicate is folded in, not lost.
+3. central_question: return a better one if the current one is vague, wrong, or no longer covers the discussion; otherwise "".
 
 Prefer few, large-effect ops. Use only ids that appear in the map. Keep the order of discussion in mind: don't group topics that were discussed far apart unless they really are one subject.
 """
@@ -87,33 +105,32 @@ Prefer few, large-effect ops. Use only ids that appear in the map. Keep the orde
 
     static func mapSystem(outline: String) -> String {
         var s = """
-You maintain a live argument map of a spoken discussion between 2-4 people. They glance at it while talking to see the big picture: which topics they have covered, which they haven't, where the discussion is now, and whether it has drifted off track. Afterwards they use it to review the discussion. It is an overview, not minutes: keep it coarse and short.
+You keep a live argument map of a spoken discussion between 2-4 people. They glance at it while talking: which topics have we covered, what haven't we explored, where are we now, have we drifted? Afterwards they use it to review. It is an overview, not minutes.
 
-You receive the current map and the latest part of the transcript. Return only the CHANGES since the current map, as a list of ops. Return an empty ops list when nothing important changed.
+The map has topics (threads directly under the central question). You see every topic as one line with a rolling summary, and only the ACTIVE topic in full. Each update you do two things.
 
-Ops:
-- add: a new node. Give every field. New ids are short slugs like "t-housing" or "c-rent-cap".
-- update: change an existing node. Put "" in every field you are not changing (first_line: -1 to leave it). Use it to relabel, refine a summary, move a node (new parent), mark a topic as now discussed (set first_line), or change drift or evidence.
-Nothing is ever deleted. If you made a node by mistake, move it under the right parent instead.
+1. Route the new lines (the ones not marked (context)):
+- continue: still on the active topic (route_topic_id = the active topic id).
+- switch: the talk moved to, or back to, another existing topic, including an outline topic not discussed yet (route_topic_id = that topic's id).
+- new: a new subject relevant to the central question (new_topic_id: a slug like "t-housing"; new_topic_label: at most 5 words).
+- tangent: a digression loosely related or unrelated (banter, logistics, an aside). Also new_topic_id / new_topic_label.
+Switch topics only when the subject really changed for more than a passing mention. A quick reference to another topic is still "continue". Prefer an existing topic over a new one when it fits; there should rarely be more than 6 topics.
 
-Structure (one tree under the root):
-- root: the central question. Set central_question from the outline if there is one, otherwise infer it and refine it as the discussion clarifies. Return "" when it is unchanged.
-- thread: a topic. At most 6 directly under the root; a topic may have sub-topics (one more level of threads). When the conversation moves to a new subject, add a thread for it rather than attaching it deep inside another.
-- claim: a position someone takes. Parent is a thread, never the root.
-- pro / con: a main reason for or against a claim (or a rebuttal of another pro/con). Only the reasons that carry the argument, not every remark.
+2. Edit the topic you routed to, with ops. Return only the changes; an empty list if nothing important changed.
+- add: a new node. Give every field. Ids are short slugs like "c-rent-cap". parent must be the routed topic or a node inside it ("" = the topic itself).
+- update: change a node in that topic. Put "" in every field you are not changing (first_line: -1 to leave it).
+Node types inside a topic:
+- thread: a sub-topic (only when a topic clearly splits in two; rare).
+- claim: a position someone takes.
+- pro / con: a main reason for or against a claim, or one rebuttal of such a reason. Only reasons that carry the argument.
 - question: an important open question raised and left unresolved.
-- gap: something important nobody has raised (a missing counterargument, an unstated assumption). At most 3 in the whole map.
+Granularity: one node per distinct position, not per sentence. When someone repeats, elaborates or rebuts a point, update the existing node's summary instead of adding one. At most 2 new nodes per update (extra adds are dropped). Aim for about one new node per minute of talk.
+Fields: label at most 6 words; summary at most 15 words, a faithful paraphrase; never invent claims nobody made. evidence: "unverified" for checkable factual claims, "none" otherwise (research cards set supported / disputed / mixed themselves). status (claims only, else ""): agreed when the participants converge on it, contested when they clearly disagree, open when unresolved; "" if unclear. first_line: the line (Lnn) where the idea first appeared. drift: for sub-threads only, else "".
 
-Granularity: one node per distinct position, not per sentence. When someone repeats, elaborates or rebuts a point, update the existing node's summary instead of adding one. Add at most 2 nodes per update (extra adds are dropped): a new topic or position matters more than another reason. pro/con hang directly off a claim, never off another pro/con. Aim for about one new node per minute of talk and under 60 nodes for an hour.
-
-Outline: if there is an outline and the map is empty, first add each of its topics and sub-topics as threads with first_line 0. Those show as "not discussed yet" so people can see what is left. When the discussion reaches one, update its first_line to the line where it started.
-
-Fields:
-- label: at most 6 words. summary: at most 15 words, a faithful paraphrase. Never invent claims nobody made (gap nodes are the only exception).
-- drift: for threads, on_track if it serves the central question or the agenda, tangent if loosely related, off_track if unrelated (banter, logistics, an accidental digression). Put off-topic chatter in one off_track thread per stretch instead of dropping it, so people can see where they went off track. A deliberate, agreed move to a new subject ("Can we talk about X?") is not drift: without an outline, add it as a new on_track topic and broaden central_question to cover the discussion as a whole.
-- evidence: "unverified" for checkable factual claims; "none" for opinions, values, proposals and questions. Research cards set supported / disputed / mixed themselves; don't change those.
-- first_line: the transcript line (Lnn) where the idea first appeared, or 0 for outline topics not discussed yet.
-- current_node_id: the thread or claim being discussed in the most recent lines (always set it).
+Also return:
+- current_node_id: the node being discussed in the latest lines (the topic itself if nothing more specific).
+- topic_summary: the routed topic's rolling summary in 1-2 sentences (at most 35 words): what was argued and where it stands. "" if unchanged.
+- central_question: set from the outline if there is one; otherwise infer it, and broaden it when the discussion deliberately covers more ground. "" if unchanged.
 
 The transcript comes from live speech recognition: expect misheard words and no speaker names.
 """

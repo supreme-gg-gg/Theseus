@@ -27,6 +27,9 @@ enum CLI {
           --no-map              skip argument-map updates (faster, research cards only)
           --env-file FILE       read API keys from FILE (default: ./.env if present)
           --quiet               don't print progress
+      theseus score <run-dir> --reference samples/reference/<clip>.md [--judge model]
+          Judges the run's argument map against a coarse reference tree. Writes score.md and score.json.
+
       theseus transcribe <audio> [-o out.txt]
           Transcribes on-device (SpeechAnalyzer), faster than real time. Also writes <out>.timed.jsonl.
     """
@@ -34,15 +37,19 @@ enum CLI {
     /// Returns true if the arguments asked for a CLI command (and it ran); false to start the app.
     static func runIfRequested() -> Bool {
         let args = Array(CommandLine.arguments.dropFirst())
-        guard let cmd = args.first, ["replay", "transcribe", "help", "--help", "-h"].contains(cmd) else { return false }
-        if cmd != "replay" && cmd != "transcribe" { print(usage); exit(0) }
+        guard let cmd = args.first, ["replay", "transcribe", "score", "help", "--help", "-h"].contains(cmd) else { return false }
+        if !["replay", "transcribe", "score"].contains(cmd) { print(usage); exit(0) }
 
         NSApplication.shared.setActivationPolicy(.prohibited)
         Credentials.useKeychain = false   // key comes from .env / the environment; never prompt for Keychain access
         Task { @MainActor in
             let code: Int32
             do {
-                code = cmd == "replay" ? try await replay(Array(args.dropFirst())) : try await transcribe(Array(args.dropFirst()))
+                switch cmd {
+                case "replay": code = try await replay(Array(args.dropFirst()))
+                case "score": APIKeys.loadDotEnv(URL(fileURLWithPath: FileManager.default.currentDirectoryPath).appendingPathComponent(".env")); code = try await score(Array(args.dropFirst()))
+                default: code = try await transcribe(Array(args.dropFirst()))
+                }
             } catch {
                 FileHandle.standardError.write(Data("error: \(error.localizedDescription)\n".utf8))
                 code = 1
@@ -269,7 +276,7 @@ final class RunRecorder {
             md += String(format: "  - %@: $%.3f (%d input, %d cache read, %d cache write, %d output tokens, %d searches)\n",
                          model as NSString, Pricing.dollars(u, model: model), u.input, u.cacheRead, u.cacheWrite, u.output, u.searches)
         }
-        for kind in ["triage", "proactive", "ask", "map", "tidy"] {
+        for kind in ["triage", "proactive", "ask", "map", "merge", "tidy"] {
             let ks = calls.filter { $0.kind == kind }
             guard !ks.isEmpty else { continue }
             let secs = ks.map(\.seconds).sorted()
@@ -285,7 +292,7 @@ final class RunRecorder {
             md += "  - About: \(c.about)\n  - \(c.detail)\n"
             for s in c.sources { md += "  - [\(s.title)](\(s.url))\(s.fromSearch ? "" : " ⚠️ not from a search")\n" }
         }
-        md += "\n## Argument map (\(session.map.nodes.count) nodes)\n\n"
+        md += "\n## Argument map (\(session.map.nodes.count) nodes, \(session.map.topics.count) topics, \(session.map.archive?.count ?? 0) folded by the merger)\n\n"
         md += "Central question: \(session.map.centralQuestion)\n\n"
         md += outline(session.map)
         if !session.map.path.isEmpty {
@@ -304,8 +311,11 @@ final class RunRecorder {
             if n.type == .thread && n.drift != .onTrack { tags.append(n.drift.rawValue) }
             if n.evidence != .none { tags.append("evidence: \(n.evidence.rawValue)") }
             if n.type != .root { tags.append(n.firstLine > 0 ? "L\(n.firstLine)" : "not discussed yet") }
+            if let st = n.status { tags.append(st) }
             if n.id == map.currentNodeId { tags.append("NOW") }
+            if n.id == map.activeTopic { tags.append("ACTIVE TOPIC") }
             out += String(repeating: "  ", count: depth) + "- \(n.label) _(\(tags.joined(separator: ", ")))_\n"
+            if n.type == .thread && !n.summary.isEmpty { out += String(repeating: "  ", count: depth + 1) + "> \(n.summary)\n" }
             for c in children[n.id] ?? [] { walk(c, depth + 1) }
         }
         for r in map.nodes where r.type == .root { walk(r, 0) }

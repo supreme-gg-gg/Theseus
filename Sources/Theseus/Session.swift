@@ -113,6 +113,8 @@ final class Session: ObservableObject {
             s.lines = text.split(separator: "\n").compactMap { try? decoder.decode(TranscriptLine.self, from: Data($0.utf8)) }
         }
         s.cards = Files.readJSON(dir.appendingPathComponent("cards.json"), as: [Card].self) ?? []
+        // Reviewing a past run: show every card it made, whether or not it had faded by the end.
+        if review { for i in s.cards.indices { s.cards[i].dismissed = false } }
         s.map = Files.readJSON(dir.appendingPathComponent("map.json"), as: ArgumentMap.self) ?? ArgumentMap()
         s.lastResearchLine = s.lines.count
         s.lastMapLine = s.lines.count
@@ -375,9 +377,13 @@ final class Session: ObservableObject {
         mapDirty = false
         lastMapAt = clock.now()
         let upTo = lines.count
+        let from = lastMapLine
         mapState = .working
         do {
+            seedOutlineTopics()
             let model = config.map()
+            let before = map
+            let previousTopic = map.activeTopic
             let task = Prompts.mapTask(previous: map, cards: cards, lastLine: upTo)
             let (data, u) = try await timed("map") {
                 try await model.structured(
@@ -389,10 +395,17 @@ final class Session: ObservableObject {
             guard let dto = try? JSONDecoder().decode(MapEditDTO.self, from: data) else {
                 throw LLMError(kind: .format, message: "The argument map update came back as invalid JSON.")
             }
-            map = map.applying(dto, upTo: upTo)
+            map = map.applyingStep(dto, upTo: upTo)
             lastMapLine = upTo
-            Files.writeJSON(map, to: dir.appendingPathComponent("map.json"))
-            onEvent?(.map(map, upToLine: upTo))
+            if let t = map.activeTopic { topicLines[t, default: []].append(contentsOf: (from + 1)...max(from + 1, upTo)) }
+            commitMap(before, source: "live", route: dto.route)
+
+            // The talk left a topic: tidy the one it left. Or the active topic has grown for ten minutes.
+            if let prev = previousTopic, prev != map.activeTopic, map.node(prev) != nil {
+                try await mergeTopic(prev)
+            } else if let t = map.activeTopic, shouldMerge(t) {
+                try await mergeTopic(t)
+            }
             if shouldTidy() { try await tidyMap() }
             succeeded { mapState = .idle }
         } catch {
@@ -400,21 +413,102 @@ final class Session: ObservableObject {
         }
     }
 
-    private var lastTidyAt = Date.distantPast
-    private var nodesAtLastTidy = 0
+    /// Lines the router assigned to each topic, so the merger can check a topic against what was said.
+    private var topicLines: [String: [Int]] = [:]
+    private var lastMergeAt: [String: Date] = [:]
+    private var nodesAtLastMerge: [String: Int] = [:]
 
-    /// Every ~10 minutes of talk once the map has grown, or sooner when the top level is crowded.
-    private func shouldTidy() -> Bool {
-        guard let root = map.rootId else { return false }
-        let since = clock.now().timeIntervalSince(lastTidyAt)
-        let topics = map.nodes.filter { $0.parent == root && $0.type != .gap }.count
-        if topics > ArgumentMap.maxTopics && since > 120 { return true }
-        return since > 600 && map.nodes.count - nodesAtLastTidy >= 10
+    private func shouldMerge(_ topic: String) -> Bool {
+        let since = clock.now().timeIntervalSince(lastMergeAt[topic] ?? meta.createdAt)
+        return since > 600 && map.subtree(topic).count - (nodesAtLastMerge[topic] ?? 0) >= 6
     }
 
-    /// A tidy-up pass over the whole map (labels and ids only): regroup topics, move misplaced nodes.
+    /// The per-topic merger: one topic's subtree plus what was said on it, never the whole map.
+    private func mergeTopic(_ topic: String) async throws {
+        lastMergeAt[topic] = clock.now()
+        guard map.subtree(topic).count >= 3 else { return }
+        let before = map
+        let nums = Array(Set(topicLines[topic] ?? [])).sorted()
+        var picked: [TranscriptLine] = []
+        var words = 0
+        for n in nums.reversed() where n >= 1 && n <= lines.count {
+            picked.insert(lines[n - 1], at: 0)
+            words += lines[n - 1].text.wordCount
+            if words > 1800 { break }
+        }
+        let said = picked.isEmpty ? "(not available)" : picked.map { format($0) }.joined(separator: "\n")
+        let model = config.map()
+        let (data, u) = try await timed("merge") {
+            try await model.structured(
+                system: Prompts.mapMergeSystem(outline: meta.outline),
+                input: PromptInput(intro: "", stableLines: "", recentLines: "",
+                                   task: Prompts.mapMergeTask(map: map, topic: topic, lines: said), cache: false),
+                schema: Prompts.mapMergeSchema, effort: .medium)
+        }
+        record(u, model: model.model)
+        guard let dto = try? JSONDecoder().decode(MapMergeDTO.self, from: data) else { return }
+        map = map.applyingMerge(dto, topic: topic, atLine: lines.count)
+        nodesAtLastMerge[topic] = map.subtree(topic).count
+        commitMap(before, source: "merge:\(topic)", route: nil)
+    }
+
+    /// Save the map, log what changed (with the old values, so it can be undone), tell listeners.
+    private func commitMap(_ before: ArgumentMap, source: String, route: String?) {
+        let changes = ArgumentMap.changes(from: before, to: map)
+        if !changes.isEmpty || route != nil {
+            var entry: [String: Any] = ["at": ISO8601DateFormatter().string(from: clock.now()), "line": lines.count,
+                                        "source": source, "changes": changes]
+            if let route { entry["route"] = route; entry["active_topic"] = map.activeTopic ?? "" }
+            if let data = try? JSONSerialization.data(withJSONObject: entry),
+               let line = String(data: data, encoding: .utf8) {
+                Files.append(line + "\n", to: dir.appendingPathComponent("map-edits.jsonl"))
+            }
+        }
+        Files.writeJSON(map, to: dir.appendingPathComponent("map.json"))
+        onEvent?(.map(map, upToLine: lines.count))
+    }
+
+    /// With an outline and no topics yet, its top-level items become topics "not discussed yet".
+    private func seedOutlineTopics() {
+        guard map.topics.isEmpty, !meta.outline.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
+        var items: [String] = []
+        for raw in meta.outline.split(separator: "\n") {
+            let line = String(raw)
+            guard !line.hasPrefix(" "), !line.hasPrefix("\t") else { continue }   // top level only
+            var t = line.trimmingCharacters(in: .whitespaces)
+            for prefix in ["### ", "## ", "# ", "- ", "* ", "• "] where t.hasPrefix(prefix) { t = String(t.dropFirst(prefix.count)) }
+            if let r = t.range(of: #"^\d+[.)]\s+"#, options: .regularExpression) { t = String(t[r.upperBound...]) }
+            t = t.trimmingCharacters(in: .whitespaces)
+            if t.count >= 3, t.count <= 80 { items.append(t) }
+        }
+        guard !items.isEmpty else { return }
+        var m = map
+        if m.rootId == nil {
+            m.nodes.insert(MapNode(id: "root", parent: "", type: .root, label: m.centralQuestion.isEmpty ? "Discussion" : m.centralQuestion,
+                                   summary: "", drift: .onTrack, evidence: .none, cardId: "", branchedFrom: "", firstLine: 0), at: 0)
+        }
+        for (i, t) in items.prefix(8).enumerated() {
+            m.nodes.append(MapNode(id: "t-outline-\(i + 1)", parent: m.rootId!, type: .thread, label: t, summary: "",
+                                   drift: .onTrack, evidence: .none, cardId: "", branchedFrom: "", firstLine: 0))
+        }
+        map = m
+    }
+
+    private var lastTidyAt = Date.distantPast
+    private var topicsAtLastTidy = 0
+
+    /// The global pass: every ~10 minutes when new topics appeared, or sooner when the top level is crowded.
+    private func shouldTidy() -> Bool {
+        let since = clock.now().timeIntervalSince(lastTidyAt)
+        let topics = map.topics.count
+        if topics > ArgumentMap.maxTopics && since > 120 { return true }
+        return since > 600 && topics != topicsAtLastTidy && topics > 1
+    }
+
+    /// The global pass: sees only the topic outline. Regroups topics and fixes the central question.
     private func tidyMap() async throws {
         lastTidyAt = clock.now()
+        let before = map
         let model = config.map()
         let (data, u) = try await timed("tidy") {
             try await model.structured(
@@ -425,9 +519,9 @@ final class Session: ObservableObject {
         record(u, model: model.model)
         guard let dto = try? JSONDecoder().decode(MapTidyDTO.self, from: data) else { return }
         map = map.applying(dto)
-        nodesAtLastTidy = map.nodes.count
-        Files.writeJSON(map, to: dir.appendingPathComponent("map.json"))
-        onEvent?(.map(map, upToLine: lines.count))
+        if let t = map.activeTopic, map.topLevel(of: t) != t { map.activeTopic = map.topLevel(of: t) }
+        topicsAtLastTidy = map.topics.count
+        commitMap(before, source: "global", route: nil)
     }
 
     // MARK: Cards
@@ -465,7 +559,8 @@ final class Session: ObservableObject {
         saveCards()
         onEvent?(.card(card, atLine: lines.count))
         // Link the evidence into the map right away; the next map refresh keeps it.
-        if let nodeId = card.mapNodeId, let i = map.nodes.firstIndex(where: { $0.id == nodeId }) {
+        if let nodeId = card.mapNodeId, let i = map.nodes.firstIndex(where: { $0.id == nodeId }),
+           [.claim, .pro, .con].contains(map.nodes[i].type) {
             switch card.verdict {
             case .supported: map.nodes[i].evidence = .supported
             case .disputed: map.nodes[i].evidence = .disputed

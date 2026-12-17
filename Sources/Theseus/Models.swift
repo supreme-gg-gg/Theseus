@@ -88,6 +88,8 @@ struct MapNode: Codable, Identifiable, Hashable {
     var cardId: String        // "" if none
     var branchedFrom: String  // "" if none
     var firstLine: Int
+    /// Claims: "agreed", "contested" or "open" (nil = not judged yet).
+    var status: String? = nil
 }
 
 struct ArgumentMap: Codable, Hashable {
@@ -97,6 +99,10 @@ struct ArgumentMap: Codable, Hashable {
     var nodes: [MapNode] = []
     /// Ids the model used for a node that duplicated an existing one -> the existing node's id.
     var aliases: [String: String]?
+    /// The topic (a thread directly under the root) the conversation is in now: the live map only edits inside it.
+    var activeTopic: String?
+    /// Nodes folded into another by the merger. Kept, so nothing is lost and a merge can be undone.
+    var archive: [MapNode]?
 
     func node(_ id: String) -> MapNode? { nodes.first { $0.id == id } }
 }
@@ -174,9 +180,29 @@ struct MapEditDTO: Decodable {
         var drift: String?
         var evidence: String?
         var first_line: Int?     // -1 = unchanged
+        var status: String?      // claims: agreed | contested | open | ""
     }
     var central_question: String?
     var current_node_id: String?
+    var ops: [OpDTO]?
+    // Routing (v0.2): where the latest lines belong before any edits.
+    var route: String?           // continue | switch | new | tangent
+    var route_topic_id: String?  // switch: an existing topic id
+    var new_topic_id: String?    // new / tangent
+    var new_topic_label: String?
+    var topic_summary: String?   // rolling 1-2 sentence summary of the active topic ("" = unchanged)
+}
+
+/// The per-topic merger: tidies one topic's subtree when the talk leaves it (or every ~10 minutes).
+struct MapMergeDTO: Decodable {
+    struct OpDTO: Decodable {
+        var op: String?          // merge | move | relabel | status | gap
+        var id: String?          // the node (gap: a new id)
+        var target: String?      // merge: absorb into; move: new parent; gap: parent
+        var label: String?       // relabel / gap
+        var status: String?      // status: agreed | contested | open
+    }
+    var topic_summary: String?
     var ops: [OpDTO]?
 }
 
@@ -304,8 +330,9 @@ extension ArgumentMap {
 
     /// Apply the model's edits. Nothing is ever deleted: the map only grows, moves and relabels,
     /// and the view collapses what isn't in focus.
-    func applying(_ dto: MapEditDTO, upTo lastLine: Int) -> ArgumentMap {
+    func applying(_ dto: MapEditDTO, upTo lastLine: Int, scope initialScope: Set<String>? = nil, home: String? = nil) -> ArgumentMap {
         var m = self
+        var scope = initialScope
         if m.rootId == nil {
             let q = dto.central_question.map { Self.validQuestion($0) ? $0 : "" } ?? ""
             m.nodes.insert(MapNode(id: "root", parent: "", type: .root, label: q.isEmpty ? "Discussion" : q,
@@ -337,7 +364,14 @@ extension ArgumentMap {
         for op in ops {
             var id = resolve(clean(op.id))
             guard !id.isEmpty, id != rootId else { continue }
-            let parent = resolve(clean(op.parent))
+            var parent = resolve(clean(op.parent))
+            // Working set: the live call may only touch the active topic. Edits elsewhere are dropped,
+            // and new nodes pointed elsewhere land in the active topic.
+            if let sc = scope {
+                if existing.contains(id) && !sc.contains(id) { continue }
+                if parent.isEmpty || !sc.contains(parent) { parent = home ?? parent }
+                scope?.insert(id)   // nodes added in this update are part of the working set too
+            }
             let line = op.first_line ?? -1
             let validLine = (0...max(lastLine, 0)).contains(line) ? line : nil
             var isNew = m.nodes.firstIndex(where: { $0.id == id }) == nil
@@ -357,6 +391,7 @@ extension ArgumentMap {
                 if let d = Drift(rawValue: clean(op.drift)) { m.nodes[i].drift = d }
                 if let e = EvidenceStatus(rawValue: clean(op.evidence)), m.nodes[i].cardId.isEmpty { m.nodes[i].evidence = e }
                 if let l = validLine, l > 0, m.nodes[i].firstLine == 0 || clean(op.op) == "update" { m.nodes[i].firstLine = l }
+                if ["agreed", "contested", "open"].contains(clean(op.status)) { m.nodes[i].status = clean(op.status) }
             } else if isNew && (clean(op.op) != "update" || !clean(op.label).isEmpty) {
                 let label = clean(op.label)
                 guard label.count >= 3 else { continue }   // skip junk like "x"
@@ -365,7 +400,8 @@ extension ArgumentMap {
                     label: label, summary: clean(op.summary),
                     drift: Drift(rawValue: clean(op.drift)) ?? .onTrack,
                     evidence: EvidenceStatus(rawValue: clean(op.evidence)) ?? .none,
-                    cardId: "", branchedFrom: "", firstLine: validLine ?? 0))
+                    cardId: "", branchedFrom: "", firstLine: validLine ?? 0,
+                    status: ["agreed", "contested", "open"].contains(clean(op.status)) ? clean(op.status) : nil))
             }
         }
         m.aliases = aliases.isEmpty ? nil : aliases
@@ -396,7 +432,7 @@ extension ArgumentMap {
             let parent = resolve(clean(op.parent))
             switch clean(op.op) {
             case "group":
-                let members = (op.members ?? []).map { resolve(clean($0)) }.filter { m.node($0) != nil && $0 != rootId }
+                let members = (op.members ?? []).map { resolve(clean($0)) }.filter { m.node($0)?.type == .thread }
                 let label = clean(op.label)
                 guard members.count >= 2, label.count >= 3, !id.isEmpty else { continue }
                 var gid = id
@@ -412,7 +448,7 @@ extension ArgumentMap {
                     if let i = m.nodes.firstIndex(where: { $0.id == mem }) { m.nodes[i].parent = gid }
                 }
             case "move":
-                guard id != rootId, m.node(parent) != nil, parent != id,
+                guard id != rootId, m.node(id)?.type == .thread, m.node(parent) != nil, parent != id, !m.subtree(id).contains(parent),
                       let i = m.nodes.firstIndex(where: { $0.id == id }) else { continue }
                 m.nodes[i].parent = parent
             case "relabel":
@@ -455,10 +491,13 @@ extension ArgumentMap {
         }
 
         // Reasons hang off positions, one level deep: a pro/con under another pro/con moves up to its claim.
+        // (One rebuttal level is allowed: a con answering a pro, or the reverse.)
         for i in nodes.indices where [.pro, .con].contains(nodes[i].type) {
             var p = nodes[i].parent
             var hops = 0
-            while let pn = node(p), [.pro, .con].contains(pn.type), hops < 10 { p = pn.parent; hops += 1 }
+            while let pn = node(p), [.pro, .con].contains(pn.type), let gp = node(pn.parent), [.pro, .con].contains(gp.type), hops < 10 {
+                p = pn.parent; hops += 1
+            }
             nodes[i].parent = p
         }
 

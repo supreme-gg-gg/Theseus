@@ -87,6 +87,17 @@ enum Files {
         try? data.write(to: url, options: .atomic)
     }
 
+    static func append(_ text: String, to url: URL) {
+        let data = Data(text.utf8)
+        if let h = try? FileHandle(forWritingTo: url) {
+            defer { try? h.close() }
+            _ = try? h.seekToEnd()
+            try? h.write(contentsOf: data)
+        } else {
+            try? data.write(to: url)
+        }
+    }
+
     static func appendLine<T: Encodable>(_ value: T, to url: URL) {
         let e = JSONEncoder()
         e.dateEncodingStrategy = .iso8601

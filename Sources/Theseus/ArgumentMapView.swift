@@ -80,46 +80,15 @@ struct ArgumentMapPanel: View {
 // MARK: - What is open and what is collapsed
 
 enum MapFocus {
-    /// Above this many visible nodes, topics away from the current one collapse.
-    static let budget = 40
-
-    /// Nodes whose children are hidden. By default: everything deeper than topic → position stays open only
-    /// along the current branch; if that's still too many, other topics collapse too. User choices win.
+    /// Focus and context: the active topic is open in full; every other topic is folded to one node
+    /// with a count (its summary is in the tooltip). The user's own expand/collapse choices win.
     static func collapsed(_ map: ArgumentMap, userExpanded: Set<String>, userCollapsed: Set<String>) -> Set<String> {
-        var children: [String: [String]] = [:]
-        var depth: [String: Int] = [:]
-        var parent: [String: String] = [:]
-        for n in map.nodes { children[n.parent, default: []].append(n.id); parent[n.id] = n.parent }
-        guard let root = map.nodes.first(where: { $0.type == .root }) else { return [] }
-        var stack = [(root.id, 0)]
-        while let (id, d) = stack.popLast() {
-            depth[id] = d
-            for c in children[id] ?? [] { stack.append((c, d + 1)) }
-        }
-        // The current node and its ancestors stay open.
-        var active = Set<String>()
-        var cur = map.currentNodeId
-        while !cur.isEmpty, !active.contains(cur) { active.insert(cur); cur = parent[cur] ?? "" }
-
+        let active = map.activeTopic ?? map.topLevel(of: map.currentNodeId)
         var out = Set<String>()
-        for n in map.nodes where !(children[n.id] ?? []).isEmpty {
-            if (depth[n.id] ?? 0) >= 2 && !active.contains(n.id) { out.insert(n.id) }
-        }
-        func visibleCount(_ c: Set<String>) -> Int {
-            var count = 0
-            var st = [root.id]
-            while let id = st.popLast() {
-                count += 1
-                if !c.contains(id) { st.append(contentsOf: children[id] ?? []) }
-            }
-            return count
-        }
-        if visibleCount(out) > budget {
-            // Collapse topics away from the current branch, oldest first, until it fits.
-            let topics = map.nodes.filter { depth[$0.id] == 1 && !active.contains($0.id) && !(children[$0.id] ?? []).isEmpty }
-                .sorted { $0.firstLine < $1.firstLine }
-            for t in topics where visibleCount(out) > budget { out.insert(t.id) }
-        }
+        for t in map.topics where t.id != active && !map.children(of: t.id).isEmpty { out.insert(t.id) }
+        // Inside "Earlier topics", fold each one too.
+        for n in map.nodes where n.type == .thread && n.parent != map.rootId && n.id != active
+            && map.topLevel(of: n.id) != active && !map.children(of: n.id).isEmpty { out.insert(n.id) }
         return out.subtracting(userExpanded).union(userCollapsed)
     }
 
@@ -217,6 +186,7 @@ struct MapCanvas: View {
     @State private var lastInteraction = Date.distantPast
     @State private var viewport: CGSize = .zero
     @State private var didFit = false
+    @State private var pendingTopic: String?
 
     var body: some View {
         let layout = MapLayout.compute(map, collapsed: collapsed)
@@ -274,15 +244,35 @@ struct MapCanvas: View {
                 if !didFit, s.width > 100 { fit(layout) }   // the first size can be a placeholder
             }
             .onChange(of: fitRequest) { fit(layout) }
-            .onChange(of: map.currentNodeId) { _, new in follow(new, layout) }
+            .onChange(of: map.currentNodeId) { _, new in keepVisible(new, layout) }
+            .onChange(of: map.activeTopic) { _, new in scheduleTopicMove(new) }
+            .onChange(of: layout.size) { _, _ in
+                // Folding and unfolding changes the layout: keep the active topic in view.
+                if let t = map.activeTopic, Date().timeIntervalSince(lastInteraction) > 15 { center(t, layout) }
+            }
             .onChange(of: selected) { _, new in if let new { center(new, layout) } }
         }
     }
 
-    /// Keep the current node in view, unless the user moved the map in the last 15 seconds.
-    private func follow(_ id: String, _ layout: MapLayout) {
-        guard !id.isEmpty, Date().timeIntervalSince(lastInteraction) > 15 else { return }
-        center(id, layout)
+    /// A calm camera. Within a topic it only moves when the current node is out of view. When the talk
+    /// moves to another topic it waits until that topic has held for `hold` seconds, so a passing mention
+    /// doesn't swing the map around. It never moves within 15 s of the user touching the map.
+    private static let hold: TimeInterval = 20
+
+    private func keepVisible(_ id: String, _ layout: MapLayout) {
+        guard !id.isEmpty, Date().timeIntervalSince(lastInteraction) > 15, let p = layout.placed[id] else { return }
+        let visible = CGRect(x: offset.x / zoom, y: offset.y / zoom, width: viewport.width / zoom, height: viewport.height / zoom)
+        if !visible.insetBy(dx: 20, dy: 20).contains(p.frame) { center(id, layout) }
+    }
+
+    private func scheduleTopicMove(_ topic: String?) {
+        guard let topic else { return }
+        pendingTopic = topic
+        DispatchQueue.main.asyncAfter(deadline: .now() + Self.hold) {
+            guard pendingTopic == topic, map.activeTopic == topic, Date().timeIntervalSince(lastInteraction) > 15 else { return }
+            let l = MapLayout.compute(map, collapsed: collapsed)
+            center(topic, l)
+        }
     }
 
     private func center(_ id: String, _ layout: MapLayout) {
@@ -381,6 +371,14 @@ struct MapNodeView: View {
     private var subtitle: String? {
         if isCurrent { return "Discussing now" }
         if notYet { return "Not discussed yet" }
+        if let st = node.status {
+            switch st {
+            case "agreed": return "Agreed"
+            case "contested": return "Contested"
+            case "open": return "Unresolved"
+            default: break
+            }
+        }
         switch node.drift {
         case .offTrack: return "Off track"
         case .tangent: return "Tangent"

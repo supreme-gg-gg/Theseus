@@ -136,6 +136,16 @@ The brief only says "mind map", so I used a standard argument-mapping structure 
 - **Drift:** each thread is *on track*, a *tangent* (dashed orange) or *off track* (faded grey, tagged). Off-topic talk is kept in off-track threads, not dropped, so you can see when and where it happened.
 - **NOW:** the node being discussed is outlined and tagged, and the view scrolls to it.
 
+**v0.2: follow the current topic.** The map is kept in two layers, like short- and long-term memory:
+
+- **Live step (Haiku, every ~40 s):** it first *routes* the new lines (continue the active topic, switch back to an earlier one, start a new one, or a tangent), then edits **only the active topic**. It sees the last ~400 words, the active topic's subtree, and every other topic as a single line with a 1–2 sentence rolling summary. At most 2 new nodes per step.
+- **Topic merger (Haiku):** when the talk leaves a topic, or every ~10 minutes on a long one, it tidies that topic alone using only what was said on it: folds duplicates (into an archive, with an alias so nothing is lost), moves misplaced nodes, shortens labels, marks claims *agreed / contested / unresolved*, and adds up to 2 *gaps* (unexplored sub-questions).
+- **Global pass:** sees only the one-line topic outline and groups or reorders topics when there are too many.
+- **Edit log:** every change is appended to `map-edits.jsonl` with the node before and after, so any step can be undone or audited.
+- **View:** the active topic is open; other topics fold to `+N`. The camera follows the active topic with about 20 s of hold, so a one-line aside doesn't move it, and it never moves within 15 s of you touching the map.
+
+**Scoring a run's map.** `theseus score runs/<dir> --reference samples/reference/<clip>.md` compares the map with a hand-written coarse reference tree (topics and main positions only) using Opus as judge. It writes `score.md`: reference topics and points covered, wrong nodes, duplicates, misplaced nodes, wordiness 1–5 and node count. Judge results vary a few points between runs, so treat small differences as noise.
+
 The map and the research feed each other. Claims marked `?` are offered to the research step as candidates to check. A card that checks a claim immediately turns its badge to ✓, ✗ or ±.
 
 ---

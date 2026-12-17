@@ -69,16 +69,21 @@ extension Prompts {
     static let mapEditSchema: [String: Any] = [
         "type": "object",
         "additionalProperties": false,
-        "required": ["central_question", "current_node_id", "ops"],
+        "required": ["route", "route_topic_id", "new_topic_id", "new_topic_label", "central_question", "current_node_id", "topic_summary", "ops"],
         "properties": [
+            "route": ["type": "string", "enum": ["continue", "switch", "new", "tangent"]] as [String: Any],
+            "route_topic_id": ["type": "string"],
+            "new_topic_id": ["type": "string"],
+            "new_topic_label": ["type": "string"],
             "central_question": ["type": "string"],
             "current_node_id": ["type": "string"],
+            "topic_summary": ["type": "string"],
             "ops": [
                 "type": "array",
                 "items": [
                     "type": "object",
                     "additionalProperties": false,
-                    "required": ["op", "id", "parent", "type", "label", "summary", "drift", "evidence", "first_line"],
+                    "required": ["op", "id", "parent", "type", "label", "summary", "drift", "evidence", "first_line", "status"],
                     "properties": [
                         "op": ["type": "string", "enum": ["add", "update"]] as [String: Any],
                         "id": ["type": "string"],
@@ -89,6 +94,7 @@ extension Prompts {
                         "drift": ["type": "string", "enum": Drift.allCases.map(\.rawValue) + [""]] as [String: Any],
                         "evidence": ["type": "string", "enum": ["none", "unverified", ""]] as [String: Any],
                         "first_line": ["type": "integer"],
+                        "status": ["type": "string", "enum": ["agreed", "contested", "open", ""]] as [String: Any],
                     ] as [String: Any],
                 ] as [String: Any],
             ] as [String: Any],
@@ -119,13 +125,56 @@ extension Prompts {
         ] as [String: Any],
     ]
 
+    static let mapMergeSchema: [String: Any] = [
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["topic_summary", "ops"],
+        "properties": [
+            "topic_summary": ["type": "string"],
+            "ops": [
+                "type": "array",
+                "items": [
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": ["op", "id", "target", "label", "status"],
+                    "properties": [
+                        "op": ["type": "string", "enum": ["merge", "move", "relabel", "status", "gap"]] as [String: Any],
+                        "id": ["type": "string"],
+                        "target": ["type": "string"],
+                        "label": ["type": "string"],
+                        "status": ["type": "string", "enum": ["agreed", "contested", "open", ""]] as [String: Any],
+                    ] as [String: Any],
+                ] as [String: Any],
+            ] as [String: Any],
+        ] as [String: Any],
+    ]
+
+    static func mapMergeTask(map: ArgumentMap, topic: String, lines: String) -> String {
+        """
+        <other_topics>
+        \(map.topicOutline)
+        </other_topics>
+
+        <topic_to_tidy>
+        \(map.subtreeOutline(topic))
+        </topic_to_tidy>
+
+        <what_was_said_on_this_topic>
+        \(lines)
+        </what_was_said_on_this_topic>
+
+        Tidy the topic "\(map.node(topic)?.label ?? topic)" (id \(topic)). Return the ops and its summary.
+        """
+    }
+
     static func mapTidyTask(map: ArgumentMap) -> String {
         """
-        <current_map>
-        \(map.promptOutline)
-        </current_map>
+        <topics>
+        \(map.topicOutline)
+        </topics>
+        Central question: \(map.centralQuestion)
 
-        Tidy this map. Return the few ops that make it a clean overview; an empty list if it already is one.
+        This is the topic outline only (positions and arguments inside each topic are not shown). Tidy the topic level. Return the few ops that make it a clean overview; an empty list if it already is one.
         """
     }
 
@@ -192,19 +241,26 @@ extension Prompts {
     }
 
     static func mapTask(previous: ArgumentMap, cards: [Card], lastLine: Int) -> String {
-        let cardList = cards.filter { $0.verdict != .na || $0.kind == .research }.suffix(20).map {
+        let cardList = cards.filter { $0.verdict != .na || $0.kind == .research }.suffix(8).map {
             "- \($0.headline) (about: \($0.about); verdict \($0.verdict.rawValue))"
         }.joined(separator: "\n")
+        let active = previous.activeTopic.flatMap { previous.node($0) != nil ? $0 : nil }
         return """
-        <current_map>
-        \(previous.compactOutline)
-        </current_map>
+        Central question: \(previous.centralQuestion.isEmpty ? "(not set yet)" : previous.centralQuestion)
 
-        <research_cards>
+        <topics>
+        \(previous.topicOutline)
+        </topics>
+
+        <active_topic>
+        \(active.map { previous.subtreeOutline($0) } ?? "(none yet)")
+        </active_topic>
+
+        <recent_research_cards>
         \(cardList.isEmpty ? "(none)" : cardList)
-        </research_cards>
+        </recent_research_cards>
 
-        The transcript above is the latest part of the discussion, up to line L\(lastLine); everything earlier is already in the map. Lines marked (context) were handled last time. Return the ops that bring the map up to date, following the rules. Only changes; an empty list if nothing important changed. Topics marked "(+N below)" are collapsed here: you can still attach new nodes to any id you see.
+        The transcript above is the latest part of the discussion, up to line L\(lastLine). Lines marked (context) were handled last time. First route the new lines, then return the edits for the topic they belong to.
         """
     }
 }

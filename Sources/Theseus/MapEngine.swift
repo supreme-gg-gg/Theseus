@@ -1,0 +1,221 @@
+import Foundation
+
+/// Map v0.2: focus and context.
+///   - Long-term memory: one line per topic (label, when it was discussed, a rolling summary).
+///   - Working set: the active topic's subtree. The live map call sees only that plus the latest lines,
+///     and may only edit inside it. A routing decision first says where the new lines belong.
+///   - Per-topic merger: when the talk leaves a topic (or every ~10 minutes), one call tidies that
+///     subtree only: fold duplicates, set agreed / contested / open, add gaps for unexplored sub-questions.
+///   - Global pass: sees only the topic outline; regroups topics and fixes the central question.
+/// Every change is logged (map-edits.jsonl) with the node as it was, so it can be undone.
+extension ArgumentMap {
+    func children(of id: String) -> [MapNode] { nodes.filter { $0.parent == id && $0.type != .root } }
+
+    /// All ids under (and including) a node.
+    func subtree(_ id: String) -> Set<String> {
+        var out = Set<String>()
+        var st = [id]
+        while let c = st.popLast() {
+            guard !out.contains(c) else { continue }
+            out.insert(c)
+            st.append(contentsOf: nodes.filter { $0.parent == c }.map(\.id))
+        }
+        return out
+    }
+
+    var topics: [MapNode] {
+        guard let root = rootId else { return [] }
+        return nodes.filter { $0.parent == root && $0.type == .thread }
+    }
+
+    /// Long-term memory: every topic in one or two lines, in the order they came up.
+    var topicOutline: String {
+        guard let root = rootId else { return "(no topics yet)" }
+        let top = nodes.filter { $0.parent == root && $0.type != .root }
+            .sorted { ($0.firstLine == 0 ? Int.max : $0.firstLine) < ($1.firstLine == 0 ? Int.max : $1.firstLine) }
+        if top.isEmpty { return "(no topics yet)" }
+        var out = ""
+        for t in top {
+            let size = subtree(t.id).count - 1
+            var tags = [t.type.rawValue]
+            if t.drift != .onTrack { tags.append(t.drift.rawValue) }
+            if t.firstLine == 0 { tags.append("not discussed yet") }
+            else { tags.append("L\(t.firstLine)–L\(lastActivity(t.id))") }
+            if size > 0 { tags.append("\(size) nodes") }
+            if t.id == activeTopic { tags.append("ACTIVE") }
+            out += "- \(t.id) [\(tags.joined(separator: ", "))] \(t.label)"
+            if !t.summary.isEmpty { out += " — \(t.summary)" }
+            out += "\n"
+            for sub in children(of: t.id) where sub.type == .thread {
+                out += "  - \(sub.id) [sub-topic] \(sub.label)\n"
+            }
+        }
+        return out
+    }
+
+    /// The working set: one topic's subtree in full.
+    func subtreeOutline(_ id: String) -> String {
+        guard let top = node(id) else { return "(none)" }
+        var out = ""
+        func walk(_ n: MapNode, _ depth: Int) {
+            var tags = [n.type.rawValue]
+            if n.drift != .onTrack { tags.append(n.drift.rawValue) }
+            if n.evidence != .none { tags.append(n.evidence.rawValue) }
+            if let s = n.status { tags.append(s) }
+            tags.append(n.firstLine > 0 ? "L\(n.firstLine)" : "not discussed yet")
+            if n.id == currentNodeId { tags.append("CURRENT") }
+            out += String(repeating: "  ", count: depth) + "- \(n.id) [\(tags.joined(separator: ", "))] \(n.label)"
+            if !n.summary.isEmpty { out += ": \(n.summary)" }
+            out += "\n"
+            for c in children(of: n.id) { walk(c, depth + 1) }
+        }
+        walk(top, 0)
+        return out
+    }
+
+    /// Route the latest lines, then apply the edits inside the (new) active topic only.
+    func applyingStep(_ dto: MapEditDTO, upTo lastLine: Int) -> ArgumentMap {
+        var m = self
+        func clean(_ s: String?) -> String { (s ?? "").trimmingCharacters(in: .whitespacesAndNewlines) }
+        if m.rootId == nil {
+            let q = clean(dto.central_question)
+            m.nodes.insert(MapNode(id: "root", parent: "", type: .root, label: Self.validQuestion(q) ? q : "Discussion",
+                                   summary: "", drift: .onTrack, evidence: .none, cardId: "", branchedFrom: "", firstLine: 0), at: 0)
+        }
+        let rootId = m.rootId!
+        let aliases = m.aliases ?? [:]
+        func resolve(_ id: String) -> String { aliases[id] ?? id }
+
+        // 1. Route.
+        let decision = clean(dto.route)
+        let target = resolve(clean(dto.route_topic_id))
+        let firstNew = max(1, lastLine)
+        switch decision {
+        case "switch", "continue":
+            if let t = m.topLevel(of: target) ?? (m.node(target)?.parent == rootId ? target : nil) {
+                m.activeTopic = t
+                // An outline topic reached for the first time.
+                if let i = m.nodes.firstIndex(where: { $0.id == target }), m.nodes[i].firstLine == 0 { m.nodes[i].firstLine = firstNew }
+            }
+        case "new", "tangent":
+            let label = clean(dto.new_topic_label)
+            var id = clean(dto.new_topic_id)
+            if label.count >= 3 {
+                if let dup = m.duplicate(of: label, type: .thread), let t = m.topLevel(of: dup) {
+                    m.activeTopic = t   // a "new" topic that already exists is a return to it
+                } else {
+                    if id.isEmpty || m.node(id) != nil { id = "t-" + String(label.lowercased().filter { $0.isLetter || $0 == " " }
+                        .split(separator: " ").prefix(3).joined(separator: "-")) + "-\(lastLine)" }
+                    m.nodes.append(MapNode(id: id, parent: rootId, type: .thread, label: label, summary: "",
+                                           drift: decision == "tangent" ? .tangent : .onTrack, evidence: .none,
+                                           cardId: "", branchedFrom: m.activeTopic ?? "", firstLine: firstNew))
+                    m.activeTopic = id
+                }
+            }
+        default: break
+        }
+        if m.activeTopic.flatMap({ m.node($0) }) == nil { m.activeTopic = m.topics.max { m.lastActivity($0.id) < m.lastActivity($1.id) }?.id }
+
+        // 2. Edits inside the working set. With no topic yet, the first edits may create one.
+        let scope = m.activeTopic.map { m.subtree($0) }
+        m = m.applying(dto, upTo: lastLine, scope: scope, home: m.activeTopic)
+        if let t = m.activeTopic, let i = m.nodes.firstIndex(where: { $0.id == t }) {
+            let summary = Self.shortSummary(clean(dto.topic_summary))
+            if summary.count >= 10 { m.nodes[i].summary = summary }
+            if let cur = m.node(m.currentNodeId), !m.subtree(t).contains(cur.id) { m.currentNodeId = t }
+        }
+        return m
+    }
+
+    /// Apply the per-topic merger, only inside `topic`.
+    func applyingMerge(_ dto: MapMergeDTO, topic: String, atLine: Int) -> ArgumentMap {
+        var m = self
+        func clean(_ s: String?) -> String { (s ?? "").trimmingCharacters(in: .whitespacesAndNewlines) }
+        let aliases = m.aliases ?? [:]
+        func resolve(_ id: String) -> String { aliases[id] ?? id }
+        var gaps = m.subtree(topic).filter { m.node($0)?.type == .gap }.count
+        for op in dto.ops ?? [] {
+            let scope = m.subtree(topic)
+            let id = resolve(clean(op.id))
+            let target = resolve(clean(op.target))
+            switch clean(op.op) {
+            case "merge":
+                // Fold a duplicate into the node it repeats: its children move over, the node goes to the archive.
+                guard id != topic, id != target, scope.contains(id), scope.contains(target),
+                      !m.subtree(id).contains(target), let i = m.nodes.firstIndex(where: { $0.id == id }) else { continue }
+                let gone = m.nodes.remove(at: i)
+                for j in m.nodes.indices where m.nodes[j].parent == id { m.nodes[j].parent = target }
+                if let t = m.nodes.firstIndex(where: { $0.id == target }) {
+                    if m.nodes[t].cardId.isEmpty && !gone.cardId.isEmpty { m.nodes[t].cardId = gone.cardId; m.nodes[t].evidence = gone.evidence }
+                    if m.nodes[t].firstLine == 0 || (gone.firstLine > 0 && gone.firstLine < m.nodes[t].firstLine) { m.nodes[t].firstLine = gone.firstLine }
+                }
+                m.archive = (m.archive ?? []) + [gone]
+                var al = m.aliases ?? [:]
+                al[id] = target
+                for (k, v) in al where v == id { al[k] = target }
+                m.aliases = al
+                if m.currentNodeId == id { m.currentNodeId = target }
+            case "move":
+                guard id != topic, scope.contains(id), scope.contains(target), !m.subtree(id).contains(target),
+                      let i = m.nodes.firstIndex(where: { $0.id == id }) else { continue }
+                m.nodes[i].parent = target
+            case "relabel":
+                guard scope.contains(id), clean(op.label).count >= 3, let i = m.nodes.firstIndex(where: { $0.id == id }) else { continue }
+                m.nodes[i].label = clean(op.label)
+            case "status":
+                guard scope.contains(id), ["agreed", "contested", "open"].contains(clean(op.status)),
+                      let i = m.nodes.firstIndex(where: { $0.id == id }) else { continue }
+                m.nodes[i].status = clean(op.status)
+            case "gap":
+                guard gaps < 2, clean(op.label).count >= 3, !id.isEmpty, m.node(id) == nil else { continue }
+                let parent = scope.contains(target) ? target : topic
+                m.nodes.append(MapNode(id: id, parent: parent, type: .gap, label: clean(op.label), summary: "",
+                                       drift: .onTrack, evidence: .none, cardId: "", branchedFrom: "", firstLine: 0))
+                gaps += 1
+            default: continue
+            }
+        }
+        if let i = m.nodes.firstIndex(where: { $0.id == topic }), clean(dto.topic_summary).count >= 10 {
+            m.nodes[i].summary = Self.shortSummary(clean(dto.topic_summary))
+        }
+        m.normalize()
+        return m
+    }
+
+    /// A topic summary is a glance, not a paragraph: two sentences, about 45 words at most.
+    static func shortSummary(_ s: String) -> String {
+        var sentences: [String] = []
+        s.enumerateSubstrings(in: s.startIndex..., options: .bySentences) { sub, _, _, stop in
+            if let sub { sentences.append(sub.trimmingCharacters(in: .whitespaces)) }
+            if sentences.count == 2 { stop = true }
+        }
+        var out = sentences.isEmpty ? s : sentences.joined(separator: " ")
+        let words = out.split(separator: " ")
+        if words.count > 45 { out = words.prefix(45).joined(separator: " ") + "…" }
+        return out
+    }
+
+    /// What changed between two maps, with the old node kept so each change can be undone.
+    static func changes(from a: ArgumentMap, to b: ArgumentMap) -> [[String: Any]] {
+        let old = Dictionary(a.nodes.map { ($0.id, $0) }, uniquingKeysWith: { x, _ in x })
+        let new = Dictionary(b.nodes.map { ($0.id, $0) }, uniquingKeysWith: { x, _ in x })
+        func json(_ n: MapNode) -> Any {
+            (try? JSONSerialization.jsonObject(with: JSONEncoder().encode(n))) ?? [:]
+        }
+        var out: [[String: Any]] = []
+        for n in b.nodes {
+            if let o = old[n.id] {
+                if o != n { out.append(["change": "update", "id": n.id, "before": json(o), "after": json(n)]) }
+            } else {
+                out.append(["change": "add", "id": n.id, "after": json(n)])
+            }
+        }
+        for o in a.nodes where new[o.id] == nil {
+            out.append(["change": "archive", "id": o.id, "before": json(o)])
+        }
+        if a.centralQuestion != b.centralQuestion {
+            out.append(["change": "question", "before": a.centralQuestion, "after": b.centralQuestion])
+        }
+        return out
+    }
+}
