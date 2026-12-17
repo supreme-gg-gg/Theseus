@@ -54,7 +54,8 @@ Return:
 - wrong_nodes: map nodes that misrepresent what was said (a position nobody took, reversed meaning, attributing an agreed point as contested or vice versa when clearly wrong). Not merely vague or unimportant nodes. Use the transcript excerpt lines only through the map's own line numbers and the reference.
 - duplicate_groups: sets of map nodes that say the same thing (near-repeats), with why.
 - misplaced: nodes clearly under the wrong topic.
-- verbosity: 1 = a concise overview someone could glance at during the talk, 3 = detailed but readable, 5 = minutes, far too much to glance at.
+- Nodes marked "(folded in, shown when opened)" are hidden until the user opens their parent. They count for coverage (a point found only there is "partly"), not for wordiness, duplicates or wrong nodes.
+- verbosity (visible nodes only): 1 = a concise overview someone could glance at during the talk, 3 = detailed but readable, 5 = minutes, far too much to glance at.
 - notes: 2-4 sentences on the map's main strengths and problems.
 """
 
@@ -182,6 +183,11 @@ extension ArgumentMap {
                 out += String(repeating: "  ", count: depth) + "- \(n.id) [\(tags.joined(separator: ", "))] \(n.label)"
                 if !n.summary.isEmpty { out += ": \(n.summary)" }
                 out += "\n"
+                for f in folded(into: n.id) {
+                    out += String(repeating: "  ", count: depth + 1) + "- (folded in, shown when opened) \(f.label)"
+                    if !f.summary.isEmpty { out += ": \(f.summary)" }
+                    out += "\n"
+                }
                 walk(n.id, depth + 1)
             }
         }

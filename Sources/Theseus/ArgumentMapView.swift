@@ -466,6 +466,20 @@ struct NodeInspector: View {
             } else if node.type != .root && node.type != .gap {
                 Text("Not discussed yet").font(.caption).foregroundStyle(.secondary)
             }
+            let folded = session.map.folded(into: node.id)
+            if !folded.isEmpty {
+                DisclosureGroup("\(folded.count) related point\(folded.count == 1 ? "" : "s") folded in") {
+                    VStack(alignment: .leading, spacing: 4) {
+                        ForEach(folded) { f in
+                            Text("• \(f.label)\(f.firstLine > 0 ? "  (L\(f.firstLine))" : "")")
+                                .font(.caption).foregroundStyle(.secondary)
+                                .help(f.summary)
+                        }
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                }
+                .font(.caption)
+            }
             if !node.cardId.isEmpty, let card = session.card(node.cardId) {
                 CardView(card: card, session: session, startExpanded: true, inline: true)
             } else if node.evidence == .unverified {

@@ -128,6 +128,12 @@ extension ArgumentMap {
     }
 
     /// Apply the per-topic merger, only inside `topic`.
+    /// Points the merger folded into this node (kept in the archive, shown when the node is opened).
+    func folded(into id: String) -> [MapNode] {
+        let al = aliases ?? [:]
+        return (archive ?? []).filter { al[$0.id] == id }.sorted { $0.firstLine < $1.firstLine }
+    }
+
     func applyingMerge(_ dto: MapMergeDTO, topic: String, atLine: Int) -> ArgumentMap {
         var m = self
         func clean(_ s: String?) -> String { (s ?? "").trimmingCharacters(in: .whitespacesAndNewlines) }
@@ -166,6 +172,16 @@ extension ArgumentMap {
                 guard scope.contains(id), ["agreed", "contested", "open"].contains(clean(op.status)),
                       let i = m.nodes.firstIndex(where: { $0.id == id }) else { continue }
                 m.nodes[i].status = clean(op.status)
+            case "split":
+                let members = clean(op.target).split(separator: ",").map { resolve(clean(String($0))) }
+                    .filter { m.node($0)?.parent == topic }
+                guard members.count >= 2, !id.isEmpty, m.node(id) == nil, clean(op.label).count >= 3,
+                      let home = m.node(topic) else { continue }
+                let first = members.compactMap { m.node($0)?.firstLine }.filter { $0 > 0 }.min() ?? 0
+                m.nodes.append(MapNode(id: id, parent: home.parent, type: .thread, label: clean(op.label), summary: "",
+                                       drift: home.drift, evidence: .none, cardId: "", branchedFrom: "", firstLine: first))
+                for j in m.nodes.indices where members.contains(m.nodes[j].id) { m.nodes[j].parent = id }
+                if m.activeTopic == topic, m.subtree(id).contains(m.currentNodeId) { m.activeTopic = id }
             case "gap":
                 guard gaps < 2, clean(op.label).count >= 3, !id.isEmpty, m.node(id) == nil else { continue }
                 let parent = scope.contains(target) ? target : topic

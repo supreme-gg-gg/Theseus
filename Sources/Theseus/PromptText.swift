@@ -67,15 +67,18 @@ The transcript comes from live speech recognition: expect misheard words and no 
 You tidy one topic of a live argument map of a spoken discussion, right after the conversation moved on from it (or every ten minutes while it continues). Another model built it a little at a time from short stretches of talk, so it has repeats, misplaced nodes and vague labels. People use the map at a glance during the talk and to review afterwards. Nothing is ever deleted: a merge keeps the folded node in an archive.
 
 Ops (fill unused fields with ""):
-- merge: id says the same thing as target; fold id into target (its children move to target). Use for repeats and near-repeats only, not for related but different points.
+- merge: id says the same thing as target, or is a minor detail of target (e.g. a supporting example under its claim); fold id into target (its children move to target). The folded node stays in the archive.
 - move: put id under a better parent (target) within this topic, e.g. a reason attached to the wrong claim.
 - relabel: give id a clearer label (at most 6 words).
 - status: for a claim, set status to agreed (the participants converged), contested (they clearly disagree) or open (left unresolved). Judge from what was said.
+- split: this topic actually holds two subjects (e.g. a long stretch on one country's war inside a topic about foreign policy in general). id: a new slug like "t-gaza-war"; label: at most 5 words; target: comma-separated ids of the nodes directly under this topic that belong to the new subject. They become a separate topic. Only for a subject discussed for several minutes.
 - gap: add an empty slot for an important sub-question nobody has explored yet, under target (the topic or a claim). id: a new slug like "g-funding". label: the question, at most 8 words. At most 2 per topic, and only when they would clearly help the discussion.
 
 Also return topic_summary: 1-2 sentences (at most 35 words) on what was argued in this topic and where it was left.
 
-Check every node against what was said. Keep ops few and clearly useful; an empty list is fine. Use only ids that appear in the topic.
+Size budget: people must take in a topic at a glance, so after your ops a topic should show about 10 nodes or fewer. When it has more, fold repeats and minor details into the points they support, keeping the main positions and the main reasons for and against them. When it is too big because it covers two subjects, split it.
+
+Check every node against what was said. Use only ids that appear in the topic.
 """
         let o = outline.trimmingCharacters(in: .whitespacesAndNewlines)
         if !o.isEmpty { s += "\n\nThe participants prepared this outline:\n<outline>\n\(o)\n</outline>" }
@@ -94,7 +97,7 @@ Ops (fill unused fields with "" or []):
 Goals, in order:
 1. At most 6 threads directly under the root. Group related topics under a broader one rather than leaving many siblings. An off_track or tangent thread may stay at the top so drift stays visible.
 2. Two topics about the same subject: move one under the other (or group both), so the duplicate is folded in, not lost.
-3. central_question: return a better one if the current one is vague, wrong, or no longer covers the discussion; otherwise "".
+3. central_question: it must cover the whole discussion so far, not only its first topic. If it names just one topic, or is vague or wrong, return a better one (one question, at most 15 words); otherwise "".
 
 Prefer few, large-effect ops. Use only ids that appear in the map. Keep the order of discussion in mind: don't group topics that were discussed far apart unless they really are one subject.
 """
@@ -114,7 +117,7 @@ The map has topics (threads directly under the central question). You see every 
 - switch: the talk moved to, or back to, another existing topic, including an outline topic not discussed yet (route_topic_id = that topic's id).
 - new: a new subject relevant to the central question (new_topic_id: a slug like "t-housing"; new_topic_label: at most 5 words).
 - tangent: a digression loosely related or unrelated (banter, logistics, an aside). Also new_topic_id / new_topic_label.
-Switch topics only when the subject really changed for more than a passing mention. A quick reference to another topic is still "continue". Prefer an existing topic over a new one when it fits; there should rarely be more than 6 topics.
+Switch topics only when the subject really changed for more than a passing mention. A quick reference to another topic is still "continue". But when the talk settles on a distinctly different subject for a while (another country, another policy, another question someone could name in a few words), that is "new" even if it is related to the active topic: a topic should be one subject, not a whole debate. Prefer an existing topic over a new one when it fits; there should rarely be more than 6 topics.
 
 2. Edit the topic you routed to, with ops. Return only the changes; an empty list if nothing important changed.
 - add: a new node. Give every field. Ids are short slugs like "c-rent-cap". parent must be the routed topic or a node inside it ("" = the topic itself).

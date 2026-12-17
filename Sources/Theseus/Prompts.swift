@@ -138,7 +138,7 @@ extension Prompts {
                     "additionalProperties": false,
                     "required": ["op", "id", "target", "label", "status"],
                     "properties": [
-                        "op": ["type": "string", "enum": ["merge", "move", "relabel", "status", "gap"]] as [String: Any],
+                        "op": ["type": "string", "enum": ["merge", "move", "relabel", "status", "gap", "split"]] as [String: Any],
                         "id": ["type": "string"],
                         "target": ["type": "string"],
                         "label": ["type": "string"],
@@ -163,7 +163,7 @@ extension Prompts {
         \(lines)
         </what_was_said_on_this_topic>
 
-        Tidy the topic "\(map.node(topic)?.label ?? topic)" (id \(topic)). Return the ops and its summary.
+        Tidy the topic "\(map.node(topic)?.label ?? topic)" (id \(topic)). It shows \(map.subtree(topic).count - 1) nodes. Return the ops and its summary.
         """
     }
 

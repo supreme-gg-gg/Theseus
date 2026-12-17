@@ -420,7 +420,9 @@ final class Session: ObservableObject {
 
     private func shouldMerge(_ topic: String) -> Bool {
         let since = clock.now().timeIntervalSince(lastMergeAt[topic] ?? meta.createdAt)
-        return since > 600 && map.subtree(topic).count - (nodesAtLastMerge[topic] ?? 0) >= 6
+        let grown = map.subtree(topic).count - (nodesAtLastMerge[topic] ?? 0)
+        // Every ~10 minutes on a long topic, or sooner once it is over the ~10-node glance budget.
+        return (since > 600 && grown >= 6) || (since > 180 && map.subtree(topic).count > 14 && grown >= 3)
     }
 
     /// The per-topic merger: one topic's subtree plus what was said on it, never the whole map.
@@ -448,6 +450,13 @@ final class Session: ObservableObject {
         record(u, model: model.model)
         guard let dto = try? JSONDecoder().decode(MapMergeDTO.self, from: data) else { return }
         map = map.applyingMerge(dto, topic: topic, atLine: lines.count)
+        // A split topic takes the lines said on it (from its first node on) with it.
+        for t in map.topics.map(\.id) where before.node(t) == nil {
+            let from = map.node(t)?.firstLine ?? 0
+            topicLines[t] = (topicLines[topic] ?? []).filter { $0 >= from }
+            nodesAtLastMerge[t] = map.subtree(t).count
+            lastMergeAt[t] = clock.now()
+        }
         nodesAtLastMerge[topic] = map.subtree(topic).count
         commitMap(before, source: "merge:\(topic)", route: nil)
     }
@@ -502,7 +511,8 @@ final class Session: ObservableObject {
         let since = clock.now().timeIntervalSince(lastTidyAt)
         let topics = map.topics.count
         if topics > ArgumentMap.maxTopics && since > 120 { return true }
-        return since > 600 && topics != topicsAtLastTidy && topics > 1
+        // Every ~10 minutes: keeps the central question covering the whole discussion, not just its opening.
+        return since > 600 && topics > 1
     }
 
     /// The global pass: sees only the topic outline. Regroups topics and fixes the central question.
