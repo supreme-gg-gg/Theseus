@@ -1,0 +1,520 @@
+import Foundation
+
+// MARK: - Transcript
+
+enum LineSource: String, Codable { case mic, replay, typed }
+
+struct TranscriptLine: Codable, Identifiable, Hashable {
+    var n: Int            // 1-based; the argument map refers to lines as L<n>
+    var at: Date
+    var text: String
+    var source: LineSource
+    var ask: Bool = false // this line was addressed to Theseus
+    var id: Int { n }
+}
+
+// MARK: - Research cards
+
+enum CardKind: String, Codable, CaseIterable {
+    case factCheck = "fact_check", data, research, news, definition, answer
+
+    var title: String {
+        switch self {
+        case .factCheck: return "Fact check"
+        case .data: return "Data"
+        case .research: return "Research"
+        case .news: return "News"
+        case .definition: return "Definition"
+        case .answer: return "Answer"
+        }
+    }
+    var symbol: String {
+        switch self {
+        case .factCheck: return "checkmark.seal"
+        case .data: return "number"
+        case .research: return "books.vertical"
+        case .news: return "newspaper"
+        case .definition: return "character.book.closed"
+        case .answer: return "bubble.left.and.text.bubble.right"
+        }
+    }
+}
+
+enum Verdict: String, Codable, CaseIterable {
+    case supported, disputed, mixed, unclear, na = "n/a"
+}
+
+enum Confidence: String, Codable, CaseIterable { case high, medium, low }
+
+struct CardSource: Codable, Hashable {
+    var title: String
+    var url: String
+    var fromSearch: Bool // URL came back from a real web search in that turn
+}
+
+enum CardOrigin: String, Codable { case proactive, direct }
+
+struct Card: Codable, Identifiable, Hashable {
+    var id: String
+    var createdAt: Date
+    var origin: CardOrigin
+    var question: String?
+    var kind: CardKind
+    var about: String
+    var headline: String
+    var detail: String
+    var verdict: Verdict
+    var confidence: Confidence
+    var sources: [CardSource]
+    var mapNodeId: String?
+    var pinned: Bool = false
+    var dismissed: Bool = false
+}
+
+// MARK: - Argument map
+
+enum NodeType: String, Codable, CaseIterable { case root, thread, claim, pro, con, evidence, question, gap }
+enum Drift: String, Codable, CaseIterable { case onTrack = "on_track", tangent, offTrack = "off_track" }
+enum EvidenceStatus: String, Codable, CaseIterable { case none, unverified, supported, disputed, mixed }
+
+struct MapNode: Codable, Identifiable, Hashable {
+    var id: String
+    var parent: String        // "" for the root
+    var type: NodeType
+    var label: String
+    var summary: String
+    var drift: Drift
+    var evidence: EvidenceStatus
+    var cardId: String        // "" if none
+    var branchedFrom: String  // "" if none
+    var firstLine: Int
+    /// Claims: "agreed", "contested" or "open" (nil = not judged yet).
+    var status: String? = nil
+}
+
+struct ArgumentMap: Codable, Hashable {
+    var centralQuestion: String = ""
+    var currentNodeId: String = ""
+    var path: [String] = []
+    var nodes: [MapNode] = []
+    /// Ids the model used for a node that duplicated an existing one -> the existing node's id.
+    var aliases: [String: String]?
+    /// The topic (a thread directly under the root) the conversation is in now: the live map only edits inside it.
+    var activeTopic: String?
+    /// Nodes folded into another by the merger. Kept, so nothing is lost and a merge can be undone.
+    var archive: [MapNode]?
+
+    func node(_ id: String) -> MapNode? { nodes.first { $0.id == id } }
+}
+
+// MARK: - Session
+
+enum Proactivity: String, Codable, CaseIterable, Identifiable {
+    case off, quiet, balanced, eager
+    var id: String { rawValue }
+    var title: String { rawValue.capitalized }
+    /// (cooldown seconds, minimum new words) between checks for something worth researching.
+    var pacing: (cooldown: TimeInterval, minWords: Int)? {
+        switch self {
+        case .off: return nil
+        case .quiet: return (75, 50)
+        case .balanced: return (30, 25)
+        case .eager: return (20, 15)
+        }
+    }
+    /// At most this many unprompted cards in any 10 minutes. Direct questions don't count.
+    var cardsPer10Min: Int {
+        switch self {
+        case .off: return 0
+        case .quiet: return 2
+        case .balanced: return 4
+        case .eager: return 7
+        }
+    }
+}
+
+struct SessionMeta: Codable, Identifiable, Hashable {
+    var id: String
+    var title: String
+    var createdAt: Date
+    var outline: String
+    var proactivity: Proactivity
+}
+
+enum WorkState: Equatable { case idle, working, error }
+
+struct Usage: Sendable, Codable {
+    var input = 0, cacheRead = 0, cacheWrite = 0, output = 0, searches = 0
+    static func + (a: Usage, b: Usage) -> Usage {
+        Usage(input: a.input + b.input, cacheRead: a.cacheRead + b.cacheRead, cacheWrite: a.cacheWrite + b.cacheWrite,
+              output: a.output + b.output, searches: a.searches + b.searches)
+    }
+}
+
+// MARK: - What the model returns (tolerant: every field optional)
+
+struct CardsDTO: Decodable {
+    struct CardDTO: Decodable {
+        struct SourceDTO: Decodable { var title: String?; var url: String? }
+        var kind: String?
+        var about: String?
+        var headline: String?
+        var detail: String?
+        var verdict: String?
+        var confidence: String?
+        var map_node_id: String?
+        var sources: [SourceDTO]?
+    }
+    var cards: [CardDTO]?
+}
+
+/// What the map model returns: only what changed since the previous map.
+struct MapEditDTO: Decodable {
+    struct OpDTO: Decodable {
+        var op: String?          // "add" | "update"
+        var id: String?
+        var parent: String?      // "" = unchanged (update) / root (add)
+        var type: String?
+        var label: String?
+        var summary: String?
+        var drift: String?
+        var evidence: String?
+        var first_line: Int?     // -1 = unchanged
+        var status: String?      // claims: agreed | contested | open | ""
+    }
+    var central_question: String?
+    var current_node_id: String?
+    var ops: [OpDTO]?
+    // Routing (v0.2): where the latest lines belong before any edits.
+    var route: String?           // continue | switch | new | tangent
+    var route_topic_id: String?  // switch: an existing topic id
+    var new_topic_id: String?    // new / tangent
+    var new_topic_label: String?
+    var topic_summary: String?   // rolling 1-2 sentence summary of the active topic ("" = unchanged)
+}
+
+/// The per-topic merger: tidies one topic's subtree when the talk leaves it (or every ~10 minutes).
+struct MapMergeDTO: Decodable {
+    struct OpDTO: Decodable {
+        var op: String?          // merge | move | relabel | status | gap
+        var id: String?          // the node (gap: a new id)
+        var target: String?      // merge: absorb into; move: new parent; gap: parent
+        var label: String?       // relabel / gap
+        var status: String?      // status: agreed | contested | open
+    }
+    var topic_summary: String?
+    var ops: [OpDTO]?
+}
+
+/// The periodic tidy-up: regroup topics, move misplaced nodes, fix labels. Never deletes.
+struct MapTidyDTO: Decodable {
+    struct OpDTO: Decodable {
+        var op: String?          // "group" | "move" | "relabel"
+        var id: String?          // group: the new thread's id; move/relabel: the node
+        var parent: String?      // group/move: the new parent ("" = root for group)
+        var label: String?       // group: the new thread's label; relabel: the new label
+        var members: [String]?   // group: the nodes to move under the new thread
+    }
+    var central_question: String?
+    var ops: [OpDTO]?
+}
+
+/// The triage step: is there something in the new lines worth researching right now?
+struct TriageDTO: Decodable {
+    var check: Bool?
+    var claim: String?
+    var map_node_id: String?
+}
+
+extension ArgumentMap {
+    static let maxTopics = 6
+    static let maxAddsPerUpdate = 2
+
+    var rootId: String? { nodes.first(where: { $0.type == .root })?.id }
+
+    private var childrenIndex: [String: [MapNode]] {
+        var c: [String: [MapNode]] = [:]
+        for n in nodes where n.type != .root { c[n.parent, default: []].append(n) }
+        return c
+    }
+
+    /// The node directly under the root that contains `id` (itself if it is one).
+    func topLevel(of id: String) -> String? {
+        guard let root = rootId else { return nil }
+        let parent = Dictionary(nodes.map { ($0.id, $0.parent) }, uniquingKeysWith: { a, _ in a })
+        var cur = id
+        var seen = Set<String>()
+        while let p = parent[cur], p != root, !p.isEmpty, !seen.contains(cur) { seen.insert(cur); cur = p }
+        return parent[cur] == root ? cur : nil
+    }
+
+    /// The latest line anywhere under a node: how recently a topic was active.
+    func lastActivity(_ id: String) -> Int {
+        let kids = childrenIndex
+        var best = 0
+        var st = [id]
+        while let c = st.popLast() {
+            best = max(best, node(c)?.firstLine ?? 0)
+            st.append(contentsOf: (kids[c] ?? []).map(\.id))
+        }
+        return best
+    }
+
+    /// Every node with ids, for the tidy-up and for small maps.
+    var promptOutline: String { outline(focus: nil, summaries: true) }
+
+    /// What the map model sees each update: the current topic in full, other topics with their direct
+    /// children only. Keeps the prompt small however long the discussion runs.
+    var compactOutline: String {
+        nodes.count <= 30 ? promptOutline : outline(focus: topLevel(of: currentNodeId), summaries: true)
+    }
+
+    private func outline(focus: String?, summaries: Bool) -> String {
+        guard let root = nodes.first(where: { $0.type == .root }) else { return "(empty: this is the first map)" }
+        let children = childrenIndex
+        var out = "root: \(root.label)\n"
+        func count(_ id: String) -> Int { (children[id] ?? []).reduce(0) { $0 + 1 + count($1.id) } }
+        func walk(_ n: MapNode, _ depth: Int, full: Bool) {
+            var tags = [n.type.rawValue]
+            if n.drift != .onTrack { tags.append(n.drift.rawValue) }
+            if n.evidence != .none { tags.append(n.evidence.rawValue) }
+            tags.append(n.firstLine > 0 ? "L\(n.firstLine)" : "not discussed yet")
+            if n.id == currentNodeId { tags.append("CURRENT") }
+            out += String(repeating: "  ", count: depth) + "- \(n.id) [\(tags.joined(separator: ", "))] \(n.label)"
+            if summaries && full && !n.summary.isEmpty { out += ": \(n.summary)" }
+            out += "\n"
+            let kids = children[n.id] ?? []
+            if full || depth == 0 {
+                for c in kids {
+                    if full { walk(c, depth + 1, full: true) }
+                    else {
+                        let hidden = count(c.id)
+                        out += String(repeating: "  ", count: depth + 1) + "- \(c.id) [\(c.type.rawValue)] \(c.label)"
+                            + (hidden > 0 ? " (+\(hidden) below)" : "") + "\n"
+                    }
+                }
+            }
+        }
+        for c in children[root.id] ?? [] { walk(c, 0, full: focus == nil || focus == c.id) }
+        return out
+    }
+
+    // MARK: Duplicate detection
+
+    private static let stopwords: Set<String> = ["the", "a", "an", "of", "and", "or", "to", "in", "on", "for", "is", "are",
+                                                 "as", "by", "with", "vs", "versus", "its", "it", "be", "not", "no", "s"]
+    static func words(_ label: String) -> Set<String> {
+        let cleaned = label.lowercased().map { $0.isLetter || $0.isNumber ? $0 : " " }
+        return Set(String(cleaned).split(separator: " ").map(String.init).filter { !stopwords.contains($0) })
+    }
+
+    /// An existing node that says the same thing: same words, or nearly (Jaccard >= 0.75 with 3+ words).
+    func duplicate(of label: String, type: NodeType) -> String? {
+        let w = Self.words(label)
+        guard !w.isEmpty else { return nil }
+        let wantThread = type == .thread
+        for n in nodes where n.type != .root && (n.type == .thread) == wantThread {
+            let o = Self.words(n.label)
+            if o == w { return n.id }
+            let inter = Double(w.intersection(o).count), uni = Double(w.union(o).count)
+            if min(w.count, o.count) >= 3 && inter / uni >= 0.75 { return n.id }
+        }
+        return nil
+    }
+
+    static func validQuestion(_ q: String) -> Bool {
+        q.count >= 12 && q.split(separator: " ").count >= 3
+    }
+
+    // MARK: Applying the model's edits
+
+    /// Apply the model's edits. Nothing is ever deleted: the map only grows, moves and relabels,
+    /// and the view collapses what isn't in focus.
+    func applying(_ dto: MapEditDTO, upTo lastLine: Int, scope initialScope: Set<String>? = nil, home: String? = nil) -> ArgumentMap {
+        var m = self
+        var scope = initialScope
+        if m.rootId == nil {
+            let q = dto.central_question.map { Self.validQuestion($0) ? $0 : "" } ?? ""
+            m.nodes.insert(MapNode(id: "root", parent: "", type: .root, label: q.isEmpty ? "Discussion" : q,
+                                   summary: "", drift: .onTrack, evidence: .none, cardId: "", branchedFrom: "", firstLine: 0), at: 0)
+        }
+        let rootId = m.rootId!
+        if let q = dto.central_question?.trimmingCharacters(in: .whitespacesAndNewlines), Self.validQuestion(q) {
+            m.centralQuestion = q
+            if let i = m.nodes.firstIndex(where: { $0.id == rootId }) { m.nodes[i].label = q }
+        }
+        func clean(_ s: String?) -> String { (s ?? "").trimmingCharacters(in: .whitespacesAndNewlines) }
+        var aliases = m.aliases ?? [:]
+        func resolve(_ id: String) -> String { aliases[id] ?? id }
+
+        // Keep the map coarse: at most `maxAddsPerUpdate` new nodes per update, topics and positions first.
+        var ops = dto.ops ?? []
+        let existing = Set(m.nodes.map(\.id))
+        func isAdd(_ o: MapEditDTO.OpDTO) -> Bool { !existing.contains(resolve(clean(o.id))) && clean(o.op) != "update" }
+        func rank(_ o: MapEditDTO.OpDTO) -> Int {
+            switch NodeType(rawValue: clean(o.type)) { case .thread: return 0; case .claim: return 1; case .question: return 2; default: return 3 }
+        }
+        let adds = ops.enumerated().filter { isAdd($0.element) }
+        if adds.count > Self.maxAddsPerUpdate {
+            let keep = Set(adds.sorted { (rank($0.element), $0.offset) < (rank($1.element), $1.offset) }
+                .prefix(Self.maxAddsPerUpdate).map(\.offset))
+            ops = ops.enumerated().filter { !isAdd($0.element) || keep.contains($0.offset) }.map(\.element)
+        }
+
+        for op in ops {
+            var id = resolve(clean(op.id))
+            guard !id.isEmpty, id != rootId else { continue }
+            var parent = resolve(clean(op.parent))
+            // Working set: the live call may only touch the active topic. Edits elsewhere are dropped,
+            // and new nodes pointed elsewhere land in the active topic.
+            if let sc = scope {
+                if existing.contains(id) && !sc.contains(id) { continue }
+                if parent.isEmpty || !sc.contains(parent) { parent = home ?? parent }
+                scope?.insert(id)   // nodes added in this update are part of the working set too
+            }
+            let line = op.first_line ?? -1
+            let validLine = (0...max(lastLine, 0)).contains(line) ? line : nil
+            var isNew = m.nodes.firstIndex(where: { $0.id == id }) == nil
+            let type = NodeType(rawValue: clean(op.type)).flatMap { $0 == .root ? nil : $0 }
+            // A new node that repeats an existing one becomes an update of that one.
+            if isNew, let dup = m.duplicate(of: clean(op.label), type: type ?? .claim) {
+                aliases[id] = dup
+                id = dup
+                isNew = false
+            }
+            if let i = m.nodes.firstIndex(where: { $0.id == id }) {
+                // update (an "add" of an existing id is an update too)
+                if !parent.isEmpty, parent != id, clean(op.op) == "update" { m.nodes[i].parent = parent }
+                if let t = type, clean(op.op) == "update" { m.nodes[i].type = t }
+                if !clean(op.label).isEmpty, clean(op.op) == "update" || m.nodes[i].label.count < 3 { m.nodes[i].label = clean(op.label) }
+                if !clean(op.summary).isEmpty { m.nodes[i].summary = clean(op.summary) }
+                if let d = Drift(rawValue: clean(op.drift)) { m.nodes[i].drift = d }
+                if let e = EvidenceStatus(rawValue: clean(op.evidence)), m.nodes[i].cardId.isEmpty { m.nodes[i].evidence = e }
+                if let l = validLine, l > 0, m.nodes[i].firstLine == 0 || clean(op.op) == "update" { m.nodes[i].firstLine = l }
+                if ["agreed", "contested", "open"].contains(clean(op.status)) { m.nodes[i].status = clean(op.status) }
+            } else if isNew && (clean(op.op) != "update" || !clean(op.label).isEmpty) {
+                let label = clean(op.label)
+                guard label.count >= 3 else { continue }   // skip junk like "x"
+                m.nodes.append(MapNode(
+                    id: id, parent: parent.isEmpty ? rootId : parent, type: type ?? .claim,
+                    label: label, summary: clean(op.summary),
+                    drift: Drift(rawValue: clean(op.drift)) ?? .onTrack,
+                    evidence: EvidenceStatus(rawValue: clean(op.evidence)) ?? .none,
+                    cardId: "", branchedFrom: "", firstLine: validLine ?? 0,
+                    status: ["agreed", "contested", "open"].contains(clean(op.status)) ? clean(op.status) : nil))
+            }
+        }
+        m.aliases = aliases.isEmpty ? nil : aliases
+
+        let current = resolve(clean(dto.current_node_id))
+        if m.node(current) != nil, current != rootId {
+            m.currentNodeId = current
+            if m.path.last != current { m.path.append(current) }
+        }
+        m.normalize()
+        if m.centralQuestion.isEmpty { m.centralQuestion = m.node(rootId)?.label ?? "" }
+        return m
+    }
+
+    /// Apply a tidy-up: group topics under a broader one, move misplaced nodes, relabel. Never deletes.
+    func applying(_ dto: MapTidyDTO) -> ArgumentMap {
+        var m = self
+        guard let rootId = m.rootId else { return m }
+        func clean(_ s: String?) -> String { (s ?? "").trimmingCharacters(in: .whitespacesAndNewlines) }
+        let aliases = m.aliases ?? [:]
+        func resolve(_ id: String) -> String { aliases[id] ?? id }
+        if let q = dto.central_question?.trimmingCharacters(in: .whitespacesAndNewlines), Self.validQuestion(q) {
+            m.centralQuestion = q
+            if let i = m.nodes.firstIndex(where: { $0.id == rootId }) { m.nodes[i].label = q }
+        }
+        for op in dto.ops ?? [] {
+            let id = resolve(clean(op.id))
+            let parent = resolve(clean(op.parent))
+            switch clean(op.op) {
+            case "group":
+                let members = (op.members ?? []).map { resolve(clean($0)) }.filter { m.node($0)?.type == .thread }
+                let label = clean(op.label)
+                guard members.count >= 2, label.count >= 3, !id.isEmpty else { continue }
+                var gid = id
+                if let existing = m.node(id), existing.type == .thread { gid = existing.id }
+                else if m.node(id) != nil { gid = id + "-group" }
+                if m.node(gid) == nil {
+                    let p = m.node(parent) != nil ? parent : rootId
+                    let first = members.compactMap { m.node($0)?.firstLine }.filter { $0 > 0 }.min() ?? 0
+                    m.nodes.append(MapNode(id: gid, parent: p, type: .thread, label: label, summary: "",
+                                           drift: .onTrack, evidence: .none, cardId: "", branchedFrom: "", firstLine: first))
+                }
+                for mem in members where mem != gid {
+                    if let i = m.nodes.firstIndex(where: { $0.id == mem }) { m.nodes[i].parent = gid }
+                }
+            case "move":
+                guard id != rootId, m.node(id)?.type == .thread, m.node(parent) != nil, parent != id, !m.subtree(id).contains(parent),
+                      let i = m.nodes.firstIndex(where: { $0.id == id }) else { continue }
+                m.nodes[i].parent = parent
+            case "relabel":
+                guard clean(op.label).count >= 3, let i = m.nodes.firstIndex(where: { $0.id == id }) else { continue }
+                m.nodes[i].label = clean(op.label)
+            default: continue
+            }
+        }
+        m.normalize()
+        return m
+    }
+
+    /// Rules the code enforces whatever the model returns:
+    /// every parent exists and there are no cycles; only topics, questions and gaps sit directly under
+    /// the root; and if there are still too many topics, the least recently active ones are tucked
+    /// under "Earlier topics" (collapsed, not lost).
+    mutating func normalize() {
+        guard let rootId else { return }
+        let ids = Set(nodes.map(\.id))
+        for i in nodes.indices where nodes[i].id != rootId {
+            if !ids.contains(nodes[i].parent) || nodes[i].parent == nodes[i].id { nodes[i].parent = rootId }
+        }
+        var parentOf = Dictionary(nodes.map { ($0.id, $0.parent) }, uniquingKeysWith: { a, _ in a })
+        for i in nodes.indices {
+            var visited = Set<String>()
+            var cur = nodes[i].id
+            while let p = parentOf[cur], !p.isEmpty {
+                if visited.contains(cur) { nodes[i].parent = rootId; parentOf[nodes[i].id] = rootId; break }
+                visited.insert(cur)
+                cur = p
+            }
+        }
+
+        // Loose claims and arguments under the root go under the current topic (or the latest one).
+        let topics = nodes.filter { $0.parent == rootId && $0.type == .thread }
+        let home = topLevel(of: currentNodeId).flatMap { t in topics.contains { $0.id == t } ? t : nil }
+            ?? topics.max { lastActivity($0.id) < lastActivity($1.id) }?.id
+        for i in nodes.indices where nodes[i].parent == rootId && [.claim, .pro, .con, .evidence].contains(nodes[i].type) {
+            if let home { nodes[i].parent = home } else { nodes[i].type = .thread }
+        }
+
+        // Reasons hang off positions, one level deep: a pro/con under another pro/con moves up to its claim.
+        // (One rebuttal level is allowed: a con answering a pro, or the reverse.)
+        for i in nodes.indices where [.pro, .con].contains(nodes[i].type) {
+            var p = nodes[i].parent
+            var hops = 0
+            while let pn = node(p), [.pro, .con].contains(pn.type), let gp = node(pn.parent), [.pro, .con].contains(gp.type), hops < 10 {
+                p = pn.parent; hops += 1
+            }
+            nodes[i].parent = p
+        }
+
+        // Too many topics: tuck the least recently active ones under "Earlier topics".
+        let earlierId = "t-earlier-topics"
+        var top = nodes.filter { $0.parent == rootId && $0.type == .thread && $0.id != earlierId }
+        let limit = Self.maxTopics + 2
+        if top.count > limit {
+            if node(earlierId) == nil {
+                nodes.append(MapNode(id: earlierId, parent: rootId, type: .thread, label: "Earlier topics", summary: "",
+                                     drift: .onTrack, evidence: .none, cardId: "", branchedFrom: "", firstLine: 1))
+            }
+            let active = topLevel(of: currentNodeId)
+            top.sort { lastActivity($0.id) < lastActivity($1.id) }
+            for t in top where t.id != active && nodes.filter({ $0.parent == rootId && $0.type == .thread }).count > Self.maxTopics {
+                if let i = nodes.firstIndex(where: { $0.id == t.id }) { nodes[i].parent = earlierId }
+            }
+        }
+    }
+}

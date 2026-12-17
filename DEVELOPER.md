@@ -1,0 +1,116 @@
+# Developer guide
+
+## Build and run
+
+Everything goes through `make`. Run `make` alone to list the targets.
+
+| Command | What it does |
+|---|---|
+| `make build` | Compile (debug). The command-line tool is `.build/debug/Theseus`. |
+| `make app` / `make release` | Build `build/Theseus.app` (debug / optimised). |
+| `make run` | Build the app and open it. |
+| `make open RUN=runs/<dir>` | Open a command-line run in the app. |
+| `make library` | Open the app with `runs/` as its session library, to browse all runs. |
+| `make replay FILE=<file> [OUT=<dir>] [ARGS="…"]` | Replay a transcript or recording (below). |
+| `make score RUN=<dir> REF=<reference.md>` | Score a run's map against a reference tree (below). |
+| `make icon` | Rebuild `Resources/AppIcon.icns` from `Resources/Icon/AppIcon-1024.png`. |
+| `make clean` | Remove build outputs. Keeps `runs/`. |
+
+Use `make app` rather than Run in Xcode: the app needs its `Info.plist`, which holds the permission texts. `open Package.swift` is fine for editing in Xcode.
+
+Dev builds are signed ad hoc, so macOS may ask for Microphone or Documents access again after a rebuild. If the session sidebar comes up empty, the rebuilt app may have lost Documents access; allow it in System Settings → Privacy & Security.
+
+App launch flags: `--open <session dir>` opens a session or run folder; `--library <dir>` uses another folder as the session library.
+
+## Credentials
+
+The app looks for a Claude credential in this order: the key saved in Settings (Keychain), `ANTHROPIC_API_KEY` in the environment, then an `ant auth login` sign-in. Settings shows which one is in use.
+
+The command line reads `ANTHROPIC_API_KEY` from `./.env` (or `--env-file`) or the environment, and **never reads the Keychain**, so scripted runs don't trigger macOS permission prompts. `.env` is gitignored.
+
+## Test from the command line
+
+The app binary is also a command-line tool. It runs the real engine (same prompts, scheduler, cards and map) without the window, so a test needs no clicking and can be driven by a script or a coding agent. Run it from the repo root so `.env` is found.
+
+```bash
+make replay FILE=samples/sample-discussion.txt
+make replay FILE=samples/external/shapiro-destiny-35min.txt OUT=runs/my-test ARGS="--proactivity eager"
+.build/debug/Theseus transcribe ~/Podcast/s1e03.m4a -o samples/external/s1e03.txt
+.build/debug/Theseus help
+```
+
+Replay options (pass through `ARGS`): `--model` (research), `--map-model`, `--proactivity off|quiet|balanced|eager`, `--outline FILE`, `--lines A-B`, `--no-map`, `--speed N`, `--quiet`. The exit code is 0 when every call succeeded and 3 when any failed.
+
+- **Step mode (default):** time is simulated. Each line advances the clock by how long it takes to say (about 150 words a minute, or the real timestamps for audio). After each line the scheduler runs and the replay waits for every call that line triggered. Pacing rules behave as live, runs are comparable, and a run goes as fast as the model answers.
+- **Real-time mode (`--speed 4`):** the transcript plays at 4x and calls take their real time, so you can see whether cards arrive late.
+
+Each run folder (`runs/` is gitignored) holds:
+
+- `summary.md`: every card with its line, verdict, confidence and sources; the final map as an outline; call counts, timings, tokens and estimated cost; errors. **Start here.**
+- `events.jsonl`: every call start and end, card and map update, in order.
+- `map-edits.jsonl`: every map change with the node before and after.
+- `transcript.jsonl`, `cards.json`, `map.json`, `meta.json`, `summary.json`: the same session files the app writes.
+
+In the app, **Developer → Open Run Folder… (⇧⌘O)** or `make open RUN=…` shows a run as it ended. Nothing calls the model unless you add lines.
+
+### Test inputs
+
+- `samples/sample-discussion.txt`: a short, sprawling made-up debate with hedged claims, a "Hey Theseus" question, a tangent and an off-track break.
+- `tools/make-replay.py` turns a public transcript page into a replay file (one utterance per line, speaker names dropped, long turns split as the live recogniser would). Output goes to `samples/external/`, which is gitignored because the transcripts belong to their publishers.
+
+```bash
+python3 tools/make-replay.py https://lexfridman.com/ben-shapiro-destiny-debate-transcript \
+    --start 01:08:30 --end 01:14:30 -o samples/external/shapiro-destiny-israel-to-ukraine.txt
+python3 tools/make-replay.py https://chomsky.info/1971xxxx \
+    --words 1300 -o samples/external/chomsky-foucault-opening.txt
+```
+
+The two long benchmark clips are `samples/external/shapiro-destiny-35min.txt` and `chomsky-foucault-full.txt`.
+
+### Scoring a map
+
+`make score RUN=runs/<dir> REF=samples/reference/<clip>.md` compares the final map with a hand-written coarse reference tree (topics and main positions only), using Claude Opus 5.5 as judge. It writes `score.md` and `score.json`: reference topics and points covered, wrong nodes, duplicates, misplaced nodes, wordiness 1 to 5, node count. Points folded into another node count as partly covered. Judge results vary a few points between runs, so treat small differences as noise.
+
+## How it works
+
+```
+Mic ─► SpeechAnalyzer (on-device) ─────────► utterance on each ~1.3 s pause
+                                                   │
+             ┌─────────────────────────────────────┼───────────────────────────┐
+             ▼                                     ▼                           ▼
+  "Hey Theseus …" / hotkey / typed     proactive check (paced, budgeted)  argument map
+  → direct question                    Haiku: "is there one checkable     router → live edits → topic
+  Opus + web search → cards             claim worth a card?" → if yes,    merger → global tidy (Haiku)
+                                        Opus + web search → card
+```
+
+- **Claude API:** called directly over HTTPS in `ClaudeClient.swift` (there is no official Swift SDK). Research uses the server-side web search tool, capped at 2 searches per proactive card and 3 per direct question, plus a strict client tool, `show_cards`, so cards always come back in one shape. The map uses structured outputs. The refusal fallback beta is on; if the account rejects it, the client drops it and retries.
+- **Memory:** every call gets the session transcript, the cards already shown and the relevant part of the map. The older transcript is marked for prompt caching.
+- **Sources are checked:** each card's URLs are compared with what web search actually returned in that turn. A card with no searched source is forced to low confidence.
+- **Recovery:** each transcript line is appended to disk as it arrives, and cards, map and `summary.json` are saved after every change. API failures never stop listening; rate limits and auth errors back off for 30 or 60 s.
+
+The map and card design is in [docs/design.md](docs/design.md).
+
+## Code layout (`Sources/Theseus/`)
+
+| File | What it does |
+|---|---|
+| `Session.swift` | Scheduler, wake phrase, hedge detection, calls, cards, persistence. **Tunables are at the top.** |
+| `PromptText.swift`, `Prompts.swift` | All prompt text, the `show_cards` tool and the map schemas. **Edit these to change behaviour.** |
+| `MapEngine.swift` | Applies map edits, merges, splits, folds and aliases. |
+| `Models.swift` | Data types, proactivity pacing, map limits. |
+| `ModelProvider.swift` | Model choice, engine settings, pricing, `.env` loading. |
+| `ClaudeClient.swift` | Claude HTTP client: search, cards, JSON output, caching, retries, credentials. |
+| `Transcriber.swift` | Mic and audio files through SpeechAnalyzer, utterance splitting, audio replay. |
+| `CLI.swift`, `MapScore.swift` | `replay`, `transcribe` and `score` commands. |
+| `Recap.swift` | Session list entries and the recap. No AppKit, so iOS can share it. |
+| `LibraryView.swift` | Session sidebar and recap sheet. |
+| `ArgumentMapView.swift` | Tree layout, collapse rules, pan/zoom canvas, node inspector. |
+| `RootView.swift`, `CardsView.swift`, `TranscriptPanel.swift`, `TheseusApp.swift` | Window, toolbar, cards, transcript, Settings, menus. |
+| `Support.swift` | Keychain and small helpers. |
+
+## Developer-only UI (remove before a real release)
+
+- The **Developer** menu: open run folder, replay transcript or audio file, replay speed, estimated cost, reveal session folder.
+- **Settings → Developer: models**.
+- Typed input in the transcript panel, if the panel stays at all.

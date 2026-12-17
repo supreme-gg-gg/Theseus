@@ -1,38 +1,50 @@
-# Theseus, the AI Podcast Co-Host
+<p align="center">
+  <img src="docs/redesign/app-icon.png" alt="Theseus logo" width="128">
+</p>
+<h1 align="center">Theseus</h1>
 
-Theseus is the AI-cohost for Of Sand and Stars (Season 2), a podcast about life and the human condition in technological era. Theseus is experimental and open-source.
+A Mac app that listens to a live discussion and works backstage. It never speaks. It does two things:
 
-<img width="85%" alt="Screenshot 2026-01-03 at 7 00 03 pm" src="https://github.com/user-attachments/assets/d74a71f3-d1de-4a11-8d7c-147900fe50b5" />
+- **Evidence cards:** short research cards that check claims, give the real numbers and say what the research shows. Every card links its sources, and low-confidence findings are marked.
+- **Argument map:** a live tree rooted at the central question. It shows the topics, each side's main points, what is agreed, contested or still open, and where the talk drifted.
 
-## What Theseus Can Do
+Past sessions are saved automatically, and each has a one-screen recap.
 
-1. **Long-form Conversational AI**: Optimized for multi-hour discussions with persistent session and context management.
-2. **Real-time Research & Fact-checking**: Delivers background insights, multimedia, and proactive sourced corrections.
-3. **Dynamic Ideation & Note-taking**: Organizes conversation threads and suggests new topics to explore.
+![Theseus](docs/redesign/v0.3-screenshot.png)
 
-## Why We Built Theseus
+## Get started
 
-During Season 1, manual research often impeded the flow of deep discussion, leaving spontaneous topics without the necessary context or depth. We built Theseus to automate this process, providing real-time insights so hosts can stay fully engaged in the conversation.
+You need macOS 27, Xcode 27 (or its Command Line Tools: `xcode-select --install`) and a Claude API key.
 
-The project's mission is to leverage audio-native models, search grounding, and computer use to enrich in-person dialogue and enhance podcast production without sacrificing quality.
+```bash
+make run
+```
 
-## Limitations
+This builds `build/Theseus.app` and opens it. Then:
 
-Gemini Live API's server-side VAD cancels pending tasks and model response streaming if a speaker interrupts, which makes the AI co-host less responsive. A potential solution could be implementing client-side VAD to allow background processing during speech. We welcome community contributions on this as Gemini Live API is quite new.
+1. **Add your API key.** Open **Theseus → Settings… (⌘,)**, paste the key and click **Save to Keychain**. An `ant auth login` sign-in or `ANTHROPIC_API_KEY` in the environment also work.
+2. **Press Listen.** macOS asks for Microphone access the first time. Speech-to-text runs on your Mac, and the first run downloads Apple's English speech model.
+3. **Optionally paste an outline** with the **Outline** button. It sets the central question and makes the off-track judgement sharper.
 
-## Usage
+To try it without talking, open **Developer → Replay Transcript File…** and pick `samples/sample-discussion.txt`.
 
-- Install dependencies: `npm install`
-- Set up environment variables `GEMINI_API_KEY`, in the future we will try to use ephemeral tokens
-- Run the application: `npm run dev`
-- This launches the electron application with an interface for the AI co-host
-- Build the application: `npm run build`
-- The application will be built in the `dist` directory
+## Using it
 
-## Testing
+|                    |                                                                                                                                                             |
+| ------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Ask Theseus**    | Say "Hey Theseus, …", press **⌃⌥Space** and speak, or type in the Ask box (**⌘K**).                                                                         |
+| **Card frequency** | The picker in the toolbar: Off, Quiet, Balanced or Eager.                                                                                                   |
+| **Map**            | Drag to pan, pinch to zoom, **Fit** to see it all. Other topics fold to `+N`; click to open. Click a node for its summary, line and card.                   |
+| **Past sessions**  | The sidebar lists them by day. Search, click to reopen, right-click to rename or delete.                                                                    |
+| **Recap (⌘R)**     | One screen per session: the central question, each topic with what was agreed, contested and open, and every checked claim. **Copy as Markdown** for notes. |
 
-We love testing in prod. We have been testing this during our podcast. When developing, you can test with another person or another voice AI agent (e.g. Gemini, ChatGPT) and simulate podcast conversation.
+Sessions are stored in `~/Documents/Theseus Sessions/`.
 
-## Contributions
+**Cost:** about $0.60 to $2.30 per hour of talk with the map on, depending on how many claims get checked. Research on Claude Opus 5.5 is most of it. The map and triage on Claude Haiku 5.5 cost a few cents an hour.
 
-We welcome contributions to the project. This project will always remain open-source, free, and not-for-profit.
+## More
+
+- [DEVELOPER.md](DEVELOPER.md): building, command-line testing, scoring, how it works, code layout.
+- [docs/design.md](docs/design.md): argument map design, card behaviour defaults, known limitations.
+- [AGENTS.md](AGENTS.md): rules and workflow for coding agents.
+- Plan and next steps: [Theseus: where we are and what's next](https://claude.ai/artifact/Sft2okkET4Tnq3xKUtpShF). Product brief: [docs/redesign/product-brief.md](docs/redesign/product-brief.md).

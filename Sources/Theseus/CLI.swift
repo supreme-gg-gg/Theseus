@@ -1,0 +1,324 @@
+import AppKit
+import Foundation
+
+/// The app binary doubles as a command-line tool, so tests can run the real engine without the window:
+///
+///   theseus replay <transcript.txt | recording.m4a> [options]   run the engine on a transcript or recording
+///   theseus transcribe <recording> [-o out.txt]                  audio file -> text replay file (one utterance per line)
+///
+/// Replay writes to --out (default: ./runs/<name>-<time>/):
+///   events.jsonl   one JSON object per line, call, card and map update, in order
+///   summary.md     cards, the final map as an outline, call timings, tokens and errors
+///   transcript.jsonl, cards.json, map.json, meta.json   the session files, same as the app's
+enum CLI {
+    static let usage = """
+    Usage:
+      theseus replay <file> [options]
+          <file>                .txt/.md (one utterance per line) or an audio file
+          --out DIR             where to write the run (default: runs/<name>-<timestamp>)
+          --model M             research model (default: claude-opus-5-5)
+          --map-model M         argument map and triage model (default: claude-haiku-5-5)
+          --proactivity P       off | quiet | balanced (default) | eager
+          --outline FILE        outline / agenda text, as in the app
+          --speed N             real-time mode at N× (calls take real time, so pacing and latency matter)
+                                default is step mode: after each line, wait for every call it triggered,
+                                which is deterministic and as fast as the model allows
+          --lines A-B           only replay lines A to B (1-based, inclusive)
+          --no-map              skip argument-map updates (faster, research cards only)
+          --env-file FILE       read API keys from FILE (default: ./.env if present)
+          --quiet               don't print progress
+      theseus score <run-dir> --reference samples/reference/<clip>.md [--judge model]
+          Judges the run's argument map against a coarse reference tree. Writes score.md and score.json.
+
+      theseus transcribe <audio> [-o out.txt]
+          Transcribes on-device (SpeechAnalyzer), faster than real time. Also writes <out>.timed.jsonl.
+    """
+
+    /// Returns true if the arguments asked for a CLI command (and it ran); false to start the app.
+    static func runIfRequested() -> Bool {
+        let args = Array(CommandLine.arguments.dropFirst())
+        guard let cmd = args.first, ["replay", "transcribe", "score", "help", "--help", "-h"].contains(cmd) else { return false }
+        if !["replay", "transcribe", "score"].contains(cmd) { print(usage); exit(0) }
+
+        NSApplication.shared.setActivationPolicy(.prohibited)
+        Credentials.useKeychain = false   // key comes from .env / the environment; never prompt for Keychain access
+        Task { @MainActor in
+            let code: Int32
+            do {
+                switch cmd {
+                case "replay": code = try await replay(Array(args.dropFirst()))
+                case "score": APIKeys.loadDotEnv(URL(fileURLWithPath: FileManager.default.currentDirectoryPath).appendingPathComponent(".env")); code = try await score(Array(args.dropFirst()))
+                default: code = try await transcribe(Array(args.dropFirst()))
+                }
+            } catch {
+                FileHandle.standardError.write(Data("error: \(error.localizedDescription)\n".utf8))
+                code = 1
+            }
+            exit(code)
+        }
+        RunLoop.main.run()
+        return true
+    }
+
+    // MARK: Argument parsing
+
+    struct Options {
+        var positional: [String] = []
+        var flags: [String: String] = [:]
+        var switches: Set<String> = []
+        func value(_ k: String) -> String? { flags[k] }
+    }
+
+    static func parse(_ args: [String], switches known: Set<String>) throws -> Options {
+        var o = Options()
+        var i = 0
+        while i < args.count {
+            let a = args[i]
+            if a.hasPrefix("-") {
+                let key = a.trimmingCharacters(in: CharacterSet(charactersIn: "-"))
+                if known.contains(key) { o.switches.insert(key) } else {
+                    guard i + 1 < args.count else { throw LLMError(kind: .api, message: "\(a) needs a value.\n\n\(usage)") }
+                    o.flags[key] = args[i + 1]
+                    i += 1
+                }
+            } else {
+                o.positional.append(a)
+            }
+            i += 1
+        }
+        return o
+    }
+
+    static func loadEnv(_ o: Options) {
+        if let f = o.value("env-file") { APIKeys.loadDotEnv(URL(fileURLWithPath: f)) }
+        APIKeys.loadDotEnv(URL(fileURLWithPath: FileManager.default.currentDirectoryPath).appendingPathComponent(".env"))
+    }
+
+    static func isAudio(_ url: URL) -> Bool {
+        !["txt", "md", "text"].contains(url.pathExtension.lowercased())
+    }
+
+    // MARK: transcribe
+
+    @MainActor
+    static func transcribe(_ args: [String]) async throws -> Int32 {
+        let o = try parse(args, switches: ["quiet"])
+        guard let path = o.positional.first else { print(usage); return 2 }
+        let url = URL(fileURLWithPath: path)
+        let out = URL(fileURLWithPath: o.value("o") ?? o.value("out") ?? url.deletingPathExtension().path + ".txt")
+        let started = Date()
+        let utterances = try await Transcriber.transcribeFile(url)
+        try (utterances.map(\.text).joined(separator: "\n") + "\n").write(to: out, atomically: true, encoding: .utf8)
+        let timed = out.deletingPathExtension().appendingPathExtension("timed.jsonl")
+        let enc = JSONEncoder()
+        let lines = try utterances.map { String(decoding: try enc.encode($0), as: UTF8.self) }
+        try (lines.joined(separator: "\n") + "\n").write(to: timed, atomically: true, encoding: .utf8)
+        let audio = utterances.last?.end ?? 0
+        print("Transcribed \(fmtTime(audio)) of audio into \(utterances.count) utterances in \(String(format: "%.1f", Date().timeIntervalSince(started))) s")
+        print("  \(out.path)\n  \(timed.path)")
+        return 0
+    }
+
+    // MARK: replay
+
+    @MainActor
+    static func replay(_ args: [String]) async throws -> Int32 {
+        let o = try parse(args, switches: ["quiet", "no-map"])
+        guard let path = o.positional.first else { print(usage); return 2 }
+        loadEnv(o)
+        let quiet = o.switches.contains("quiet")
+        let input = URL(fileURLWithPath: path)
+
+        let config = EngineConfig(researchModel: o.value("model") ?? EngineConfig.defaultResearchModel,
+                                  mapModel: o.value("map-model") ?? EngineConfig.defaultMapModel)
+        let proactivity = Proactivity(rawValue: o.value("proactivity") ?? "balanced") ?? .balanced
+        let speed = o.value("speed").flatMap(Double.init)
+
+        // Utterances with their time offsets (seconds from the start).
+        var items: [(text: String, at: Double)] = []
+        if isAudio(input) {
+            if !quiet { print("Transcribing \(input.lastPathComponent) on-device…") }
+            for u in try await Transcriber.transcribeFile(input) { items.append((u.text, u.end)) }
+        } else {
+            let text = try String(contentsOf: input, encoding: .utf8)
+            var t = 0.0
+            for line in text.split(whereSeparator: \.isNewline) {
+                let s = line.trimmingCharacters(in: .whitespaces)
+                guard !s.isEmpty else { continue }
+                t += max(1.0, Double(s.wordCount) / 2.5)   // ~150 words a minute
+                items.append((s, t))
+            }
+        }
+        if let r = o.value("lines") {
+            let parts = r.split(separator: "-").compactMap { Int($0) }
+            if parts.count == 2 { items = Array(items[max(0, parts[0] - 1)..<min(items.count, parts[1])]) }
+        }
+        guard !items.isEmpty else { print("Nothing to replay."); return 2 }
+        let base = items.first.map { $0.at - max(1.0, Double($0.text.wordCount) / 2.5) } ?? 0
+
+        let stamp: String = {
+            let f = DateFormatter()
+            f.dateFormat = "yyyyMMdd-HHmmss"
+            return f.string(from: Date())
+        }()
+        let outDir = URL(fileURLWithPath: o.value("out") ?? "runs/\(input.deletingPathExtension().lastPathComponent)-\(stamp)")
+        try? FileManager.default.removeItem(at: outDir)
+        try FileManager.default.createDirectory(at: outDir, withIntermediateDirectories: true)
+
+        let manual = ManualClock()
+        let clock: SessionClock = speed.map { ScaledClock(speed: $0) } ?? manual
+        let session = Session.create(title: input.lastPathComponent, dir: outDir, clock: clock, config: config,
+                                     tickInterval: speed.map { 2 / $0 })
+        session.setProactivity(proactivity)
+        if let f = o.value("outline") { session.setOutline(try String(contentsOfFile: f, encoding: .utf8)) }
+        let noMap = o.switches.contains("no-map")
+        if noMap { session.disableMap = true }
+
+        let recorder = RunRecorder(dir: outDir, start: clock.now(), quiet: quiet)
+        session.onEvent = { recorder.record($0) }
+        if !quiet {
+            print("Replaying \(items.count) utterances (\(fmtTime(items.last!.at - base)) of talk) with \(config.researchModel) + \(config.mapModel), \(speed.map { "\($0)× real time" } ?? "step mode")")
+            print("Writing to \(outDir.path)\n")
+        }
+
+        let wallStart = Date()
+        for item in items {
+            if let speed {
+                let due = wallStart.addingTimeInterval((item.at - base) / speed)
+                let wait = due.timeIntervalSinceNow
+                if wait > 0 { try? await Task.sleep(nanoseconds: UInt64(wait * 1_000_000_000)) }
+                session.addUtterance(item.text, source: .replay)
+            } else {
+                manual.set(session.meta.createdAt.addingTimeInterval(item.at - base))
+                session.addUtterance(item.text, source: .replay)
+                session.tick()
+                while session.isBusy { try? await Task.sleep(nanoseconds: 50_000_000) }
+            }
+        }
+        // Let in-flight work finish, then bring the map up to date.
+        while session.isBusy { try? await Task.sleep(nanoseconds: 100_000_000) }
+        if !noMap { await session.flushMap() }
+
+        recorder.finish(session: session, config: config, wall: Date().timeIntervalSince(wallStart),
+                        talk: items.last!.at - base, mode: speed.map { "\($0)× real time" } ?? "step")
+        session.close()
+        if !quiet { print("\nSummary: \(outDir.appendingPathComponent("summary.md").path)") }
+        return recorder.errors.isEmpty ? 0 : 3
+    }
+
+    static func fmtTime(_ s: Double) -> String {
+        let t = Int(s.rounded())
+        return String(format: "%d:%02d", t / 60, t % 60)
+    }
+}
+
+/// Writes events.jsonl as the run goes and summary.md at the end.
+@MainActor
+final class RunRecorder {
+    let dir: URL
+    let start: Date
+    let quiet: Bool
+    private let events: FileHandle?
+    private(set) var errors: [String] = []
+    private var calls: [(kind: String, seconds: Double, ok: Bool)] = []
+    private var cardLines: [String: Int] = [:]
+
+    init(dir: URL, start: Date, quiet: Bool) {
+        self.dir = dir
+        self.start = start
+        self.quiet = quiet
+        let url = dir.appendingPathComponent("events.jsonl")
+        FileManager.default.createFile(atPath: url.path, contents: nil)
+        events = try? FileHandle(forWritingTo: url)
+    }
+
+    func record(_ e: EngineEvent) {
+        var obj: [String: Any] = ["wall": ISO8601DateFormatter().string(from: Date())]
+        switch e {
+        case .line(let l):
+            obj["type"] = "line"; obj["n"] = l.n; obj["t"] = l.at.timeIntervalSince(start); obj["text"] = l.text; obj["ask"] = l.ask
+            if !quiet && l.ask { print("  L\(l.n) asks Theseus: \(l.text)") }
+        case .callStarted(let kind, let line):
+            obj["type"] = "call_start"; obj["kind"] = kind; obj["line"] = line
+        case .callFinished(let kind, let line, let secs, let err):
+            obj["type"] = "call_end"; obj["kind"] = kind; obj["line"] = line; obj["seconds"] = secs
+            if let err { obj["error"] = err; errors.append("L\(line) \(kind): \(err)") }
+            calls.append((kind, secs, err == nil))
+            if !quiet {
+                print(String(format: "  L%-4d %-9@ %5.1fs %@", line, kind as NSString, secs, (err.map { "ERROR \($0)" } ?? "ok") as NSString))
+            }
+        case .card(let c, let line):
+            obj["type"] = "card"; obj["line"] = line; obj["origin"] = c.origin.rawValue; obj["kind"] = c.kind.rawValue
+            obj["headline"] = c.headline; obj["detail"] = c.detail; obj["about"] = c.about
+            obj["verdict"] = c.verdict.rawValue; obj["confidence"] = c.confidence.rawValue
+            obj["sources"] = c.sources.map { ["title": $0.title, "url": $0.url, "from_search": $0.fromSearch] as [String: Any] }
+            if let q = c.question { obj["question"] = q }
+            cardLines[c.id] = line
+            if !quiet { print("  L\(line) CARD [\(c.kind.rawValue), \(c.verdict.rawValue), \(c.confidence.rawValue)] \(c.headline)") }
+        case .map(let m, let upTo):
+            obj["type"] = "map"; obj["line"] = upTo; obj["nodes"] = m.nodes.count
+            obj["threads"] = m.nodes.filter { $0.type == .thread }.count
+            obj["central_question"] = m.centralQuestion; obj["current"] = m.currentNodeId
+        }
+        if let data = try? JSONSerialization.data(withJSONObject: obj, options: [.sortedKeys]) {
+            events?.write(data + Data([0x0A]))
+        }
+    }
+
+    func finish(session: Session, config: EngineConfig, wall: Double, talk: Double, mode: String) {
+        try? events?.close()
+        var md = "# Theseus run: \(session.meta.title)\n\n"
+        md += "- Models: research `\(config.researchModel)`, map and triage `\(config.mapModel)`; proactivity \(session.meta.proactivity.rawValue), mode \(mode)\n"
+        md += "- Talk replayed: \(CLI.fmtTime(talk)) in \(session.lines.count) lines; wall time \(CLI.fmtTime(wall))\n"
+        let cost = session.estimatedCost
+        md += String(format: "- **Estimated cost: $%.2f, about $%.2f per hour of talk**\n", cost, talk > 0 ? cost * 3600 / talk : 0)
+        for (model, u) in session.usageByModel.sorted(by: { $0.key < $1.key }) {
+            md += String(format: "  - %@: $%.3f (%d input, %d cache read, %d cache write, %d output tokens, %d searches)\n",
+                         model as NSString, Pricing.dollars(u, model: model), u.input, u.cacheRead, u.cacheWrite, u.output, u.searches)
+        }
+        for kind in ["triage", "proactive", "ask", "map", "merge", "tidy"] {
+            let ks = calls.filter { $0.kind == kind }
+            guard !ks.isEmpty else { continue }
+            let secs = ks.map(\.seconds).sorted()
+            md += String(format: "- %@ calls: %d (%d failed), median %.1fs, max %.1fs\n", kind, ks.count, ks.filter { !$0.ok }.count,
+                         secs[secs.count / 2], secs.last ?? 0)
+        }
+        md += "\n## Cards (\(session.cards.count))\n\n"
+        if session.cards.isEmpty { md += "_None._\n" }
+        for c in session.cards {
+            let line = cardLines[c.id].map { "L\($0)" } ?? "?"
+            md += "- **\(line) · \(c.origin == .direct ? "asked" : "noticed") · \(c.kind.rawValue) · \(c.verdict.rawValue) · \(c.confidence.rawValue)**: \(c.headline)\n"
+            if let q = c.question { md += "  - Question: \(q)\n" }
+            md += "  - About: \(c.about)\n  - \(c.detail)\n"
+            for s in c.sources { md += "  - [\(s.title)](\(s.url))\(s.fromSearch ? "" : " ⚠️ not from a search")\n" }
+        }
+        md += "\n## Argument map (\(session.map.nodes.count) nodes, \(session.map.topics.count) topics, \(session.map.archive?.count ?? 0) folded by the merger)\n\n"
+        md += "Central question: \(session.map.centralQuestion)\n\n"
+        md += outline(session.map)
+        if !session.map.path.isEmpty {
+            md += "\nPath: " + session.map.path.compactMap { session.map.node($0)?.label }.joined(separator: " → ") + "\n"
+        }
+        md += "\n## Errors (\(errors.count))\n\n" + (errors.isEmpty ? "_None._\n" : errors.map { "- \($0)" }.joined(separator: "\n") + "\n")
+        try? md.write(to: dir.appendingPathComponent("summary.md"), atomically: true, encoding: .utf8)
+    }
+
+    private func outline(_ map: ArgumentMap) -> String {
+        var children: [String: [MapNode]] = [:]
+        for n in map.nodes { children[n.parent, default: []].append(n) }
+        var out = ""
+        func walk(_ n: MapNode, _ depth: Int) {
+            var tags: [String] = [n.type.rawValue]
+            if n.type == .thread && n.drift != .onTrack { tags.append(n.drift.rawValue) }
+            if n.evidence != .none { tags.append("evidence: \(n.evidence.rawValue)") }
+            if n.type != .root { tags.append(n.firstLine > 0 ? "L\(n.firstLine)" : "not discussed yet") }
+            if let st = n.status { tags.append(st) }
+            if n.id == map.currentNodeId { tags.append("NOW") }
+            if n.id == map.activeTopic { tags.append("ACTIVE TOPIC") }
+            out += String(repeating: "  ", count: depth) + "- \(n.label) _(\(tags.joined(separator: ", ")))_\n"
+            if n.type == .thread && !n.summary.isEmpty { out += String(repeating: "  ", count: depth + 1) + "> \(n.summary)\n" }
+            for c in children[n.id] ?? [] { walk(c, depth + 1) }
+        }
+        for r in map.nodes where r.type == .root { walk(r, 0) }
+        return out.isEmpty ? "_Empty._\n" : out
+    }
+}

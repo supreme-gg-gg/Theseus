@@ -1,0 +1,106 @@
+import Foundation
+
+/// Engine settings. Two models: a strong one for research cards (accuracy matters: no wrong cards)
+/// and a cheap, fast one for the argument map (it runs every ~25 s, so cost and latency matter most).
+/// The app reads them from UserDefaults each call; the CLI passes fixed ones.
+struct EngineConfig {
+    static let defaultResearchModel = "claude-opus-5-5"
+    static let defaultMapModel = "claude-haiku-5-5"
+
+    var researchModel: String = EngineConfig.defaultResearchModel
+    var mapModel: String = EngineConfig.defaultMapModel
+    var proactiveCardLifetime: Double = 90
+
+    static func fromDefaults() -> EngineConfig {
+        let d = UserDefaults.standard
+        let research = d.string(forKey: "model.research") ?? ""
+        let map = d.string(forKey: "model.map") ?? ""
+        let lifetime = d.double(forKey: "proactiveCardLifetime")
+        return EngineConfig(researchModel: research.isEmpty ? defaultResearchModel : research,
+                            mapModel: map.isEmpty ? defaultMapModel : map,
+                            proactiveCardLifetime: lifetime > 0 ? lifetime : 90)
+    }
+
+    func research() -> ClaudeClient { ClaudeClient(model: researchModel) }
+    func map() -> ClaudeClient { ClaudeClient(model: mapModel) }
+}
+
+enum Effort: String { case low, medium, high }
+
+struct LLMError: LocalizedError {
+    enum Kind { case noCredentials, auth, rateLimit, refusal, network, api, format }
+    var kind: Kind
+    var message: String
+    var errorDescription: String? { message }
+}
+
+/// The transcript plus the task, split so the older part can be cached.
+struct PromptInput {
+    var intro: String         // e.g. "Full transcript of the discussion so far:"
+    var stableLines: String   // older lines; changes only every 40 lines ("" if none)
+    var recentLines: String   // the rest
+    var task: String          // per-call instructions, after the transcript
+    var cache = true          // false for short windows that change every call: caching would only add write cost
+}
+
+struct ResearchResult: Sendable {
+    var cardsJSON: Data?                 // {"cards": [...]}; nil if the model showed nothing
+    var searchedURLs: [String: String]   // normalized url -> title, from real searches this turn
+    var usage: Usage
+}
+
+// MARK: - Prices (US$ per million tokens, Anthropic list prices, Nov 2026)
+
+enum Pricing {
+    struct Rate { var input, output, cacheRead, cacheWrite: Double }
+
+    /// Web search is billed per search on top of tokens ($10 per 1,000 searches).
+    static let perSearch = 0.01
+
+    static func rate(_ model: String) -> Rate {
+        if model.contains("haiku-5-5") { return Rate(input: 0.10, output: 0.50, cacheRead: 0.01, cacheWrite: 0.125) }
+        if model.contains("sonnet-5-5") { return Rate(input: 2, output: 10, cacheRead: 0.10, cacheWrite: 2.5) }
+        if model.contains("sonnet") { return Rate(input: 2, output: 10, cacheRead: 0.20, cacheWrite: 2.5) }
+        if model.contains("opus-5-5") { return Rate(input: 4, output: 20, cacheRead: 0.20, cacheWrite: 5) }
+        if model.contains("opus") { return Rate(input: 5, output: 25, cacheRead: 0.50, cacheWrite: 6.25) }
+        return Rate(input: 4, output: 20, cacheRead: 0.20, cacheWrite: 5)
+    }
+
+    static func dollars(_ u: Usage, model: String) -> Double {
+        let r = rate(model)
+        let tokens = Double(u.input) * r.input + Double(u.output) * r.output
+            + Double(u.cacheRead) * r.cacheRead + Double(u.cacheWrite) * r.cacheWrite
+        return tokens / 1_000_000 + Double(u.searches) * perSearch
+    }
+}
+
+// MARK: - Shared HTTP helpers
+
+enum HTTP {
+    static func normalizeURL(_ s: String) -> String {
+        guard var c = URLComponents(string: s.trimmingCharacters(in: .whitespaces)) else { return s }
+        c.fragment = nil
+        var out = c.string ?? s
+        if out.hasSuffix("/") { out.removeLast() }
+        return out
+    }
+}
+
+enum APIKeys {
+    /// Reads KEY=VALUE lines into the process environment, without overriding what is already set.
+    static func loadDotEnv(_ url: URL) {
+        guard let text = try? String(contentsOf: url, encoding: .utf8) else { return }
+        for raw in text.split(whereSeparator: \.isNewline) {
+            var line = raw.trimmingCharacters(in: .whitespaces)
+            if line.hasPrefix("#") || !line.contains("=") { continue }
+            if line.hasPrefix("export ") { line.removeFirst(7) }
+            let parts = line.split(separator: "=", maxSplits: 1).map(String.init)
+            let key = parts[0].trimmingCharacters(in: .whitespaces)
+            var value = parts.count > 1 ? parts[1].trimmingCharacters(in: .whitespaces) : ""
+            if value.count >= 2, let f = value.first, f == "\"" || f == "'", value.last == f {
+                value = String(value.dropFirst().dropLast())
+            }
+            if getenv(key) == nil { setenv(key, value, 0) }
+        }
+    }
+}

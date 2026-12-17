@@ -1,0 +1,266 @@
+import Foundation
+
+extension Prompts {
+
+    // MARK: Tools and schemas (JSON objects sent as-is to the API)
+
+    static func webSearchTool(maxUses: Int) -> [String: Any] {
+        return ["type": "web_search_20260318", "name": "web_search", "max_uses": maxUses]
+    }
+
+    static var showCardsTool: [String: Any] {
+        [
+            "name": "show_cards",
+            "description": "Put research cards on the shared screen. Call exactly once at the end of your turn. Pass an empty list when nothing is worth showing.",
+            "strict": true,
+            "input_schema": cardsSchema,
+        ]
+    }
+
+    /// {"cards": [...]}: the show_cards tool input.
+    static let cardsSchema: [String: Any] = [
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["cards"],
+        "properties": [
+            "cards": [
+                "type": "array",
+                "items": [
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": ["kind", "about", "headline", "detail", "verdict", "confidence", "sources", "map_node_id"],
+                    "properties": [
+                        "kind": ["type": "string", "enum": CardKind.allCases.map(\.rawValue)] as [String: Any],
+                        "about": ["type": "string"],
+                        "headline": ["type": "string"],
+                        "detail": ["type": "string"],
+                        "verdict": ["type": "string", "enum": Verdict.allCases.map(\.rawValue)] as [String: Any],
+                        "confidence": ["type": "string", "enum": Confidence.allCases.map(\.rawValue)] as [String: Any],
+                        "map_node_id": ["type": "string"],
+                        "sources": [
+                            "type": "array",
+                            "items": [
+                                "type": "object",
+                                "additionalProperties": false,
+                                "required": ["title", "url"],
+                                "properties": ["title": ["type": "string"], "url": ["type": "string"]] as [String: Any],
+                            ] as [String: Any],
+                        ] as [String: Any],
+                    ] as [String: Any],
+                ] as [String: Any],
+            ] as [String: Any],
+        ] as [String: Any],
+    ]
+
+    static let triageSchema: [String: Any] = [
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["check", "claim", "map_node_id"],
+        "properties": [
+            "check": ["type": "boolean"],
+            "claim": ["type": "string"],
+            "map_node_id": ["type": "string"],
+        ] as [String: Any],
+    ]
+
+    /// Node types the map model may use. ("evidence" nodes are gone: evidence is a badge on the claim.)
+    static let mapNodeTypes = ["thread", "claim", "pro", "con", "question", "gap"]
+
+    static let mapEditSchema: [String: Any] = [
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["route", "route_topic_id", "new_topic_id", "new_topic_label", "central_question", "current_node_id", "topic_summary", "ops"],
+        "properties": [
+            "route": ["type": "string", "enum": ["continue", "switch", "new", "tangent"]] as [String: Any],
+            "route_topic_id": ["type": "string"],
+            "new_topic_id": ["type": "string"],
+            "new_topic_label": ["type": "string"],
+            "central_question": ["type": "string"],
+            "current_node_id": ["type": "string"],
+            "topic_summary": ["type": "string"],
+            "ops": [
+                "type": "array",
+                "items": [
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": ["op", "id", "parent", "type", "label", "summary", "drift", "evidence", "first_line", "status"],
+                    "properties": [
+                        "op": ["type": "string", "enum": ["add", "update"]] as [String: Any],
+                        "id": ["type": "string"],
+                        "parent": ["type": "string"],
+                        "type": ["type": "string", "enum": mapNodeTypes + [""]] as [String: Any],
+                        "label": ["type": "string"],
+                        "summary": ["type": "string"],
+                        "drift": ["type": "string", "enum": Drift.allCases.map(\.rawValue) + [""]] as [String: Any],
+                        "evidence": ["type": "string", "enum": ["none", "unverified", ""]] as [String: Any],
+                        "first_line": ["type": "integer"],
+                        "status": ["type": "string", "enum": ["agreed", "contested", "open", ""]] as [String: Any],
+                    ] as [String: Any],
+                ] as [String: Any],
+            ] as [String: Any],
+        ] as [String: Any],
+    ]
+
+    static let mapTidySchema: [String: Any] = [
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["central_question", "ops"],
+        "properties": [
+            "central_question": ["type": "string"],
+            "ops": [
+                "type": "array",
+                "items": [
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": ["op", "id", "parent", "label", "members"],
+                    "properties": [
+                        "op": ["type": "string", "enum": ["group", "move", "relabel"]] as [String: Any],
+                        "id": ["type": "string"],
+                        "parent": ["type": "string"],
+                        "label": ["type": "string"],
+                        "members": ["type": "array", "items": ["type": "string"]] as [String: Any],
+                    ] as [String: Any],
+                ] as [String: Any],
+            ] as [String: Any],
+        ] as [String: Any],
+    ]
+
+    static let mapMergeSchema: [String: Any] = [
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["topic_summary", "ops"],
+        "properties": [
+            "topic_summary": ["type": "string"],
+            "ops": [
+                "type": "array",
+                "items": [
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": ["op", "id", "target", "label", "status"],
+                    "properties": [
+                        "op": ["type": "string", "enum": ["merge", "move", "relabel", "status", "gap", "split"]] as [String: Any],
+                        "id": ["type": "string"],
+                        "target": ["type": "string"],
+                        "label": ["type": "string"],
+                        "status": ["type": "string", "enum": ["agreed", "contested", "open", ""]] as [String: Any],
+                    ] as [String: Any],
+                ] as [String: Any],
+            ] as [String: Any],
+        ] as [String: Any],
+    ]
+
+    static func mapMergeTask(map: ArgumentMap, topic: String, lines: String) -> String {
+        """
+        <other_topics>
+        \(map.topicOutline)
+        </other_topics>
+
+        <topic_to_tidy>
+        \(map.subtreeOutline(topic))
+        </topic_to_tidy>
+
+        <what_was_said_on_this_topic>
+        \(lines)
+        </what_was_said_on_this_topic>
+
+        Tidy the topic "\(map.node(topic)?.label ?? topic)" (id \(topic)). It shows \(map.subtree(topic).count - 1) nodes. Return the ops and its summary.
+        """
+    }
+
+    static func mapTidyTask(map: ArgumentMap) -> String {
+        """
+        <topics>
+        \(map.topicOutline)
+        </topics>
+        Central question: \(map.centralQuestion)
+
+        This is the topic outline only (positions and arguments inside each topic are not shown). Tidy the topic level. Return the few ops that make it a clean overview; an empty list if it already is one.
+        """
+    }
+
+    // MARK: Per-call task text (goes after the cached transcript)
+
+    static func cardsAlreadyShown(_ cards: [Card]) -> String {
+        if cards.isEmpty { return "(none yet)" }
+        return cards.suffix(40).map {
+            "- [\($0.kind.rawValue)\($0.origin == .direct ? ", asked" : "")] \($0.headline) (about: \($0.about))"
+        }.joined(separator: "\n")
+    }
+
+    static func triageTask(newLines: String, cards: [Card], map: ArgumentMap, hedge: String?) -> String {
+        var s = """
+        <cards_already_shown>
+        \(cardsAlreadyShown(cards))
+        </cards_already_shown>
+
+        <argument_map>
+        \(map.compactOutline)
+        </argument_map>
+
+        <new_since_last_check>
+        \(newLines)
+        </new_since_last_check>
+
+        """
+        if let hedge { s += "\nSomeone just signalled uncertainty: \"\(hedge)\". Consider that first.\n" }
+        s += "\nIs there one thing in the new lines worth researching right now? Pick the single most useful one, or say no."
+        return s
+    }
+
+    static func proactiveTask(claim: String, cards: [Card], map: ArgumentMap) -> String {
+        """
+        <argument_map>
+        \(map.compactOutline)
+        </argument_map>
+
+        <cards_already_shown>
+        \(cardsAlreadyShown(cards))
+        </cards_already_shown>
+
+        A colleague flagged this from the latest part of the conversation as worth checking:
+        "\(claim)"
+
+        Research it with web_search. If the results clearly settle it, call show_cards with ONE card. If they don't, or the card would repeat one already shown, call show_cards with an empty list.
+        """
+    }
+
+    static func directTask(question: String, cards: [Card], map: ArgumentMap) -> String {
+        """
+        <cards_already_shown>
+        \(cardsAlreadyShown(cards))
+        </cards_already_shown>
+
+        <argument_map>
+        \(map.compactOutline)
+        </argument_map>
+
+        A participant asked you directly: "\(question)"
+
+        Answer it with exactly ONE card. Use kind "answer" unless another kind fits clearly better. If the question refers to something just said ("that", "what she said"), resolve it from the latest transcript lines. Research with web_search unless it is a pure definition or arithmetic. Then call show_cards.
+        """
+    }
+
+    static func mapTask(previous: ArgumentMap, cards: [Card], lastLine: Int) -> String {
+        let cardList = cards.filter { $0.verdict != .na || $0.kind == .research }.suffix(8).map {
+            "- \($0.headline) (about: \($0.about); verdict \($0.verdict.rawValue))"
+        }.joined(separator: "\n")
+        let active = previous.activeTopic.flatMap { previous.node($0) != nil ? $0 : nil }
+        return """
+        Central question: \(previous.centralQuestion.isEmpty ? "(not set yet)" : previous.centralQuestion)
+
+        <topics>
+        \(previous.topicOutline)
+        </topics>
+
+        <active_topic>
+        \(active.map { previous.subtreeOutline($0) } ?? "(none yet)")
+        </active_topic>
+
+        <recent_research_cards>
+        \(cardList.isEmpty ? "(none)" : cardList)
+        </recent_research_cards>
+
+        The transcript above is the latest part of the discussion, up to line L\(lastLine). Lines marked (context) were handled last time. First route the new lines, then return the edits for the topic they belong to.
+        """
+    }
+}
