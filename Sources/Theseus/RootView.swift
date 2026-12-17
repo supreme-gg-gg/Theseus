@@ -122,8 +122,10 @@ struct LevelMeter: View {
     var body: some View {
         GeometryReader { g in
             ZStack(alignment: .leading) {
-                Capsule().fill(.white.opacity(0.25))
-                Capsule().fill(.white).frame(width: max(2, g.size.width * CGFloat(level)))
+                // Primary/secondary rather than white, so the meter shows in light mode too
+                // (an invisible track looked like empty space in the status pill).
+                Capsule().fill(.secondary.opacity(0.35))
+                Capsule().fill(.primary.opacity(0.8)).frame(width: max(2, g.size.width * CGFloat(level)))
             }
         }
         .animation(.linear(duration: 0.1), value: level)
@@ -144,7 +146,6 @@ struct StatusIndicator: View {
                 Text(text).font(.caption).foregroundStyle(color == .red ? Color.red : Color.secondary).lineLimit(1)
             }
             .fixedSize()
-            .frame(maxWidth: 280)
             .help(details(ctx.date))
         }
     }

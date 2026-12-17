@@ -10,6 +10,8 @@ FILE   ?=
 OUT    ?=
 REF    ?=
 ARGS   ?=
+# Dev launches read the key from .env and skip the Keychain (a rebuilt app would be asked for access again).
+ENVARG := $(if $(wildcard .env),--env-file "$(abspath .env)")
 
 .DEFAULT_GOAL := help
 .PHONY: help build app release run open library replay score icon clean
@@ -37,14 +39,14 @@ release: ## Build the app optimised
 	$(MAKE) app CONFIG=release
 
 run: app ## Build the app and open it
-	open $(APP)
+	open $(APP) --args $(ENVARG)
 
 open: app ## Open a run folder in the app: make open RUN=runs/<dir>
 	@test -n "$(RUN)" || (echo "Usage: make open RUN=runs/<dir>"; exit 2)
-	open $(APP) --args --open "$(abspath $(RUN))"
+	open $(APP) --args --open "$(abspath $(RUN))" $(ENVARG)
 
 library: app ## Open the app with runs/ as the session library
-	open $(APP) --args --library "$(abspath runs)"
+	open $(APP) --args --library "$(abspath runs)" $(ENVARG)
 
 replay: build ## Replay a transcript or recording: make replay FILE=... [OUT=...] [ARGS=...]
 	@test -n "$(FILE)" || (echo "Usage: make replay FILE=samples/sample-discussion.txt [OUT=runs/name] [ARGS=\"--proactivity eager\"]"; exit 2)

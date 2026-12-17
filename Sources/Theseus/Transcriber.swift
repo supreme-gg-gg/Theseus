@@ -1,5 +1,6 @@
 import AVFoundation
 import Combine
+import CoreAudio
 import CoreMedia
 import Foundation
 import Speech
@@ -80,6 +81,39 @@ final class Transcriber: ObservableObject {
         return mic ? nil : "Microphone access isn't allowed. Turn it on in System Settings → Privacy & Security → Microphone."
     }
 
+    static var inputDeviceName: String? {
+        let args = CommandLine.arguments
+        if let i = args.firstIndex(of: "--input-device"), i + 1 < args.count { return args[i + 1] }
+        return UserDefaults.standard.string(forKey: "inputDevice").flatMap { $0.isEmpty ? nil : $0 }
+    }
+
+    /// The CoreAudio device with this exact name that has input channels.
+    static func audioDevice(named name: String) -> AudioDeviceID? {
+        let system = AudioObjectID(kAudioObjectSystemObject)
+        var addr = AudioObjectPropertyAddress(mSelector: kAudioHardwarePropertyDevices,
+                                              mScope: kAudioObjectPropertyScopeGlobal,
+                                              mElement: kAudioObjectPropertyElementMain)
+        var size: UInt32 = 0
+        guard AudioObjectGetPropertyDataSize(system, &addr, 0, nil, &size) == noErr else { return nil }
+        var ids = [AudioDeviceID](repeating: 0, count: Int(size) / MemoryLayout<AudioDeviceID>.size)
+        guard AudioObjectGetPropertyData(system, &addr, 0, nil, &size, &ids) == noErr else { return nil }
+        for id in ids {
+            var nameAddr = AudioObjectPropertyAddress(mSelector: kAudioObjectPropertyName,
+                                                      mScope: kAudioObjectPropertyScopeGlobal,
+                                                      mElement: kAudioObjectPropertyElementMain)
+            var cf: Unmanaged<CFString>?
+            var n = UInt32(MemoryLayout<Unmanaged<CFString>?>.size)
+            guard AudioObjectGetPropertyData(id, &nameAddr, 0, nil, &n, &cf) == noErr,
+                  let deviceName = cf?.takeRetainedValue() as String?, deviceName == name else { continue }
+            var inAddr = AudioObjectPropertyAddress(mSelector: kAudioDevicePropertyStreams,
+                                                    mScope: kAudioObjectPropertyScopeInput,
+                                                    mElement: kAudioObjectPropertyElementMain)
+            var streams: UInt32 = 0
+            if AudioObjectGetPropertyDataSize(id, &inAddr, 0, nil, &streams) == noErr, streams > 0 { return id }
+        }
+        return nil
+    }
+
     func startMic() async {
         guard state == .off || isError else { return }
         state = .starting
@@ -96,6 +130,15 @@ final class Transcriber: ObservableObject {
 
             let engine = AVAudioEngine()
             let input = engine.inputNode
+            // `--input-device "<name>"` (or the inputDevice default) listens to another input, such as
+            // a USB interface or the BlackHole loopback used to feed test audio in as if it were live.
+            if let name = Self.inputDeviceName {
+                guard let id = Self.audioDevice(named: name) else {
+                    state = .error("No audio input named “\(name)”.")
+                    return
+                }
+                try input.auAudioUnit.setDeviceID(id)
+            }
             let micFormat = input.outputFormat(forBus: 0)
             guard micFormat.sampleRate > 0, micFormat.channelCount > 0 else {
                 state = .error("No microphone input found.")
