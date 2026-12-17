@@ -326,7 +326,7 @@ final class Session: ObservableObject {
                     system: Prompts.researchSystem(outline: meta.outline),
                     input: promptInput("Full transcript of the discussion so far:",
                                        task: Prompts.proactiveTask(claim: claim, cards: cards, map: map)),
-                    maxSearches: 3, effort: .low)
+                    maxSearches: 2, effort: .low)   // capped: each search adds a round of results to the input; keeps Balanced under $2/hour
             }
             record(res.usage, model: model.model)
             var made = makeCards(res, origin: .proactive, question: nil).prefix(1).map { $0 }
@@ -353,7 +353,7 @@ final class Session: ObservableObject {
                     try await model.research(
                         system: Prompts.researchSystem(outline: meta.outline),
                         input: promptInput("Full transcript of the discussion so far:", task: task),
-                        maxSearches: 5, effort: .medium)
+                        maxSearches: 3, effort: .medium)
                 }
                 record(res.usage, model: model.model)
                 let made = makeCards(res, origin: .direct, question: question).prefix(2)
