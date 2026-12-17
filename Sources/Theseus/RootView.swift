@@ -15,57 +15,55 @@ struct SessionView: View {
     @ObservedObject var session: Session
     @ObservedObject var transcriber: Transcriber
     @State private var showOutline = false
+    @State private var question = ""
+    @FocusState private var askFocused: Bool
     @AppStorage("showTranscript") private var showTranscript = false
 
     var body: some View {
-        VStack(spacing: 0) {
-            TopBar(session: session, transcriber: transcriber, showOutline: $showOutline, showTranscript: $showTranscript)
-            Divider()
-            HSplitView {
-                CardsColumn(session: session)
-                    .frame(minWidth: 280, idealWidth: 340, maxWidth: 460)
-                ArgumentMapPanel(session: session)
-                    .frame(minWidth: 420, maxWidth: .infinity)
-                    .layoutPriority(1)
-                if showTranscript {
-                    TranscriptPanel(session: session, transcriber: transcriber)
-                        .frame(minWidth: 240, idealWidth: 300, maxWidth: 420)
-                }
+        HSplitView {
+            CardsColumn(session: session)
+                .frame(minWidth: 400, idealWidth: 440, maxWidth: 620)
+            ArgumentMapPanel(session: session)
+                .frame(minWidth: 420, maxWidth: .infinity)
+                .layoutPriority(1)
+            if showTranscript {
+                TranscriptPanel(session: session, transcriber: transcriber)
+                    .frame(minWidth: 240, idealWidth: 300, maxWidth: 420)
             }
         }
         .overlay(alignment: .top) { AskBanner(session: session) }
         .sheet(isPresented: $showOutline) { OutlineSheet(session: session) }
         .navigationTitle(session.meta.title)
+        .toolbar { toolbar }
+        .onChange(of: app.focusAskRequest) { askFocused = true }
     }
-}
 
-// MARK: - Top bar: listen, status, how often cards appear, ask
-
-struct TopBar: View {
-    @EnvironmentObject var app: AppModel
-    @ObservedObject var session: Session
-    @ObservedObject var transcriber: Transcriber
-    @Binding var showOutline: Bool
-    @Binding var showTranscript: Bool
-    @State private var question = ""
-    @FocusState private var askFocused: Bool
-
-    var body: some View {
-        HStack(spacing: 12) {
-            listenButton
-            StatusIndicator(session: session, transcriber: transcriber)
-            Spacer(minLength: 8)
-
+    @ToolbarContentBuilder private var toolbar: some ToolbarContent {
+        ToolbarItem(placement: .navigation) {
+            Button { app.toggleListening() } label: {
+                Label(listenTitle, systemImage: app.isListening ? "pause.fill" : "mic.fill")
+                    .labelStyle(.titleAndIcon)
+            }
+            .buttonStyle(.borderedProminent)
+            .tint(app.isListening ? .red : .accentColor)
+            .help("Start or pause listening (⌘L)")
+        }
+        ToolbarItem(placement: .status) {
+            HStack(spacing: 8) {
+                if app.isListening { LevelMeter(level: transcriber.level).frame(width: 36, height: 5) }
+                StatusIndicator(session: session, transcriber: transcriber)
+            }
+        }
+        ToolbarItemGroup(placement: .primaryAction) {
             Picker("Cards", selection: Binding(get: { session.meta.proactivity }, set: { session.setProactivity($0) })) {
                 ForEach(Proactivity.allCases) { Text($0.title).tag($0) }
             }
             .pickerStyle(.menu)
-            .fixedSize()
             .help("How often Theseus shows cards on its own. Direct questions always work.")
 
-            TextField("Ask Theseus…", text: $question)
+            TextField("Ask Theseus", text: $question, prompt: Text("Ask Theseus…  ⌘K"))
                 .textFieldStyle(.roundedBorder)
-                .frame(minWidth: 200, maxWidth: 320)
+                .frame(width: 240)
                 .focused($askFocused)
                 .onSubmit {
                     let q = question.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -73,71 +71,19 @@ struct TopBar: View {
                     session.addUtterance(q, source: .typed, forceAsk: true)
                     question = ""
                 }
-                .onChange(of: app.focusAskRequest) { askFocused = true }
 
-            Button { showTranscript.toggle() } label: { Image(systemName: "text.alignleft") }
-                .buttonStyle(.borderless)
-                .foregroundStyle(showTranscript ? Color.accentColor : Color.secondary)
+            Button { showOutline = true } label: { Label("Outline", systemImage: "list.bullet.rectangle") }
+                .help("Session title and outline")
+            Toggle(isOn: $showTranscript) { Label("Transcript", systemImage: "text.quote") }
                 .help(showTranscript ? "Hide transcript" : "Show transcript")
-
-            Menu {
-                Button("Outline…") { showOutline = true }
-                Divider()
-                Button("New session") { app.newSession() }
-                Menu("Open recent") {
-                    ForEach(Session.list().prefix(15)) { m in
-                        Button(m.title) { app.open(m.id) }
-                    }
-                }
-                Divider()
-                // DEV ONLY: remove this submenu for production (see README, "Developer-only UI").
-                Menu("Developer") {
-                    Button("Open run folder…") { app.pickRunFolder() }
-                    Button("Replay transcript file…") { app.pickTranscriptForReplay() }
-                    Button("Replay audio file…") { app.pickAudioForReplay() }
-                    Picker("Replay speed", selection: $app.replaySpeed) {
-                        Text("1×").tag(1.0); Text("2×").tag(2.0); Text("4×").tag(4.0); Text("8×").tag(8.0)
-                    }
-                    if app.replayingTranscript || transcriber.state == .replaying {
-                        Button("Stop replay") { app.stopReplay() }
-                    }
-                    Divider()
-                    Text(String(format: "Estimated cost so far: $%.2f", session.estimatedCost))
-                    Button("Reveal session folder") { NSWorkspace.shared.activateFileViewerSelecting([session.dir]) }
-                }
-            } label: {
-                Image(systemName: "ellipsis.circle")
-            }
-            .menuStyle(.borderlessButton)
-            .menuIndicator(.hidden)
-            .fixedSize()
         }
-        .padding(.horizontal, 14)
-        .padding(.vertical, 8)
-        .background(.bar)
-    }
-
-    private var listenButton: some View {
-        Button {
-            app.toggleListening()
-        } label: {
-            HStack(spacing: 8) {
-                Image(systemName: app.isListening ? "pause.fill" : "mic.fill")
-                Text(listenTitle).fontWeight(.semibold)
-                if app.isListening { LevelMeter(level: transcriber.level).frame(width: 40, height: 7) }
-            }
-            .padding(.horizontal, 2)
-        }
-        .buttonStyle(.borderedProminent)
-        .tint(app.isListening ? .red : .accentColor)
-        .controlSize(.large)
     }
 
     private var listenTitle: String {
         switch transcriber.state {
-        case .off, .error: return "Start listening"
+        case .off, .error: return "Listen"
         case .starting: return "Starting…"
-        case .listening: return "Listening"
+        case .listening: return "Pause"
         case .replaying: return "Replaying"
         }
     }
@@ -169,7 +115,7 @@ struct StatusIndicator: View {
                 Circle().fill(color).frame(width: 8, height: 8)
                 Text(text).font(.caption).foregroundStyle(color == .red ? Color.red : Color.secondary).lineLimit(1)
             }
-            .frame(maxWidth: 300, alignment: .leading)
+            .frame(maxWidth: 260)
             .help(details(ctx.date))
         }
     }

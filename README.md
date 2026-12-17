@@ -72,7 +72,7 @@ Each run folder holds:
 - `events.jsonl`: one JSON object per line, call start/end (with seconds and errors), card and map update, in order.
 - `transcript.jsonl`, `cards.json`, `map.json`, `meta.json`: the session files, same as the app's.
 
-**Look at a run in the app:** **Session → Open Run Folder… (⇧⌘O)** and pick a folder in `runs/`, or from Terminal:
+**Look at a run in the app:** **Developer → Open Run Folder… (⇧⌘O)** and pick a folder in `runs/`, or from Terminal:
 
 ```bash
 open build/Theseus.app --args --open "$PWD/runs/shapiro-destiny"
@@ -86,7 +86,7 @@ Other useful flags: `--model ...` (research), `--map-model ...`, `--outline outl
 
 ## Try it without talking
 
-Open **Session → Replay Transcript File…** and pick `samples/sample-discussion.txt`. That's a sprawling 31-line debate about car-free city centres. It has hedged claims, a "Hey Theseus" question, a tangent about e-scooters and an off-track lunch break. Each line is fed in as if spoken. Use the **⋯ menu → Replay speed** to speed it up.
+Open **Developer → Replay Transcript File…** and pick `samples/sample-discussion.txt`. That's a sprawling 31-line debate about car-free city centres. It has hedged claims, a "Hey Theseus" question, a tangent about e-scooters and an off-track lunch break. Each line is fed in as if spoken. Use **Developer → Replay Speed** to speed it up.
 
 **Public debates as test input.** `tools/make-replay.py` turns a public transcript page into a replay file (one utterance per line, speaker names dropped, long turns split like the live recognizer would). The output goes to `samples/external/`, which git ignores because the transcripts belong to their publishers:
 
@@ -100,11 +100,11 @@ python3 tools/make-replay.py https://chomsky.info/1971xxxx \
 ```
 
 Other ways to test:
-- **Session → Replay Audio File…** transcribes a past recording (e.g. a Season 1 episode) on this Mac, then plays it out at the replay speed (1x to 8x), keeping the recording’s own timing.
+- **Developer → Replay Audio File…** transcribes a past recording (e.g. a Season 1 episode) on this Mac, then plays it out at the replay speed (1x to 8x), keeping the recording’s own timing.
 - Type lines into the box under the transcript, as if they were spoken.
-- Paste your outline in **⋯ → Outline / agenda…**. It sets the central question and makes the off-track judgement much sharper.
+- Paste your outline with the **Outline** toolbar button. It sets the central question and makes the off-track judgement much sharper.
 
-Sessions are saved in `~/Documents/Theseus Sessions/<date time>/`: `transcript.jsonl`, `cards.json`, `map.json` and `meta.json`. Reopen one from **⋯ → Open recent**. The app also reopens the latest session on launch, so the map and memory carry across pauses and restarts.
+Sessions are saved in `~/Documents/Theseus Sessions/<date time>/`: `transcript.jsonl`, `cards.json`, `map.json` and `meta.json`. Reopen one from **File → Open Recent Session**. The app also reopens the latest session on launch, so the map and memory carry across pauses and restarts.
 
 ---
 
@@ -112,15 +112,15 @@ Sessions are saved in `~/Documents/Theseus Sessions/<date time>/`: `transcript.j
 
 | Area | What it shows |
 |---|---|
-| **Top bar** | Start/pause listening with a level meter; one status dot (grey idle, green ready, blue working, red error; hover for details); how often cards appear (Off, Quiet, Balanced, Eager); the Ask box; a transcript toggle; the ⋯ menu (outline, new session, open recent, Developer). |
-| **Cards (left)** | Each card shows only a verdict icon and a headline. Click it for the detail, what it was about, the sources, and Pin / Dismiss. Pinned first, then newest. The clock icon opens every card so far. |
+| **Toolbar** | Listen / Pause, a status dot in the middle (grey idle, green ready, blue working, red error; hover for details), how often cards appear (Off, Quiet, Balanced, Eager), the Ask box (⌘K), Outline, and the transcript toggle. New session and recent sessions are in the File menu. |
+| **Cards (left)** | Each card shows its kind and verdict, the headline, a short explanation and what it was about. Sources open with a click. Pin and dismiss appear on hover. Pinned first, then newest. The clock icon opens every card so far. |
 | **Argument map (centre)** | Central question → topics → positions → main reasons for and against. Drag to pan, pinch to zoom, **Fit** to see it all. The current topic is highlighted and kept in view. Branches away from it collapse to a `+N` count (click to open; nothing is deleted). Outline topics not yet discussed are dashed; off-track talk is faded. Click a node for its summary, the line where it came up, and its card. |
 | **Transcript (right, hidden by default)** | Toggle it with the lines icon in the top bar. |
 
 ### Developer-only UI (remove before production)
 
 These exist for testing and should go before a real release:
-- **⋯ → Developer** submenu: open run folder, replay transcript or audio file, replay speed, estimated cost so far, reveal session folder.
+- The **Developer** menu in the menu bar: open run folder, replay transcript or audio file, replay speed, estimated cost, reveal session folder.
 - **Settings → Developer: models** (research and map model names).
 - The transcript panel's typed input, if the transcript panel stays at all.
 
@@ -193,6 +193,6 @@ These are the questions this v0 is meant to answer. Each item says what to look 
 3. **Speech recognition.** Names, jargon and crosstalk get misheard. With one shared mic there are **no speaker labels**, so the map can't say *who* claimed what, and opposing views from different people are inferred from wording only. Apple's on-device SpeechAnalyzer is fast and good, but it still mishears names (“Graz” became “grass” in a test).
 4. **Evidence quality.** The app checks that a cited URL came from the search, but not that the page actually supports the card. "Supported" or "disputed" is the model's judgement. The research step only runs about three searches per card, so contested scientific topics may come back as "mixed" or "low confidence" more often than you'd like. That is deliberate.
 5. **Restraint.** Proactive cards are capped at one per check and paced, but whether they help or distract is exactly what to judge. Try Quiet versus Balanced.
-6. **Cost.** About $1.40–1.60 per hour of talk with the map on (Balanced). Research on Opus is most of it; the map and the check step on Haiku cost a few cents an hour. A card budget per 10 minutes (Quiet 2, Balanced 4, Eager 7) caps the worst case. See the estimate in ⋯ → Developer, or the summary of a command-line run.
+6. **Cost.** About $1.40–1.60 per hour of talk with the map on (Balanced). Research on Opus is most of it; the map and the check step on Haiku cost a few cents an hour. A card budget per 10 minutes (Quiet 2, Balanced 4, Eager 7) caps the worst case. See Developer → Show Estimated Cost, or the summary of a command-line run.
 7. **English only, Mac only, one window.** Cards are not yet mirrored to phones.
 8. **Build status:** builds cleanly (no errors or warnings) with Xcode 27 / Swift 6.4 on macOS 27. The Claude path is tested end to end from the command line.

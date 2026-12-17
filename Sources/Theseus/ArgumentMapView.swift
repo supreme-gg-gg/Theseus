@@ -49,8 +49,9 @@ struct ArgumentMapPanel: View {
 
     private var header: some View {
         HStack(spacing: 10) {
+            Image(systemName: "point.3.connected.trianglepath.dotted").foregroundStyle(.secondary)
             Text(session.map.centralQuestion.isEmpty ? "Argument map" : session.map.centralQuestion)
-                .font(.headline).lineLimit(1)
+                .font(.subheadline.weight(.semibold)).lineLimit(1)
                 .help(session.map.centralQuestion)
             Spacer()
             HStack(spacing: 2) {
@@ -246,7 +247,7 @@ struct MapCanvas: View {
             .scrollPosition($position)
             .onScrollGeometryChange(for: CGPoint.self) { $0.contentOffset } action: { _, new in offset = new }
             .scrollIndicators(.visible)
-            .background(Color(nsColor: .textBackgroundColor).opacity(0.5))
+            .background(Color(nsColor: .underPageBackgroundColor))
             // Drag anywhere on the background to pan.
             .simultaneousGesture(
                 DragGesture(minimumDistance: 4)

@@ -21,23 +21,40 @@ struct TheseusApp: App {
                 .environmentObject(app)
                 .frame(minWidth: 1150, minHeight: 700)
         }
+        .windowToolbarStyle(.unified(showsTitle: true))
         .commands {
-            CommandMenu("Session") {
+            CommandGroup(after: .newItem) {
                 Button("New Session") { app.newSession() }
                     .keyboardShortcut("n", modifiers: [.command, .shift])
+                Menu("Open Recent Session") {
+                    ForEach(Session.list().prefix(15)) { m in
+                        Button(m.title) { app.open(m.id) }
+                    }
+                }
+            }
+            CommandMenu("Session") {
                 Button("Start / Pause Listening") { app.toggleListening() }
                     .keyboardShortcut("l", modifiers: [.command])
                 Button("Ask Theseus…") { app.focusAskRequest += 1 }
                     .keyboardShortcut("k", modifiers: [.command])
                 Button("Listen for a Question (⌃⌥Space)") { app.hotkeyPressed() }
-                Divider()
-                Button("Replay Transcript File…") { app.pickTranscriptForReplay() }
-                Button("Replay Audio File…") { app.pickAudioForReplay() }
-                Button("Stop Replay") { app.stopReplay() }
-                Divider()
+            }
+            // DEV ONLY: remove this menu for production (see README, "Developer-only UI").
+            CommandMenu("Developer") {
                 Button("Open Run Folder…") { app.pickRunFolder() }
                     .keyboardShortcut("o", modifiers: [.command, .shift])
+                Button("Replay Transcript File…") { app.pickTranscriptForReplay() }
+                Button("Replay Audio File…") { app.pickAudioForReplay() }
+                Picker("Replay Speed", selection: $app.replaySpeed) {
+                    Text("1×").tag(1.0); Text("2×").tag(2.0); Text("4×").tag(4.0); Text("8×").tag(8.0)
+                }
+                Button("Stop Replay") { app.stopReplay() }
                 Divider()
+                Button("Show Estimated Cost") {
+                    let a = NSAlert()
+                    a.messageText = String(format: "Estimated cost so far: $%.2f", app.session.estimatedCost)
+                    a.runModal()
+                }
                 Button("Reveal Session Folder in Finder") { NSWorkspace.shared.activateFileViewerSelecting([app.session.dir]) }
             }
         }

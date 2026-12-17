@@ -18,7 +18,7 @@ struct CardsColumn: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             HStack {
-                Text("Cards").font(.headline)
+                Text("Cards").font(.subheadline.weight(.semibold)).foregroundStyle(.secondary)
                 Spacer()
                 if !session.cards.isEmpty {
                     Button { showHistory.toggle() } label: {
@@ -46,6 +46,7 @@ struct CardsColumn: View {
                 .animation(.spring(duration: 0.35), value: visible.map(\.id))
             }
         }
+        .background(Color(nsColor: .windowBackgroundColor))
     }
 }
 
@@ -55,77 +56,114 @@ struct CardView: View {
     var startExpanded = false
     /// Shown inside another panel (map inspector, history): no pin or dismiss.
     var inline = false
-    @State private var expanded: Bool?
+    @State private var showSources: Bool?
+    @State private var hovering = false
 
-    private var isOpen: Bool { expanded ?? startExpanded }
+    private var sourcesOpen: Bool { showSources ?? startExpanded }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            if let q = card.question, card.origin == .direct {
-                Label("“\(q)”", systemImage: "person.wave.2")
-                    .font(.caption).foregroundStyle(Color.accentColor).lineLimit(isOpen ? 3 : 1)
+        VStack(alignment: .leading, spacing: 7) {
+            // Kind and verdict, like a mail header line.
+            HStack(spacing: 6) {
+                Image(systemName: verdictSymbol).foregroundStyle(verdictColor)
+                Text(kicker).foregroundStyle(verdictColor)
+                Spacer(minLength: 4)
+                if !inline && (hovering || card.pinned) {
+                    Button { session.setPinned(card.id, !card.pinned) } label: {
+                        Image(systemName: card.pinned ? "pin.fill" : "pin")
+                    }
+                    .help(card.pinned ? "Unpin" : "Pin: keep on screen")
+                    Button { session.dismiss(card.id) } label: { Image(systemName: "xmark") }
+                        .help("Dismiss")
+                }
             }
-            HStack(alignment: .top, spacing: 8) {
-                Image(systemName: verdictSymbol)
-                    .font(.system(size: 15, weight: .semibold))
-                    .foregroundStyle(verdictColor)
-                    .frame(width: 18)
-                    .padding(.top, 2)
-                Text(card.headline)
-                    .font(inline ? .headline : .title3.weight(.semibold))
+            .font(.caption.weight(.semibold))
+            .buttonStyle(.borderless)
+
+            if let q = card.question, card.origin == .direct {
+                Text("“\(q)”").font(.callout).foregroundStyle(.secondary).lineLimit(3)
+            }
+            Text(card.headline)
+                .font(inline ? .headline : .system(size: 15, weight: .semibold))
+                .fixedSize(horizontal: false, vertical: true)
+            if !card.detail.isEmpty {
+                Text(card.detail)
+                    .font(.callout)
+                    .foregroundStyle(.primary.opacity(0.85))
                     .fixedSize(horizontal: false, vertical: true)
-                Spacer(minLength: 0)
             }
             if card.confidence == .low {
                 Label("Couldn't verify: treat with care", systemImage: "exclamationmark.triangle.fill")
                     .font(.caption.weight(.semibold)).foregroundStyle(.orange)
             }
-            if isOpen { details }
+            HStack(alignment: .firstTextBaseline, spacing: 6) {
+                if !card.about.isEmpty && card.origin == .proactive {
+                    Text("Re: “\(card.about)”").font(.caption).foregroundStyle(.secondary).lineLimit(2)
+                }
+                Spacer(minLength: 4)
+                if !card.sources.isEmpty {
+                    Button {
+                        withAnimation(.easeInOut(duration: 0.18)) { showSources = !sourcesOpen }
+                    } label: {
+                        Label("\(card.sources.count) source\(card.sources.count == 1 ? "" : "s")",
+                              systemImage: sourcesOpen ? "chevron.down" : "chevron.right")
+                            .labelStyle(.titleAndIcon)
+                    }
+                    .buttonStyle(.borderless)
+                    .font(.caption)
+                    .fixedSize()
+                }
+            }
+            if sourcesOpen {
+                VStack(alignment: .leading, spacing: 4) {
+                    ForEach(card.sources, id: \.url) { s in
+                        HStack(spacing: 5) {
+                            Image(systemName: "link").foregroundStyle(.tertiary)
+                            if let url = URL(string: s.url) {
+                                Link(s.title, destination: url).lineLimit(1).truncationMode(.tail).multilineTextAlignment(.leading)
+                            } else {
+                                Text(s.title).lineLimit(1)
+                            }
+                            Text(hostName(s.url)).foregroundStyle(.tertiary).lineLimit(1)
+                        }
+                        .font(.caption)
+                        .help(s.url)
+                    }
+                }
+                .padding(.top, 2)
+            }
         }
-        .padding(inline ? 10 : 12)
+        .padding(inline ? 10 : 13)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(RoundedRectangle(cornerRadius: 10)
-            .fill(card.origin == .direct ? Color.accentColor.opacity(0.10) : Color(nsColor: .controlBackgroundColor)))
-        .overlay(RoundedRectangle(cornerRadius: 10)
-            .strokeBorder(card.pinned ? Color.accentColor : Color.secondary.opacity(0.22), lineWidth: card.pinned ? 2 : 1))
-        .contentShape(Rectangle())
-        .onTapGesture { withAnimation(.easeInOut(duration: 0.2)) { expanded = !isOpen } }
+        .background(
+            RoundedRectangle(cornerRadius: 10, style: .continuous)
+                .fill(card.origin == .direct ? AnyShapeStyle(Color.accentColor.opacity(0.10)) : AnyShapeStyle(.background))
+                .shadow(color: .black.opacity(inline ? 0 : 0.12), radius: 1.5, y: 1)
+        )
+        .overlay(
+            RoundedRectangle(cornerRadius: 10, style: .continuous)
+                .strokeBorder(Color.primary.opacity(0.08))
+        )
+        .overlay(alignment: .leading) {
+            // A thin verdict-coloured edge, readable at a glance from across the room.
+            UnevenRoundedRectangle(topLeadingRadius: 10, bottomLeadingRadius: 10, style: .continuous)
+                .fill(verdictColor)
+                .frame(width: 3)
+        }
+        .onHover { hovering = $0 }
     }
 
-    @ViewBuilder private var details: some View {
-        if !card.detail.isEmpty {
-            Text(card.detail).font(.callout).foregroundStyle(.secondary)
-                .fixedSize(horizontal: false, vertical: true)
+    private var kicker: String {
+        let verdict: String
+        switch card.verdict {
+        case .supported: verdict = "Supported"
+        case .disputed: verdict = "Disputed"
+        case .mixed: verdict = "Mixed"
+        case .unclear: verdict = "Unclear"
+        case .na: verdict = ""
         }
-        if !card.about.isEmpty && card.origin == .proactive {
-            Text("About: “\(card.about)”").font(.caption).foregroundStyle(.tertiary)
-        }
-        VStack(alignment: .leading, spacing: 3) {
-            ForEach(card.sources, id: \.url) { s in
-                HStack(spacing: 4) {
-                    Image(systemName: "link").foregroundStyle(.secondary)
-                    if let url = URL(string: s.url) {
-                        Link(s.title, destination: url).lineLimit(1)
-                    } else {
-                        Text(s.title).lineLimit(1)
-                    }
-                    Text(hostName(s.url)).foregroundStyle(.tertiary).lineLimit(1)
-                }
-                .font(.caption)
-                .help(s.url)
-            }
-        }
-        HStack(spacing: 10) {
-            Text("\(card.kind.title) · \(card.confidence.rawValue) confidence").font(.caption2).foregroundStyle(.tertiary)
-            Spacer()
-            if !inline {
-                Button(card.pinned ? "Unpin" : "Pin") { session.setPinned(card.id, !card.pinned) }
-                    .help("Pinned cards stay on screen")
-                Button("Dismiss") { session.dismiss(card.id) }
-            }
-        }
-        .buttonStyle(.borderless)
-        .font(.caption)
+        let origin = card.origin == .direct ? "You asked" : card.kind.title
+        return verdict.isEmpty ? origin : "\(origin) · \(verdict)"
     }
 
     private var verdictSymbol: String {
