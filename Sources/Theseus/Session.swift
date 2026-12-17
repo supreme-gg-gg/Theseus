@@ -18,6 +18,8 @@ final class Session: ObservableObject {
     @Published private(set) var lastError: String?
     @Published private(set) var lastErrorAt: Date?
     @Published private(set) var usage = Usage()
+    /// Usage per model id, for the cost estimate.
+    @Published private(set) var usageByModel: [String: Usage] = [:]
     @Published private(set) var askArmedUntil: Date?
     @Published private(set) var pendingQuestions: [String] = []
 
@@ -39,7 +41,7 @@ final class Session: ObservableObject {
     private var backoffUntil = Date.distantPast
 
     // Tunables
-    private let mapMinInterval: TimeInterval = 25
+    private let mapMinInterval: TimeInterval = 20
     private let mapMinNewWords = 15
     private let askWindow: TimeInterval = 12
     private var proactiveCardLifetime: Double { config.proactiveCardLifetime }
@@ -274,21 +276,42 @@ final class Session: ObservableObject {
         let from = lastResearchLine
         lastResearchLine = lines.count
         lastResearchAt = clock.now()
+        // Card budget: no more unprompted cards in this 10-minute window, so don't spend on looking.
+        let recent = cards.filter { $0.origin == .proactive && clock.now().timeIntervalSince($0.createdAt) < 600 }.count
+        guard recent < meta.proactivity.cardsPer10Min else { return }
         researchState = .working
 
         let newLines = lines.count > from ? lines[from...].map { format($0) }.joined(separator: "\n") : "(nothing new)"
-        let model = config.makeModel()
-        let task = Prompts.proactiveTask(provider: model.provider, proactivity: meta.proactivity, newLines: newLines,
-                                         cards: cards, map: map, hedge: hedge)
+        let cfg = config
         do {
+            // 1. Triage on the cheap model: is anything here worth a web search?
+            let triageModel = cfg.map()
+            let (data, tu) = try await timed("triage") {
+                try await triageModel.structured(
+                    system: Prompts.triageSystem(outline: meta.outline),
+                    input: promptInput("Full transcript of the discussion so far:",
+                                       task: Prompts.triageTask(newLines: newLines, cards: cards, map: map, hedge: hedge)),
+                    schema: Prompts.triageSchema, effort: .low)
+            }
+            record(tu, model: triageModel.model)
+            guard let t = try? JSONDecoder().decode(TriageDTO.self, from: data), t.check == true,
+                  let claim = t.claim?.trimmingCharacters(in: .whitespacesAndNewlines), !claim.isEmpty else {
+                succeeded { researchState = .idle }
+                return
+            }
+            // 2. Research on the strong model, with web search.
+            let model = cfg.research()
             let res = try await timed("proactive") {
                 try await model.research(
-                    system: Prompts.researchSystem(provider: model.provider, outline: meta.outline),
-                    input: promptInput("Full transcript of the discussion so far:", task: task),
+                    system: Prompts.researchSystem(outline: meta.outline),
+                    input: promptInput("Full transcript of the discussion so far:",
+                                       task: Prompts.proactiveTask(claim: claim, cards: cards)),
                     maxSearches: 3, effort: .low)
             }
-            usage = usage + res.usage
-            for card in makeCards(res, origin: .proactive, question: nil).prefix(1) { add(card) }
+            record(res.usage, model: model.model)
+            var made = makeCards(res, origin: .proactive, question: nil).prefix(1).map { $0 }
+            if let node = t.map_node_id, !node.isEmpty { for i in made.indices where made[i].mapNodeId == nil { made[i].mapNodeId = node } }
+            for card in made { add(card) }
             succeeded { researchState = .idle }
         } catch {
             failed(error) { researchState = .error }
@@ -303,16 +326,16 @@ final class Session: ObservableObject {
             defer {
                 if let i = pendingQuestions.firstIndex(of: question) { pendingQuestions.remove(at: i) }
             }
-            let model = config.makeModel()
+            let model = config.research()
             do {
-                let task = Prompts.directTask(provider: model.provider, question: question, cards: cards, map: map)
+                let task = Prompts.directTask(question: question, cards: cards, map: map)
                 let res = try await timed("ask") {
                     try await model.research(
-                        system: Prompts.researchSystem(provider: model.provider, outline: meta.outline),
+                        system: Prompts.researchSystem(outline: meta.outline),
                         input: promptInput("Full transcript of the discussion so far:", task: task),
                         maxSearches: 5, effort: .medium)
                 }
-                usage = usage + res.usage
+                record(res.usage, model: model.model)
                 let made = makeCards(res, origin: .direct, question: question).prefix(2)
                 if made.isEmpty {
                     add(Card(id: Self.newId(), createdAt: clock.now(), origin: .direct, question: question, kind: .answer,
@@ -336,19 +359,19 @@ final class Session: ObservableObject {
         let upTo = lines.count
         mapState = .working
         do {
-            let model = config.makeModel()
+            let model = config.map()
             let task = Prompts.mapTask(previous: map, cards: cards, lastLine: upTo)
             let (data, u) = try await timed("map") {
                 try await model.structured(
                     system: Prompts.mapSystem(outline: meta.outline),
                     input: promptInput("Transcript of the discussion:", task: task),
-                    schema: Prompts.mapSchema, effort: .medium)
+                    schema: Prompts.mapEditSchema, effort: .low)
             }
-            usage = usage + u
-            guard let dto = try? JSONDecoder().decode(MapDTO.self, from: data) else {
-                throw LLMError(kind: .format, message: "The argument map came back as invalid JSON.")
+            record(u, model: model.model)
+            guard let dto = try? JSONDecoder().decode(MapEditDTO.self, from: data) else {
+                throw LLMError(kind: .format, message: "The argument map update came back as invalid JSON.")
             }
-            map = ArgumentMap.sanitized(dto, knownCardIds: Set(cards.map(\.id)))
+            map = map.applying(dto, upTo: upTo)
             lastMapLine = upTo
             Files.writeJSON(map, to: dir.appendingPathComponent("map.json"))
             onEvent?(.map(map, upToLine: upTo))
@@ -372,6 +395,12 @@ final class Session: ObservableObject {
             var confidence = Confidence(rawValue: c.confidence ?? "") ?? .low
             // A card with no source from a real search this turn can't be shown as confident.
             if !sources.contains(where: \.fromSearch) { confidence = .low }
+            // No wrong cards: an unprompted card must be backed by a real search and not be a guess.
+            // (Answers to direct questions still show, marked low confidence, because someone asked.)
+            if origin == .proactive && (confidence == .low || (c.detail ?? "").trimmingCharacters(in: .whitespaces).isEmpty) {
+                NSLog("[Theseus] Dropped an unsourced or low-confidence card: %@", headline)
+                return nil
+            }
             let nodeId = (c.map_node_id ?? "").trimmingCharacters(in: .whitespaces)
             return Card(id: Self.newId(), createdAt: clock.now(), origin: origin, question: question,
                         kind: CardKind(rawValue: c.kind ?? "") ?? (origin == .direct ? .answer : .factCheck),
@@ -442,6 +471,14 @@ final class Session: ObservableObject {
         default: break
         }
     }
+
+    private func record(_ u: Usage, model: String) {
+        usage = usage + u
+        usageByModel[model] = (usageByModel[model] ?? Usage()) + u
+    }
+
+    /// Estimated spend so far, in US$.
+    var estimatedCost: Double { usageByModel.reduce(0) { $0 + Pricing.dollars($1.value, model: $1.key) } }
 
     private func saveMeta() { Files.writeJSON(meta, to: dir.appendingPathComponent("meta.json")) }
     private func saveCards() { Files.writeJSON(cards, to: dir.appendingPathComponent("cards.json")) }

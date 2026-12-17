@@ -1,23 +1,28 @@
 import Foundation
 
-/// Which LLM service does the research and the argument map.
-/// Both providers sit behind `ResearchModel`, so the engine never talks to one directly.
-enum Provider: String, Codable, CaseIterable, Identifiable {
-    case gemini, claude
-    var id: String { rawValue }
-    var title: String { self == .gemini ? "Gemini" : "Claude" }
-    var defaultModel: String { self == .gemini ? GeminiClient.defaultModel : ClaudeClient.defaultModel }
+/// Engine settings. Two models: a strong one for research cards (accuracy matters: no wrong cards)
+/// and a cheap, fast one for the argument map (it runs every ~25 s, so cost and latency matter most).
+/// The app reads them from UserDefaults each call; the CLI passes fixed ones.
+struct EngineConfig {
+    static let defaultResearchModel = "claude-opus-5-5"
+    static let defaultMapModel = "claude-haiku-5-5"
 
-    /// Wording that differs between providers inside the prompts.
-    var searchToolName: String { self == .gemini ? "Google Search" : "web_search" }
-    var finishInstruction: String {
-        self == .gemini
-            ? "Always finish by replying with the JSON object {\"cards\": [...]} and nothing else."
-            : "Always finish by calling the show_cards tool exactly once."
+    var researchModel: String = EngineConfig.defaultResearchModel
+    var mapModel: String = EngineConfig.defaultMapModel
+    var proactiveCardLifetime: Double = 90
+
+    static func fromDefaults() -> EngineConfig {
+        let d = UserDefaults.standard
+        let research = d.string(forKey: "model.research") ?? ""
+        let map = d.string(forKey: "model.map") ?? ""
+        let lifetime = d.double(forKey: "proactiveCardLifetime")
+        return EngineConfig(researchModel: research.isEmpty ? defaultResearchModel : research,
+                            mapModel: map.isEmpty ? defaultMapModel : map,
+                            proactiveCardLifetime: lifetime > 0 ? lifetime : 90)
     }
-    var deliverInstruction: String {
-        self == .gemini ? "Reply with the cards JSON" : "Call show_cards"
-    }
+
+    func research() -> ClaudeClient { ClaudeClient(model: researchModel) }
+    func map() -> ClaudeClient { ClaudeClient(model: mapModel) }
 }
 
 enum Effort: String { case low, medium, high }
@@ -29,7 +34,7 @@ struct LLMError: LocalizedError {
     var errorDescription: String? { message }
 }
 
-/// The transcript plus the task, split so a provider can cache the stable older part.
+/// The transcript plus the task, split so the older part can be cached.
 struct PromptInput {
     var intro: String         // e.g. "Full transcript of the discussion so far:"
     var stableLines: String   // older lines; changes only every 40 lines ("" if none)
@@ -43,35 +48,28 @@ struct ResearchResult: Sendable {
     var usage: Usage
 }
 
-protocol ResearchModel: Sendable {
-    var provider: Provider { get }
-    var model: String { get }
-    /// Search the web and return research cards.
-    func research(system: String, input: PromptInput, maxSearches: Int, effort: Effort) async throws -> ResearchResult
-    /// Return JSON that follows `schema` (used for the argument map).
-    func structured(system: String, input: PromptInput, schema: [String: Any], effort: Effort) async throws -> (Data, Usage)
-}
+// MARK: - Prices (US$ per million tokens, Anthropic list prices, Nov 2026)
 
-/// Engine settings. The app reads them from UserDefaults each call; the CLI passes fixed ones.
-struct EngineConfig {
-    var provider: Provider
-    var model: String
-    var proactiveCardLifetime: Double = 90
+enum Pricing {
+    struct Rate { var input, output, cacheRead, cacheWrite: Double }
 
-    static func fromDefaults() -> EngineConfig {
-        let d = UserDefaults.standard
-        let provider = Provider(rawValue: d.string(forKey: "provider") ?? "") ?? .claude
-        let model = d.string(forKey: "model.\(provider.rawValue)") ?? ""
-        let lifetime = d.double(forKey: "proactiveCardLifetime")
-        return EngineConfig(provider: provider, model: model.isEmpty ? provider.defaultModel : model,
-                            proactiveCardLifetime: lifetime > 0 ? lifetime : 90)
+    /// Web search is billed per search on top of tokens ($10 per 1,000 searches).
+    static let perSearch = 0.01
+
+    static func rate(_ model: String) -> Rate {
+        if model.contains("haiku-5-5") { return Rate(input: 0.10, output: 0.50, cacheRead: 0.01, cacheWrite: 0.125) }
+        if model.contains("sonnet-5-5") { return Rate(input: 2, output: 10, cacheRead: 0.10, cacheWrite: 2.5) }
+        if model.contains("sonnet") { return Rate(input: 2, output: 10, cacheRead: 0.20, cacheWrite: 2.5) }
+        if model.contains("opus-5-5") { return Rate(input: 4, output: 20, cacheRead: 0.20, cacheWrite: 5) }
+        if model.contains("opus") { return Rate(input: 5, output: 25, cacheRead: 0.50, cacheWrite: 6.25) }
+        return Rate(input: 4, output: 20, cacheRead: 0.20, cacheWrite: 5)
     }
 
-    func makeModel() -> any ResearchModel {
-        switch provider {
-        case .gemini: return GeminiClient(model: model)
-        case .claude: return ClaudeClient(model: model)
-        }
+    static func dollars(_ u: Usage, model: String) -> Double {
+        let r = rate(model)
+        let tokens = Double(u.input) * r.input + Double(u.output) * r.output
+            + Double(u.cacheRead) * r.cacheRead + Double(u.cacheWrite) * r.cacheWrite
+        return tokens / 1_000_000 + Double(u.searches) * perSearch
     }
 }
 
@@ -85,31 +83,9 @@ enum HTTP {
         if out.hasSuffix("/") { out.removeLast() }
         return out
     }
-
-    static func sleep(_ seconds: Double) async throws {
-        try await Task.sleep(nanoseconds: UInt64(max(0, seconds) * 1_000_000_000))
-    }
 }
 
-/// API keys: Settings (Keychain) first, then the environment. The CLI also loads a .env file into the environment.
 enum APIKeys {
-    static func gemini() -> String? {
-        if let k = Keychain.loadKey(account: Keychain.geminiAccount), !k.isEmpty { return k }
-        let env = ProcessInfo.processInfo.environment
-        for name in ["GEMINI_API_KEY", "GOOGLE_API_KEY"] {
-            if let k = env[name], !k.isEmpty { return k }
-        }
-        return nil
-    }
-
-    static func describeGemini() -> String {
-        if let k = Keychain.loadKey(account: Keychain.geminiAccount), !k.isEmpty { return "API key from Settings" }
-        let env = ProcessInfo.processInfo.environment
-        if env["GEMINI_API_KEY"]?.isEmpty == false { return "GEMINI_API_KEY" }
-        if env["GOOGLE_API_KEY"]?.isEmpty == false { return "GOOGLE_API_KEY" }
-        return "none"
-    }
-
     /// Reads KEY=VALUE lines into the process environment, without overriding what is already set.
     static func loadDotEnv(_ url: URL) {
         guard let text = try? String(contentsOf: url, encoding: .utf8) else { return }

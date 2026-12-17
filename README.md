@@ -1,4 +1,4 @@
-# Theseus MVP (v0)
+# Theseus MVP (v0.1)
 
 A native Mac app that listens to a live discussion and, in the background, does two things:
 
@@ -13,7 +13,7 @@ Everything podcast-specific from the original brief has been removed for this MV
 
 ## Run it
 
-**Requirements:** macOS 27, Xcode 27 (or its Command Line Tools: `xcode-select --install`), and a Claude API key (or a Gemini one).
+**Requirements:** macOS 27, Xcode 27 (or its Command Line Tools: `xcode-select --install`), and a Claude API key.
 
 ```bash
 bash build-app.sh          # builds build/Theseus.app
@@ -26,7 +26,9 @@ Use the build script instead of pressing Run in Xcode. The app needs its `Info.p
 
 ### Model and credentials
 
-**Claude is the default** (Claude Opus 5.5, `claude-opus-5-5`). **Gemini** (`gemini-3.8-flash` by default) is the alternative: pick it in **Settings → Model → Provider**, or with `--provider gemini` on the command line. Both go through the same `ResearchModel` interface, so prompts, cards and the map work the same way.
+Two Claude models: **Claude Opus 5.5** (`claude-opus-5-5`) does the research behind cards, and **Claude Haiku 5.5** (`claude-haiku-5-5`) keeps the map and decides whether a moment is worth a card. Change them with `--model` / `--map-model` on the command line, or in **Settings → Developer: models**.
+
+**Cost:** about $1.40–1.60 per hour of talk with the map on (Balanced), measured on the Shapiro–Destiny clip. A quiet, abstract discussion costs far less, because the cheap check step rarely sends anything to Opus.
 
 Claude credentials (pick one):
 
@@ -37,7 +39,7 @@ Claude credentials (pick one):
 
 - **A `.env` file** (command line only): `ANTHROPIC_API_KEY=...` in the folder you run from. The repo's `.gitignore` excludes it.
 
-Gemini credentials: a key saved in Settings, or `GEMINI_API_KEY` in the environment or `.env`. Research cards need **Grounding with Google Search**, which a free-tier key may not have quota for.
+The command line reads the key from `.env` or the environment and never touches the Keychain, so test runs don't trigger macOS permission prompts.
 
 ---
 
@@ -49,7 +51,7 @@ The app binary is also a command-line tool. It runs the real engine (same prompt
 swift build                       # a debug build is fine for the CLI
 B=.build/debug/Theseus
 
-# Replay a text transcript (one utterance per line). Writes runs/<name>-<provider>-<time>/
+# Replay a text transcript (one utterance per line). Writes runs/<name>-<time>/
 $B replay samples/sample-discussion.txt
 
 # Replay a recording: transcribed on-device first (about 1 s per minute of audio), then replayed
@@ -78,7 +80,7 @@ open build/Theseus.app --args --open "$PWD/runs/shapiro-destiny"
 
 The run opens as it ended: transcript, every card (none fade out), the argument map and its path. Nothing calls the model unless you add new lines.
 
-Other useful flags: `--provider gemini`, `--model ...`, `--outline outline.md`, `--lines 20-60`, `--no-map` (cards only, faster). The exit code is 0 when every call succeeded and 3 when any failed. Run folders go to `runs/`, which git ignores.
+Other useful flags: `--model ...` (research), `--map-model ...`, `--outline outline.md`, `--lines 20-60`, `--no-map` (cards only, faster). The exit code is 0 when every call succeeded and 3 when any failed. Run folders go to `runs/`, which git ignores.
 
 ---
 
@@ -110,23 +112,28 @@ Sessions are saved in `~/Documents/Theseus Sessions/<date time>/`: `transcript.j
 
 | Area | What it shows |
 |---|---|
-| **Top bar** | Start/pause listening with a mic level meter. Status lights for **Mic**, **Research**, **Answers** and **Map**: grey = not used yet, green = OK, blue = working, red = error. The last error is shown in red. If the mic hears sound but nothing has been transcribed for 20 s, the Mic light turns amber. Also the proactivity setting and the Ask box. |
-| **Research (left)** | Up to 4 cards: pinned first, then newest. **YOU ASKED** cards, which answer a direct question, are tinted and show the question. **THESEUS NOTICED** cards are the ones it offered on its own. Low-confidence cards get a dashed orange border and say "verify". A source link that didn't come from a real web search gets a ⚠️. Pin or dismiss a card. **All cards** holds the history. |
-| **Argument map (centre)** | The tree, plus a **PATH** strip showing the order the conversation moved through threads and claims. Click a node for its summary, the transcript line where it was first said and its linked evidence card. An unchecked claim also gets a **Check this claim now** button. Threads can be collapsed. **Hide off-track** removes digressions. Use zoom when the map gets big. |
-| **Transcript (right)** | Numbered lines (L1, L2, …) with the live partial text in grey. Lines addressed to Theseus are highlighted. |
+| **Top bar** | Start/pause listening with a level meter; one status dot (grey idle, green ready, blue working, red error; hover for details); how often cards appear (Off, Quiet, Balanced, Eager); the Ask box; a transcript toggle; the ⋯ menu (outline, new session, open recent, Developer). |
+| **Cards (left)** | Each card shows only a verdict icon and a headline. Click it for the detail, what it was about, the sources, and Pin / Dismiss. Pinned first, then newest. The clock icon opens every card so far. |
+| **Argument map (centre)** | Central question → topics → positions → main reasons for and against. Drag to pan, pinch to zoom, **Fit** to see it all. The current topic is highlighted and kept in view. Branches away from it collapse to a `+N` count (click to open; nothing is deleted). Outline topics not yet discussed are dashed; off-track talk is faded. Click a node for its summary, the line where it came up, and its card. |
+| **Transcript (right, hidden by default)** | Toggle it with the lines icon in the top bar. |
+
+### Developer-only UI (remove before production)
+
+These exist for testing and should go before a real release:
+- **⋯ → Developer** submenu: open run folder, replay transcript or audio file, replay speed, estimated cost so far, reveal session folder.
+- **Settings → Developer: models** (research and map model names).
+- The transcript panel's typed input, if the transcript panel stays at all.
 
 ### Argument map design
 
 The brief only says "mind map", so I used a standard argument-mapping structure adapted for live speech:
 
 - **Central question** (root): taken from your outline if you give one, otherwise inferred and refined as the discussion goes.
-- **Threads**: distinct lines of discussion, nested when one is a sub-discussion. There are at most 7 under the root. Related threads get grouped under a broader parent instead of piling up as siblings, which is how sprawl stays readable.
+- **Topics** (threads): at most 6 under the root. The map is deliberately coarse: one node per position, roughly 1–2 new nodes per minute of talk. The model sends small edits (add or update a node), never rewrites the map, and never deletes; the app collapses old branches instead.
 - **Claims**, with **For** (green) and **Against** (red) children. Rebuttals can nest under a for or against point.
-- **Evidence** (purple): a research card attached to the claim it checks.
 - **Open questions** (teal) and **gaps** (yellow, dashed): gaps are at most 3 important points nobody has raised yet, such as a missing counterargument or an unstated assumption.
 - **Evidence badges** on claims: `?` checkable fact nobody has checked yet, `✓` supported, `✗` disputed, `±` mixed.
 - **Drift:** each thread is *on track*, a *tangent* (dashed orange) or *off track* (faded grey, tagged). Off-topic talk is kept in off-track threads, not dropped, so you can see when and where it happened.
-- **Branch points:** a dashed purple arrow runs from the node where the conversation diverged to the new thread it started.
 - **NOW:** the node being discussed is outlined and tagged, and the view scrolls to it.
 
 The map and the research feed each other. Claims marked `?` are offered to the research step as candidates to check. A card that checks a claim immediately turns its badge to ✓, ✗ or ±.
@@ -140,13 +147,12 @@ Mic ─► SpeechAnalyzer (on-device) ─────────► utterance o
                                                    │
              ┌─────────────────────────────────────┼───────────────────────────┐
              ▼                                     ▼                           ▼
-  "Hey Theseus …" / hotkey / typed     proactive check (paced)          argument map refresh
-  → direct question                    "is one card worth it now?"      (every ≥25 s when new talk)
-  model + web search → cards          model + web search → cards       model → JSON schema map
-  (effort: medium)                     (effort: low)                    (effort: medium)
+  "Hey Theseus …" / hotkey / typed     proactive check (paced, budgeted)  argument map edits
+  → direct question                    Haiku: "is there one checkable     (every ≥20 s of new talk)
+  Opus + web search → cards             claim worth a card?" → if yes,    Haiku → add/update ops
+                                        Opus + web search → card          applied in code
 ```
 
-- **Gemini API** (`GeminiClient.swift`): Grounding with Google Search plus JSON output in the same cards schema. Gemini can't see result URLs, so the app attaches the pages Google Search actually returned (resolved from Google's redirect links) as the card's sources.
 - **Claude API:** called directly over HTTPS (there is no official Swift SDK) in `ClaudeClient.swift`. Research calls use the server-side **web search** tool plus a strict client tool, `show_cards`, so cards always come back in a fixed shape. The map uses **structured outputs** (a JSON schema). The server-side **refusal fallback** beta is enabled: if a safety classifier declines a request, the API reruns it on a fallback model. If your account rejects that beta, the app drops it and retries automatically.
 - **Memory:** every call gets the whole session transcript, so Theseus remembers the full discussion across pauses and restarts. It also gets the cards already shown, to avoid repeats, and the current map. The older part of the transcript is marked for **prompt caching**, so long sessions stay cheaper and faster.
 - **Sources are checked:** each card's URLs are compared with the results the web search actually returned in that turn. A card with no searched source is forced to low confidence.
@@ -158,11 +164,11 @@ Mic ─► SpeechAnalyzer (on-device) ─────────► utterance o
 |---|---|
 | `Session.swift` | Scheduler, wake phrase, hedge detection, calls, cards, persistence. **Tunables are at the top.** |
 | `PromptText.swift`, `Prompts.swift` | All prompt text, the `show_cards` tool and the map schema. **Edit these to iterate on behaviour.** |
-| `ModelProvider.swift` | The `ResearchModel` interface, provider choice, engine settings, API keys. |
-| `ClaudeClient.swift`, `GeminiClient.swift` | HTTP clients for each provider: search, cards, JSON output, retries. |
+| `ModelProvider.swift` | Model choice, engine settings, pricing, API keys. |
+| `ClaudeClient.swift` | Claude HTTP client: search, cards, JSON output, caching, retries. |
 | `Transcriber.swift` | Mic and audio files through SpeechAnalyzer, utterance splitting, audio replay. |
 | `CLI.swift` | `replay` and `transcribe` commands, events.jsonl and summary.md. |
-| `ArgumentMapView.swift` | Tree layout and drawing, path strip, inspector, legend. |
+| `ArgumentMapView.swift` | Tree layout, collapse rules, pan/zoom canvas, inspector. |
 | `CardsView.swift`, `RootView.swift`, `TranscriptPanel.swift` | The rest of the UI and Settings. |
 
 ---
@@ -183,10 +189,10 @@ Mic ─► SpeechAnalyzer (on-device) ─────────► utterance o
 These are the questions this v0 is meant to answer. Each item says what to look for.
 
 1. **Latency.** A proactive card takes roughly 10–40 s after the claim: the pacing wait, then web search, then the model. A map refresh takes about 25 s plus the call. Watch whether cards still feel relevant by the time they land.
-2. **Map stability on long, sprawling talks.** The model regenerates the whole map each time, with instructions to keep ids stable and stay under ~90 nodes. Watch for nodes jumping around, threads being merged wrongly, or detail being lost as it compacts. If this is the weak point, v1 should send incremental edits (add, move, merge) instead of a full map.
+2. **Map on long, sprawling talks.** The map model sends small edits, so nodes keep their place, but it only sees an outline of the map. Watch for duplicate positions under different topics, and for a deliberate change of subject being marked off track. The longest test so far is 9 minutes.
 3. **Speech recognition.** Names, jargon and crosstalk get misheard. With one shared mic there are **no speaker labels**, so the map can't say *who* claimed what, and opposing views from different people are inferred from wording only. Apple's on-device SpeechAnalyzer is fast and good, but it still mishears names (“Graz” became “grass” in a test).
 4. **Evidence quality.** The app checks that a cited URL came from the search, but not that the page actually supports the card. "Supported" or "disputed" is the model's judgement. The research step only runs about three searches per card, so contested scientific topics may come back as "mixed" or "low confidence" more often than you'd like. That is deliberate.
 5. **Restraint.** Proactive cards are capped at one per check and paced, but whether they help or distract is exactly what to judge. Try Quiet versus Balanced.
-6. **Cost.** By default all calls use Claude Opus 5.5. Prompt caching keeps the repeated transcript cheap, but the map refresh is the biggest cost because it writes the whole map each time. Check the token counter in the ⋯ menu, or the summary of a command-line run.
+6. **Cost.** About $1.40–1.60 per hour of talk with the map on (Balanced). Research on Opus is most of it; the map and the check step on Haiku cost a few cents an hour. A card budget per 10 minutes (Quiet 2, Balanced 4, Eager 7) caps the worst case. See the estimate in ⋯ → Developer, or the summary of a command-line run.
 7. **English only, Mac only, one window.** Cards are not yet mirrored to phones.
-8. **Build status:** builds cleanly (no errors or warnings) with Xcode 27 / Swift 6.4 on macOS 27. The Claude path is tested end to end from the command line. The Gemini path is untested, because the available key had no Google Search quota.
+8. **Build status:** builds cleanly (no errors or warnings) with Xcode 27 / Swift 6.4 on macOS 27. The Claude path is tested end to end from the command line.

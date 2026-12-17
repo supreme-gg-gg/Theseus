@@ -8,7 +8,6 @@ import Security
 enum Keychain {
     private static let service = "app.theseus.mvp"
     static let anthropicAccount = "anthropic-api-key"
-    static let geminiAccount = "gemini-api-key"
 
     static func saveKey(_ key: String, account: String) {
         let base: [String: Any] = [kSecClass as String: kSecClassGenericPassword,

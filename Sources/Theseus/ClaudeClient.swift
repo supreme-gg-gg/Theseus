@@ -4,27 +4,30 @@ import Foundation
 /// Two call shapes:
 ///  - research(): web search (server-side) + the `show_cards` client tool
 ///  - structured(): JSON constrained by a schema (structured outputs), used for the argument map
-struct ClaudeClient: ResearchModel {
-    static let defaultModel = "claude-opus-5-5"
+struct ClaudeClient: Sendable {
     typealias ClaudeError = LLMError
 
     var model: String
-    var provider: Provider { .claude }
 
-    /// Transcript as content blocks. The older lines go in a block marked for prompt caching.
+    /// Transcript as content blocks, both marked for prompt caching: the older lines (stable for 40 lines),
+    /// and the whole transcript so far, so the next call only pays full price for the lines added since.
     static func blocks(_ input: PromptInput) -> [[String: Any]] {
+        let cache: [String: Any] = ["type": "ephemeral"]
         var out: [[String: Any]]
         if !input.stableLines.isEmpty {
             out = [
-                ["type": "text", "text": "\(input.intro)\n<transcript>\n\(input.stableLines)", "cache_control": ["type": "ephemeral"]] as [String: Any],
-                ["type": "text", "text": "\(input.recentLines)\n</transcript>"],
+                ["type": "text", "text": "\(input.intro)\n<transcript>\n\(input.stableLines)", "cache_control": cache],
+                ["type": "text", "text": "\(input.recentLines.isEmpty ? "" : input.recentLines + "\n")</transcript>", "cache_control": cache],
             ]
         } else {
-            out = [["type": "text", "text": "\(input.intro)\n<transcript>\n\(input.recentLines)\n</transcript>"]]
+            out = [["type": "text", "text": "\(input.intro)\n<transcript>\n\(input.recentLines)\n</transcript>", "cache_control": cache]]
         }
         out.append(["type": "text", "text": input.task])
         return out
     }
+
+    /// Server-side refusal fallback exists for Opus and Sonnet, not Haiku.
+    private var supportsFallbacks: Bool { !model.contains("haiku") }
 
     // MARK: Research (web search + show_cards)
 
@@ -91,16 +94,17 @@ struct ClaudeClient: ResearchModel {
     // MARK: Plumbing
 
     private func baseBody(system: String, effort: Effort) -> [String: Any] {
-        [
+        var body: [String: Any] = [
             "model": model,
             "max_tokens": 16000,
             // Thinking is always on for Opus 5.5 (adaptive); effort controls depth and latency.
             "output_config": ["effort": effort.rawValue],
             "system": [["type": "text", "text": system, "cache_control": ["type": "ephemeral"]] as [String: Any]],
-            // Server-side refusal fallback (beta): if a safety classifier declines,
-            // the API retries on a fallback model inside the same call.
-            "fallbacks": "default",
         ]
+        // Server-side refusal fallback (beta): if a safety classifier declines,
+        // the API retries on a fallback model inside the same call.
+        if supportsFallbacks { body["fallbacks"] = "default" }
+        return body
     }
 
     private func send(_ body: [String: Any]) async throws -> [String: Any] {
@@ -161,9 +165,12 @@ struct ClaudeClient: ResearchModel {
 
     private static func usage(of response: [String: Any]) -> Usage {
         let u = response["usage"] as? [String: Any] ?? [:]
+        let server = u["server_tool_use"] as? [String: Any] ?? [:]
         return Usage(input: u["input_tokens"] as? Int ?? 0,
                      cacheRead: u["cache_read_input_tokens"] as? Int ?? 0,
-                     output: u["output_tokens"] as? Int ?? 0)
+                     cacheWrite: u["cache_creation_input_tokens"] as? Int ?? 0,
+                     output: u["output_tokens"] as? Int ?? 0,
+                     searches: server["web_search_requests"] as? Int ?? 0)
     }
 
     private static func collectSearchResults(_ content: [[String: Any]], into map: inout [String: String]) {
@@ -182,18 +189,21 @@ struct ClaudeClient: ResearchModel {
 // MARK: - Credentials
 
 /// Where the API credential comes from, in order:
-/// 1. the key saved in Settings (Keychain)
-/// 2. ANTHROPIC_API_KEY in the environment (when launched from Terminal)
+/// 1. ANTHROPIC_API_KEY in the environment (or the .env file the CLI loads)
+/// 2. the key saved in Settings (Keychain), only in the app: the command line never touches the
+///    Keychain, because each rebuild changes the ad hoc signature and macOS asks for permission again
 /// 3. an `ant auth login` profile, via `ant auth print-credentials --access-token`
 actor Credentials {
     static let shared = Credentials()
+    /// Set to false by the CLI so test runs never read the Keychain (no permission prompts).
+    nonisolated(unsafe) static var useKeychain = true
     enum Credential { case apiKey(String), bearer(String) }
 
     private var cachedBearer: (token: String, at: Date)?
 
     func current() async -> Credential? {
-        if let k = Keychain.loadKey(account: Keychain.anthropicAccount), !k.isEmpty { return .apiKey(k) }
         if let k = ProcessInfo.processInfo.environment["ANTHROPIC_API_KEY"], !k.isEmpty { return .apiKey(k) }
+        if Self.useKeychain, let k = Keychain.loadKey(account: Keychain.anthropicAccount), !k.isEmpty { return .apiKey(k) }
         if let c = cachedBearer, Date().timeIntervalSince(c.at) < 300 { return .bearer(c.token) }
         if let t = Self.antAccessToken() {
             cachedBearer = (t, Date())
@@ -203,8 +213,8 @@ actor Credentials {
     }
 
     func describe() async -> String {
-        if let k = Keychain.loadKey(account: Keychain.anthropicAccount), !k.isEmpty { return "API key from Settings" }
         if ProcessInfo.processInfo.environment["ANTHROPIC_API_KEY"]?.isEmpty == false { return "ANTHROPIC_API_KEY" }
+        if Self.useKeychain, let k = Keychain.loadKey(account: Keychain.anthropicAccount), !k.isEmpty { return "API key from Settings" }
         if Self.antAccessToken() != nil { return "ant auth login profile" }
         return "none"
     }

@@ -76,33 +76,21 @@ struct LineRow: View {
 }
 
 struct SettingsView: View {
-    @AppStorage("provider") private var provider: Provider = .claude
-    @AppStorage("model.claude") private var claudeModel = ClaudeClient.defaultModel
-    @AppStorage("model.gemini") private var geminiModel = GeminiClient.defaultModel
     @AppStorage("maxVisibleCards") private var maxVisible = 4
     @AppStorage("proactiveCardLifetime") private var lifetime: Double = 90
+    @AppStorage("model.research") private var researchModel = EngineConfig.defaultResearchModel
+    @AppStorage("model.map") private var mapModel = EngineConfig.defaultMapModel
     @State private var apiKey = ""
     @State private var saved = false
     @State private var source = "…"
 
     var body: some View {
         Form {
-            Section("Model") {
-                Picker("Provider", selection: $provider) {
-                    ForEach(Provider.allCases) { Text($0.title).tag($0) }
-                }
-                .onChange(of: provider) { apiKey = ""; saved = false; refresh() }
-                if provider == .claude {
-                    TextField("Model", text: $claudeModel)
-                    Text("Default: \(ClaudeClient.defaultModel)").font(.caption).foregroundStyle(.secondary)
-                } else {
-                    TextField("Model", text: $geminiModel)
-                    Text("Default: \(GeminiClient.defaultModel)").font(.caption).foregroundStyle(.secondary)
-                }
-                SecureField(provider == .claude ? "Claude API key (sk-ant-…)" : "Gemini API key", text: $apiKey)
+            Section("Claude API key") {
+                SecureField("sk-ant-…", text: $apiKey)
                 HStack {
                     Button("Save to Keychain") {
-                        Keychain.saveKey(apiKey, account: provider == .claude ? Keychain.anthropicAccount : Keychain.geminiAccount)
+                        Keychain.saveKey(apiKey, account: Keychain.anthropicAccount)
                         apiKey = ""
                         saved = true
                         refresh()
@@ -111,28 +99,30 @@ struct SettingsView: View {
                     Spacer()
                     Text("In use: \(source)").foregroundStyle(.secondary)
                 }
-                Text(provider == .claude
-                     ? "Leave empty and save to remove the stored key. Without one, Theseus uses ANTHROPIC_API_KEY (when launched from Terminal) or an `ant auth login` sign-in."
-                     : "Leave empty and save to remove the stored key. Without one, Theseus uses GEMINI_API_KEY (when launched from Terminal).")
+                Text("Leave empty and save to remove the stored key. Without one, Theseus uses ANTHROPIC_API_KEY (when launched from Terminal) or an `ant auth login` sign-in.")
                     .font(.caption).foregroundStyle(.secondary)
             }
             Section("Cards") {
                 Stepper("Cards on screen at once: \(maxVisible)", value: $maxVisible, in: 1...8)
-                Stepper("Unpinned proactive cards fade after \(Int(lifetime)) s", value: $lifetime, in: 30...600, step: 15)
+                Stepper("Unpinned cards fade after \(Int(lifetime)) s", value: $lifetime, in: 30...600, step: 15)
+                Text("Ask directly: say “Hey Theseus, …”, press ⌃⌥Space and speak, or type in the Ask box (⌘K).")
+                    .font(.caption).foregroundStyle(.secondary)
             }
-            Section("Asking Theseus") {
-                Text("Global hotkey: ⌃⌥Space, then say your question. Or say “Hey Theseus, …”, or type in the Ask box (⌘K).")
-                    .font(.callout)
+            // DEV ONLY: model choice is for testing; remove for production (see README, "Developer-only UI").
+            Section("Developer: models") {
+                TextField("Research model", text: $researchModel)
+                TextField("Map and triage model", text: $mapModel)
+                Text("Defaults: \(EngineConfig.defaultResearchModel) for research, \(EngineConfig.defaultMapModel) for the map.")
+                    .font(.caption).foregroundStyle(.secondary)
             }
         }
         .formStyle(.grouped)
-        .frame(width: 520)
+        .frame(width: 500)
         .padding()
         .task { refresh() }
     }
 
     private func refresh() {
-        if provider == .gemini { source = APIKeys.describeGemini(); return }
         Task { source = await Credentials.shared.describe() }
     }
 }

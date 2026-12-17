@@ -16,8 +16,8 @@ enum CLI {
       theseus replay <file> [options]
           <file>                .txt/.md (one utterance per line) or an audio file
           --out DIR             where to write the run (default: runs/<name>-<timestamp>)
-          --provider P          claude (default) or gemini
-          --model M             model id (default: claude-opus-5-5 / gemini-3.8-flash)
+          --model M             research model (default: claude-opus-5-5)
+          --map-model M         argument map and triage model (default: claude-haiku-5-5)
           --proactivity P       off | quiet | balanced (default) | eager
           --outline FILE        outline / agenda text, as in the app
           --speed N             real-time mode at N× (calls take real time, so pacing and latency matter)
@@ -38,6 +38,7 @@ enum CLI {
         if cmd != "replay" && cmd != "transcribe" { print(usage); exit(0) }
 
         NSApplication.shared.setActivationPolicy(.prohibited)
+        Credentials.useKeychain = false   // key comes from .env / the environment; never prompt for Keychain access
         Task { @MainActor in
             let code: Int32
             do {
@@ -121,8 +122,8 @@ enum CLI {
         let quiet = o.switches.contains("quiet")
         let input = URL(fileURLWithPath: path)
 
-        let provider = Provider(rawValue: o.value("provider") ?? "claude") ?? .claude
-        let config = EngineConfig(provider: provider, model: o.value("model") ?? provider.defaultModel)
+        let config = EngineConfig(researchModel: o.value("model") ?? EngineConfig.defaultResearchModel,
+                                  mapModel: o.value("map-model") ?? EngineConfig.defaultMapModel)
         let proactivity = Proactivity(rawValue: o.value("proactivity") ?? "balanced") ?? .balanced
         let speed = o.value("speed").flatMap(Double.init)
 
@@ -153,7 +154,7 @@ enum CLI {
             f.dateFormat = "yyyyMMdd-HHmmss"
             return f.string(from: Date())
         }()
-        let outDir = URL(fileURLWithPath: o.value("out") ?? "runs/\(input.deletingPathExtension().lastPathComponent)-\(provider.rawValue)-\(stamp)")
+        let outDir = URL(fileURLWithPath: o.value("out") ?? "runs/\(input.deletingPathExtension().lastPathComponent)-\(stamp)")
         try? FileManager.default.removeItem(at: outDir)
         try FileManager.default.createDirectory(at: outDir, withIntermediateDirectories: true)
 
@@ -169,7 +170,7 @@ enum CLI {
         let recorder = RunRecorder(dir: outDir, start: clock.now(), quiet: quiet)
         session.onEvent = { recorder.record($0) }
         if !quiet {
-            print("Replaying \(items.count) utterances (\(fmtTime(items.last!.at - base)) of talk) with \(provider.title) \(config.model), \(speed.map { "\($0)× real time" } ?? "step mode")")
+            print("Replaying \(items.count) utterances (\(fmtTime(items.last!.at - base)) of talk) with \(config.researchModel) + \(config.mapModel), \(speed.map { "\($0)× real time" } ?? "step mode")")
             print("Writing to \(outDir.path)\n")
         }
 
@@ -191,7 +192,7 @@ enum CLI {
         while session.isBusy { try? await Task.sleep(nanoseconds: 100_000_000) }
         if !noMap { await session.flushMap() }
 
-        recorder.finish(session: session, provider: provider, model: config.model, wall: Date().timeIntervalSince(wallStart),
+        recorder.finish(session: session, config: config, wall: Date().timeIntervalSince(wallStart),
                         talk: items.last!.at - base, mode: speed.map { "\($0)× real time" } ?? "step")
         session.close()
         if !quiet { print("\nSummary: \(outDir.appendingPathComponent("summary.md").path)") }
@@ -257,14 +258,18 @@ final class RunRecorder {
         }
     }
 
-    func finish(session: Session, provider: Provider, model: String, wall: Double, talk: Double, mode: String) {
+    func finish(session: Session, config: EngineConfig, wall: Double, talk: Double, mode: String) {
         try? events?.close()
         var md = "# Theseus run: \(session.meta.title)\n\n"
-        md += "- Provider: \(provider.title) `\(model)`, proactivity \(session.meta.proactivity.rawValue), mode \(mode)\n"
+        md += "- Models: research `\(config.researchModel)`, map and triage `\(config.mapModel)`; proactivity \(session.meta.proactivity.rawValue), mode \(mode)\n"
         md += "- Talk replayed: \(CLI.fmtTime(talk)) in \(session.lines.count) lines; wall time \(CLI.fmtTime(wall))\n"
-        let u = session.usage
-        md += "- Tokens: \(u.input) input, \(u.cacheRead) cached, \(u.output) output\n"
-        for kind in ["proactive", "ask", "map"] {
+        let cost = session.estimatedCost
+        md += String(format: "- **Estimated cost: $%.2f, about $%.2f per hour of talk**\n", cost, talk > 0 ? cost * 3600 / talk : 0)
+        for (model, u) in session.usageByModel.sorted(by: { $0.key < $1.key }) {
+            md += String(format: "  - %@: $%.3f (%d input, %d cache read, %d cache write, %d output tokens, %d searches)\n",
+                         model as NSString, Pricing.dollars(u, model: model), u.input, u.cacheRead, u.cacheWrite, u.output, u.searches)
+        }
+        for kind in ["triage", "proactive", "ask", "map"] {
             let ks = calls.filter { $0.kind == kind }
             guard !ks.isEmpty else { continue }
             let secs = ks.map(\.seconds).sorted()
@@ -298,8 +303,7 @@ final class RunRecorder {
             var tags: [String] = [n.type.rawValue]
             if n.type == .thread && n.drift != .onTrack { tags.append(n.drift.rawValue) }
             if n.evidence != .none { tags.append("evidence: \(n.evidence.rawValue)") }
-            if !n.branchedFrom.isEmpty { tags.append("branched from \(n.branchedFrom)") }
-            if n.firstLine > 0 { tags.append("L\(n.firstLine)") }
+            if n.type != .root { tags.append(n.firstLine > 0 ? "L\(n.firstLine)" : "not discussed yet") }
             if n.id == map.currentNodeId { tags.append("NOW") }
             out += String(repeating: "  ", count: depth) + "- \(n.label) _(\(tags.joined(separator: ", ")))_\n"
             for c in children[n.id] ?? [] { walk(c, depth + 1) }

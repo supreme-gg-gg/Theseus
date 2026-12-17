@@ -1,33 +1,35 @@
 import SwiftUI
 
-/// The live argument map: one tree rooted at the central question.
-///   root → threads (lines of discussion, nested for sub-discussions)
-///        → claims → pro / con (and rebuttals) → evidence (linked research cards)
-///   plus open questions and "gaps" (important points nobody raised).
-/// Branch points are drawn as dashed purple arrows; tangents and off-track threads are
-/// styled so you can see where the conversation drifted. The strip on top replays the
-/// order in which the conversation visited each thread/claim.
+/// The live argument map: an overview to glance at while talking.
+///   root (central question) → topics (threads, maybe sub-topics) → positions (claims) → main reasons for / against
+/// What it should answer at a glance: where are we now, what have we covered, what haven't we touched,
+/// and have we drifted. So:
+///   - the current branch is highlighted and kept in view;
+///   - branches away from the current one collapse to a single line with a count (nothing is deleted);
+///   - outline topics nobody has discussed yet show as dashed "not discussed yet";
+///   - off-track threads are faded, tangents have an orange dashed border.
+/// Navigation: drag to pan, pinch or ⌘-scroll to zoom, Fit to see everything, click a node for details.
 struct ArgumentMapPanel: View {
     @ObservedObject var session: Session
     @State private var selected: String?
-    @State private var collapsed: Set<String> = []
-    @State private var hideOffTrack = false
+    /// The user's own expand/collapse choices; they override the automatic ones.
+    @State private var userExpanded: Set<String> = []
+    @State private var userCollapsed: Set<String> = []
     @State private var zoom: CGFloat = 1
-    @State private var showLegend = false
+    @State private var fitRequest = 0
 
     var body: some View {
         VStack(spacing: 0) {
             header
             Divider()
-            if !session.map.path.isEmpty {
-                PathStrip(map: session.map, selected: $selected)
-                Divider()
-            }
             ZStack(alignment: .bottom) {
                 if session.map.nodes.isEmpty {
                     emptyState
                 } else {
-                    MapCanvas(map: session.map, collapsed: $collapsed, selected: $selected, hideOffTrack: hideOffTrack, zoom: zoom)
+                    MapCanvas(map: session.map,
+                              collapsed: MapFocus.collapsed(session.map, userExpanded: userExpanded, userCollapsed: userCollapsed),
+                              selected: $selected, zoom: $zoom, fitRequest: fitRequest,
+                              toggle: toggle)
                 }
                 if let id = selected, let node = session.map.node(id) {
                     NodeInspector(node: node, session: session, close: { selected = nil })
@@ -37,62 +39,120 @@ struct ArgumentMapPanel: View {
         }
     }
 
+    private func toggle(_ id: String, currentlyCollapsed: Bool) {
+        if currentlyCollapsed {
+            userCollapsed.remove(id); userExpanded.insert(id)
+        } else {
+            userExpanded.remove(id); userCollapsed.insert(id)
+        }
+    }
+
     private var header: some View {
         HStack(spacing: 10) {
-            VStack(alignment: .leading, spacing: 2) {
-                Text("Argument map").font(.headline)
-                Text(session.map.centralQuestion.isEmpty ? "Central question appears once the discussion starts" : session.map.centralQuestion)
-                    .font(.callout).foregroundStyle(.secondary).lineLimit(1)
-            }
+            Text(session.map.centralQuestion.isEmpty ? "Argument map" : session.map.centralQuestion)
+                .font(.headline).lineLimit(1)
+                .help(session.map.centralQuestion)
             Spacer()
-            MapStats(map: session.map)
-            Toggle("Hide off-track", isOn: $hideOffTrack).toggleStyle(.checkbox).font(.caption)
             HStack(spacing: 2) {
-                Button { zoom = max(0.4, zoom - 0.15) } label: { Image(systemName: "minus.magnifyingglass") }
-                Button { zoom = 1 } label: { Text("\(Int(zoom * 100))%").font(.caption.monospacedDigit()) }
-                Button { zoom = min(1.8, zoom + 0.15) } label: { Image(systemName: "plus.magnifyingglass") }
+                Button { zoom = max(0.3, zoom - 0.15) } label: { Image(systemName: "minus") }
+                Button { fitRequest += 1 } label: { Text("Fit").font(.caption) }
+                    .help("Zoom to fit the whole map")
+                Button { zoom = min(2, zoom + 0.15) } label: { Image(systemName: "plus") }
             }
             .buttonStyle(.borderless)
-            Button { showLegend.toggle() } label: { Image(systemName: "info.circle") }
-                .buttonStyle(.borderless)
-                .popover(isPresented: $showLegend) { MapLegend() }
+            .controlSize(.small)
         }
-        .padding(12)
+        .padding(.horizontal, 12).padding(.vertical, 9)
     }
 
     private var emptyState: some View {
         VStack(spacing: 8) {
-            Image(systemName: "point.3.connected.trianglepath.dotted").font(.system(size: 40)).foregroundStyle(.tertiary)
+            Image(systemName: "point.3.connected.trianglepath.dotted").font(.system(size: 36)).foregroundStyle(.tertiary)
             Text("The map builds itself as you talk").font(.headline)
-            Text("Claims, the reasons for and against them, evidence and open questions appear here, grouped into threads.")
-                .font(.callout).foregroundStyle(.secondary).multilineTextAlignment(.center).frame(maxWidth: 360)
+            Text("Topics, the positions taken and the main reasons for and against appear here. Add an outline to see which topics are still to come.")
+                .font(.callout).foregroundStyle(.secondary).multilineTextAlignment(.center).frame(maxWidth: 340)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+}
+
+// MARK: - What is open and what is collapsed
+
+enum MapFocus {
+    /// Above this many visible nodes, topics away from the current one collapse.
+    static let budget = 40
+
+    /// Nodes whose children are hidden. By default: everything deeper than topic → position stays open only
+    /// along the current branch; if that's still too many, other topics collapse too. User choices win.
+    static func collapsed(_ map: ArgumentMap, userExpanded: Set<String>, userCollapsed: Set<String>) -> Set<String> {
+        var children: [String: [String]] = [:]
+        var depth: [String: Int] = [:]
+        var parent: [String: String] = [:]
+        for n in map.nodes { children[n.parent, default: []].append(n.id); parent[n.id] = n.parent }
+        guard let root = map.nodes.first(where: { $0.type == .root }) else { return [] }
+        var stack = [(root.id, 0)]
+        while let (id, d) = stack.popLast() {
+            depth[id] = d
+            for c in children[id] ?? [] { stack.append((c, d + 1)) }
+        }
+        // The current node and its ancestors stay open.
+        var active = Set<String>()
+        var cur = map.currentNodeId
+        while !cur.isEmpty, !active.contains(cur) { active.insert(cur); cur = parent[cur] ?? "" }
+
+        var out = Set<String>()
+        for n in map.nodes where !(children[n.id] ?? []).isEmpty {
+            if (depth[n.id] ?? 0) >= 2 && !active.contains(n.id) { out.insert(n.id) }
+        }
+        func visibleCount(_ c: Set<String>) -> Int {
+            var count = 0
+            var st = [root.id]
+            while let id = st.popLast() {
+                count += 1
+                if !c.contains(id) { st.append(contentsOf: children[id] ?? []) }
+            }
+            return count
+        }
+        if visibleCount(out) > budget {
+            // Collapse topics away from the current branch, oldest first, until it fits.
+            let topics = map.nodes.filter { depth[$0.id] == 1 && !active.contains($0.id) && !(children[$0.id] ?? []).isEmpty }
+                .sorted { $0.firstLine < $1.firstLine }
+            for t in topics where visibleCount(out) > budget { out.insert(t.id) }
+        }
+        return out.subtracting(userExpanded).union(userCollapsed)
+    }
+
+    /// How many nodes sit under a node (all levels).
+    static func descendants(_ map: ArgumentMap, of id: String) -> Int {
+        var children: [String: [String]] = [:]
+        for n in map.nodes { children[n.parent, default: []].append(n.id) }
+        var count = 0
+        var st = children[id] ?? []
+        while let c = st.popLast() { count += 1; st.append(contentsOf: children[c] ?? []) }
+        return count
     }
 }
 
 // MARK: - Layout
 
 struct MapLayout {
-    static let nodeW: CGFloat = 210, nodeH: CGFloat = 62, colW: CGFloat = 260, rowH: CGFloat = 76, pad: CGFloat = 24
+    static let nodeW: CGFloat = 200, nodeH: CGFloat = 44, colW: CGFloat = 236, rowH: CGFloat = 54, pad: CGFloat = 40
 
-    struct Placed { let node: MapNode; let depth: Int; let frame: CGRect; let hasChildren: Bool }
+    struct Placed { let node: MapNode; let depth: Int; let frame: CGRect; let childCount: Int }
     var placed: [String: Placed] = [:]
     var order: [String] = []
     var edges: [(from: String, to: String)] = []
     var size: CGSize = .zero
 
     /// Left-to-right tidy tree: leaves get consecutive rows, parents are centred on their children.
-    static func compute(_ map: ArgumentMap, collapsed: Set<String>, hideOffTrack: Bool) -> MapLayout {
+    static func compute(_ map: ArgumentMap, collapsed: Set<String>) -> MapLayout {
         var layout = MapLayout()
         guard let root = map.nodes.first(where: { $0.type == .root }) ?? map.nodes.first else { return layout }
         var children: [String: [MapNode]] = [:]
-        for n in map.nodes where n.id != root.id {
-            if hideOffTrack && n.drift == .offTrack { continue }
-            children[n.parent, default: []].append(n)
-        }
+        for n in map.nodes where n.id != root.id { children[n.parent, default: []].append(n) }
         for k in children.keys {
-            children[k]!.sort { ($0.firstLine, typeRank($0.type), $0.label) < ($1.firstLine, typeRank($1.type), $1.label) }
+            // Discussed topics in the order they came up; topics not discussed yet at the end.
+            children[k]!.sort { (rankLine($0), typeRank($0.type), $0.label) < (rankLine($1), typeRank($1.type), $1.label) }
         }
         var nextRow: CGFloat = 0
         var maxDepth = 0
@@ -113,7 +173,7 @@ struct MapLayout {
                 y = (ys.first! + ys.last!) / 2
             }
             let frame = CGRect(x: pad + CGFloat(depth) * colW, y: pad + y, width: nodeW, height: nodeH)
-            layout.placed[n.id] = Placed(node: n, depth: depth, frame: frame, hasChildren: !kids.isEmpty)
+            layout.placed[n.id] = Placed(node: n, depth: depth, frame: frame, childCount: kids.count)
             layout.order.append(n.id)
             return y
         }
@@ -122,6 +182,8 @@ struct MapLayout {
                              height: pad * 2 + max(nextRow, rowH))
         return layout
     }
+
+    private static func rankLine(_ n: MapNode) -> Int { n.firstLine > 0 ? n.firstLine : Int.max }
 
     private static func typeRank(_ t: NodeType) -> Int {
         switch t {
@@ -137,36 +199,43 @@ struct MapLayout {
     }
 }
 
-// MARK: - Canvas
+// MARK: - Canvas (pan, zoom, fit, follow the conversation)
 
 struct MapCanvas: View {
     let map: ArgumentMap
-    @Binding var collapsed: Set<String>
+    let collapsed: Set<String>
     @Binding var selected: String?
-    let hideOffTrack: Bool
-    let zoom: CGFloat
+    @Binding var zoom: CGFloat
+    let fitRequest: Int
+    let toggle: (String, Bool) -> Void
+
+    @State private var position = ScrollPosition()
+    @State private var offset: CGPoint = .zero
+    @State private var dragStart: CGPoint?
+    @State private var zoomStart: CGFloat?
+    @State private var lastInteraction = Date.distantPast
+    @State private var viewport: CGSize = .zero
+    @State private var didFit = false
 
     var body: some View {
-        let layout = MapLayout.compute(map, collapsed: collapsed, hideOffTrack: hideOffTrack)
-        ScrollViewReader { proxy in
+        let layout = MapLayout.compute(map, collapsed: collapsed)
+        GeometryReader { geo in
             ScrollView([.horizontal, .vertical]) {
                 ZStack(alignment: .topLeading) {
                     Canvas { ctx, _ in drawEdges(ctx, layout) }
                         .frame(width: layout.size.width, height: layout.size.height)
                     ForEach(layout.order, id: \.self) { id in
                         if let p = layout.placed[id] {
+                            let isCollapsed = collapsed.contains(id) && p.childCount > 0
                             MapNodeView(node: p.node,
                                         isCurrent: map.currentNodeId == id,
                                         isSelected: selected == id,
-                                        hasChildren: p.hasChildren,
-                                        isCollapsed: collapsed.contains(id),
-                                        toggleCollapse: {
-                                            if collapsed.contains(id) { collapsed.remove(id) } else { collapsed.insert(id) }
-                                        })
+                                        hiddenCount: isCollapsed ? MapFocus.descendants(map, of: id) : 0,
+                                        canCollapse: p.childCount > 0 && p.node.type != .root,
+                                        toggle: { toggle(id, isCollapsed) })
                                 .frame(width: p.frame.width, height: p.frame.height)
                                 .position(x: p.frame.midX, y: p.frame.midY)
                                 .onTapGesture { selected = (selected == id ? nil : id) }
-                                .id(id)
                         }
                     }
                 }
@@ -174,19 +243,64 @@ struct MapCanvas: View {
                 .scaleEffect(zoom, anchor: .topLeading)
                 .frame(width: layout.size.width * zoom, height: layout.size.height * zoom, alignment: .topLeading)
             }
+            .scrollPosition($position)
+            .onScrollGeometryChange(for: CGPoint.self) { $0.contentOffset } action: { _, new in offset = new }
+            .scrollIndicators(.visible)
             .background(Color(nsColor: .textBackgroundColor).opacity(0.5))
-            .onChange(of: map.currentNodeId) { _, new in
-                guard !new.isEmpty else { return }
-                withAnimation { proxy.scrollTo(new, anchor: .center) }
+            // Drag anywhere on the background to pan.
+            .simultaneousGesture(
+                DragGesture(minimumDistance: 4)
+                    .onChanged { v in
+                        if dragStart == nil { dragStart = offset }
+                        guard let s = dragStart else { return }
+                        position.scrollTo(point: CGPoint(x: max(0, s.x - v.translation.width), y: max(0, s.y - v.translation.height)))
+                        lastInteraction = Date()
+                    }
+                    .onEnded { _ in dragStart = nil }
+            )
+            .simultaneousGesture(
+                MagnifyGesture()
+                    .onChanged { v in
+                        if zoomStart == nil { zoomStart = zoom }
+                        zoom = min(2, max(0.3, (zoomStart ?? 1) * v.magnification))
+                        lastInteraction = Date()
+                    }
+                    .onEnded { _ in zoomStart = nil }
+            )
+            .onAppear { viewport = geo.size; if geo.size.width > 100 { fit(layout) } }
+            .onChange(of: geo.size) { _, s in
+                viewport = s
+                if !didFit, s.width > 100 { fit(layout) }   // the first size can be a placeholder
             }
-            .onChange(of: selected) { _, new in
-                if let new { withAnimation { proxy.scrollTo(new, anchor: .center) } }
-            }
+            .onChange(of: fitRequest) { fit(layout) }
+            .onChange(of: map.currentNodeId) { _, new in follow(new, layout) }
+            .onChange(of: selected) { _, new in if let new { center(new, layout) } }
         }
     }
 
+    /// Keep the current node in view, unless the user moved the map in the last 15 seconds.
+    private func follow(_ id: String, _ layout: MapLayout) {
+        guard !id.isEmpty, Date().timeIntervalSince(lastInteraction) > 15 else { return }
+        center(id, layout)
+    }
+
+    private func center(_ id: String, _ layout: MapLayout) {
+        guard let p = layout.placed[id] else { return }
+        let x = p.frame.midX * zoom - viewport.width / 2
+        let y = p.frame.midY * zoom - viewport.height / 2
+        withAnimation(.easeInOut(duration: 0.4)) { position.scrollTo(point: CGPoint(x: max(0, x), y: max(0, y))) }
+    }
+
+    private func fit(_ layout: MapLayout) {
+        guard viewport.width > 0, layout.size.width > 0 else { return }
+        didFit = true
+        // Fit, but never so small that labels can't be read: a tall map scrolls instead.
+        let z = min(viewport.width / layout.size.width, viewport.height / layout.size.height)
+        withAnimation { zoom = min(1.2, max(0.65, z)) }
+        position.scrollTo(point: .zero)
+    }
+
     private func drawEdges(_ ctx: GraphicsContext, _ layout: MapLayout) {
-        // Tree edges
         for e in layout.edges {
             guard let a = layout.placed[e.from], let b = layout.placed[e.to] else { continue }
             let start = CGPoint(x: a.frame.maxX, y: a.frame.midY)
@@ -199,31 +313,11 @@ struct MapCanvas: View {
             switch b.node.type {
             case .pro: color = .green
             case .con: color = .red
-            case .evidence: color = .purple
             default: color = .secondary
             }
-            let offTrack = b.node.drift == .offTrack
-            ctx.stroke(path, with: .color(color.opacity(offTrack ? 0.25 : 0.6)),
-                       style: StrokeStyle(lineWidth: b.node.type == .thread ? 2.5 : 1.6, dash: offTrack ? [4, 4] : []))
-        }
-        // Branch points: where the conversation diverged into a new thread.
-        for (_, p) in layout.placed where !p.node.branchedFrom.isEmpty {
-            guard let src = layout.placed[p.node.branchedFrom], src.node.id != p.node.parent else { continue }
-            let start = CGPoint(x: src.frame.midX, y: src.frame.maxY)
-            let end = CGPoint(x: p.frame.midX, y: p.frame.minY)
-            var path = Path()
-            path.move(to: start)
-            path.addCurve(to: end,
-                          control1: CGPoint(x: start.x + 60, y: start.y + 40),
-                          control2: CGPoint(x: end.x - 60, y: end.y - 40))
-            ctx.stroke(path, with: .color(.purple.opacity(0.7)), style: StrokeStyle(lineWidth: 1.8, dash: [7, 5]))
-            // Arrow head
-            var head = Path()
-            head.move(to: end)
-            head.addLine(to: CGPoint(x: end.x - 6, y: end.y - 10))
-            head.move(to: end)
-            head.addLine(to: CGPoint(x: end.x + 6, y: end.y - 10))
-            ctx.stroke(head, with: .color(.purple.opacity(0.7)), lineWidth: 1.8)
+            let faint = b.node.drift == .offTrack || b.node.firstLine == 0
+            ctx.stroke(path, with: .color(color.opacity(faint ? 0.25 : 0.55)),
+                       style: StrokeStyle(lineWidth: b.node.type == .thread ? 2 : 1.4, dash: faint ? [4, 4] : []))
         }
     }
 }
@@ -234,86 +328,69 @@ struct MapNodeView: View {
     let node: MapNode
     let isCurrent: Bool
     let isSelected: Bool
-    let hasChildren: Bool
-    let isCollapsed: Bool
-    let toggleCollapse: () -> Void
+    /// > 0 when the node is collapsed: how many nodes are hidden under it.
+    let hiddenCount: Int
+    let canCollapse: Bool
+    let toggle: () -> Void
+
+    /// An outline topic nobody has talked about yet.
+    private var notYet: Bool { node.type != .root && node.firstLine == 0 && node.type != .gap }
 
     var body: some View {
-        HStack(alignment: .top, spacing: 6) {
-            Image(systemName: icon)
-                .font(.system(size: 12, weight: .bold))
-                .foregroundStyle(tint)
-                .frame(width: 14)
-                .padding(.top, 2)
-            VStack(alignment: .leading, spacing: 2) {
+        HStack(spacing: 6) {
+            RoundedRectangle(cornerRadius: 2).fill(tint).frame(width: 4)
+            VStack(alignment: .leading, spacing: 1) {
                 Text(node.label)
-                    .font(node.type == .root || node.type == .thread ? .system(size: 13, weight: .bold) : .system(size: 12, weight: .medium))
+                    .font(node.type == .root || node.type == .thread ? .system(size: 12.5, weight: .semibold) : .system(size: 12))
                     .lineLimit(2)
-                    .fixedSize(horizontal: false, vertical: true)
-                HStack(spacing: 4) {
-                    Text(typeName).font(.system(size: 9, weight: .semibold)).foregroundStyle(.secondary)
-                    if node.drift == .tangent { tag("tangent", .orange) }
-                    if node.drift == .offTrack { tag("off track", .gray) }
-                    if isCurrent { tag("NOW", .accentColor) }
+                if let sub = subtitle {
+                    Text(sub).font(.system(size: 9.5, weight: .medium)).foregroundStyle(.secondary).lineLimit(1)
                 }
             }
             Spacer(minLength: 0)
-            VStack(spacing: 4) {
-                EvidenceBadge(status: node.evidence)
-                if hasChildren {
-                    Button(action: toggleCollapse) {
-                        Image(systemName: isCollapsed ? "chevron.right.circle.fill" : "chevron.left.circle")
-                            .font(.system(size: 11))
+            EvidenceBadge(status: node.evidence)
+            if canCollapse {
+                Button(action: toggle) {
+                    if hiddenCount > 0 {
+                        Text("+\(hiddenCount)").font(.system(size: 10, weight: .bold).monospacedDigit())
+                            .padding(.horizontal, 5).padding(.vertical, 2)
+                            .background(Capsule().fill(Color.secondary.opacity(0.18)))
+                    } else {
+                        Image(systemName: "chevron.left").font(.system(size: 9, weight: .bold)).foregroundStyle(.secondary)
                     }
-                    .buttonStyle(.borderless)
-                    .help(isCollapsed ? "Expand" : "Collapse")
                 }
+                .buttonStyle(.borderless)
+                .help(hiddenCount > 0 ? "Show \(hiddenCount) more" : "Collapse")
             }
         }
-        .padding(.horizontal, 8).padding(.vertical, 6)
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        .background(RoundedRectangle(cornerRadius: 9).fill(fill))
+        .padding(.leading, 5).padding(.trailing, 7).padding(.vertical, 5)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
+        .background(RoundedRectangle(cornerRadius: 8).fill(fill))
         .overlay(
-            RoundedRectangle(cornerRadius: 9)
-                .strokeBorder(stroke, style: StrokeStyle(lineWidth: isCurrent || isSelected ? 3 : 1.3,
-                                                         dash: node.type == .gap || node.drift != .onTrack ? [5, 3] : []))
+            RoundedRectangle(cornerRadius: 8)
+                .strokeBorder(stroke, style: StrokeStyle(lineWidth: isCurrent || isSelected ? 2.5 : 1,
+                                                         dash: notYet || node.type == .gap || node.drift == .tangent ? [4, 3] : []))
         )
-        .opacity(node.drift == .offTrack ? 0.55 : 1)
-        .shadow(color: isCurrent ? Color.accentColor.opacity(0.5) : .clear, radius: 8)
+        .opacity(node.drift == .offTrack || notYet ? 0.55 : 1)
+        .shadow(color: isCurrent ? Color.accentColor.opacity(0.45) : .clear, radius: 7)
         .help(node.summary.isEmpty ? node.label : node.summary)
         .contentShape(Rectangle())
     }
 
-    private func tag(_ text: String, _ color: Color) -> some View {
-        Text(text).font(.system(size: 9, weight: .heavy))
-            .padding(.horizontal, 4).padding(.vertical, 1)
-            .background(Capsule().fill(color.opacity(0.2)))
-            .foregroundStyle(color)
-    }
-
-    private var typeName: String {
-        switch node.type {
-        case .root: return "CENTRAL QUESTION"
-        case .thread: return "THREAD"
-        case .claim: return "CLAIM"
-        case .pro: return "FOR"
-        case .con: return "AGAINST"
-        case .evidence: return "EVIDENCE"
-        case .question: return "OPEN QUESTION"
-        case .gap: return "GAP · NOT RAISED"
+    private var subtitle: String? {
+        if isCurrent { return "Discussing now" }
+        if notYet { return "Not discussed yet" }
+        switch node.drift {
+        case .offTrack: return "Off track"
+        case .tangent: return "Tangent"
+        case .onTrack: break
         }
-    }
-
-    private var icon: String {
         switch node.type {
-        case .root: return "target"
-        case .thread: return "arrow.triangle.branch"
-        case .claim: return "text.quote"
-        case .pro: return "plus.circle.fill"
-        case .con: return "minus.circle.fill"
-        case .evidence: return "doc.text.magnifyingglass"
-        case .question: return "questionmark.bubble"
-        case .gap: return "lightbulb"
+        case .pro: return "For"
+        case .con: return "Against"
+        case .question: return "Open question"
+        case .gap: return "Not raised yet"
+        default: return nil
         }
     }
 
@@ -321,7 +398,7 @@ struct MapNodeView: View {
         switch node.type {
         case .root: return .accentColor
         case .thread: return .blue
-        case .claim: return .primary
+        case .claim: return .primary.opacity(0.5)
         case .pro: return .green
         case .con: return .red
         case .evidence: return .purple
@@ -332,24 +409,16 @@ struct MapNodeView: View {
 
     private var fill: Color {
         switch node.type {
-        case .root: return Color.accentColor.opacity(0.18)
-        case .thread: return Color.blue.opacity(0.10)
-        case .pro: return Color.green.opacity(0.10)
-        case .con: return Color.red.opacity(0.10)
-        case .evidence: return Color.purple.opacity(0.10)
-        case .question: return Color.teal.opacity(0.10)
-        case .gap: return Color.yellow.opacity(0.08)
-        case .claim: return Color(nsColor: .controlBackgroundColor)
+        case .root: return Color.accentColor.opacity(0.16)
+        case .thread: return Color.blue.opacity(0.08)
+        default: return Color(nsColor: .controlBackgroundColor)
         }
     }
 
     private var stroke: Color {
         if isSelected || isCurrent { return .accentColor }
-        switch node.drift {
-        case .tangent: return .orange
-        case .offTrack: return .gray
-        case .onTrack: return node.type == .gap ? .yellow : tint.opacity(0.45)
-        }
+        if node.drift == .tangent { return .orange }
+        return Color.secondary.opacity(0.35)
     }
 }
 
@@ -367,84 +436,15 @@ struct EvidenceBadge: View {
 
     private func badge(_ symbol: String, _ color: Color, _ help: String) -> some View {
         Image(systemName: symbol)
-            .font(.system(size: 9, weight: .black))
+            .font(.system(size: 8, weight: .black))
             .foregroundStyle(.white)
-            .frame(width: 18, height: 18)
+            .frame(width: 15, height: 15)
             .background(Circle().fill(color))
             .help(help)
     }
 }
 
-// MARK: - Conversation path, stats, inspector, legend
-
-/// The order in which the conversation visited threads and claims, so drift and branching read left to right.
-struct PathStrip: View {
-    let map: ArgumentMap
-    @Binding var selected: String?
-
-    var body: some View {
-        ScrollViewReader { proxy in
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 4) {
-                    Text("PATH").font(.system(size: 9, weight: .heavy)).foregroundStyle(.secondary)
-                    ForEach(Array(map.path.enumerated()), id: \.offset) { i, id in
-                        if i > 0 {
-                            Image(systemName: branched(id) ? "arrow.turn.down.right" : "arrow.right")
-                                .font(.system(size: 9)).foregroundStyle(branched(id) ? Color.purple : Color.secondary)
-                        }
-                        if let n = map.node(id) {
-                            Button { selected = id } label: {
-                                Text(n.label).font(.caption).lineLimit(1)
-                                    .padding(.horizontal, 7).padding(.vertical, 3)
-                                    .background(Capsule().fill(chipColor(n).opacity(id == map.currentNodeId ? 0.45 : 0.18)))
-                                    .overlay(Capsule().strokeBorder(id == map.currentNodeId ? Color.accentColor : .clear, lineWidth: 2))
-                            }
-                            .buttonStyle(.plain)
-                            .id(i)
-                        }
-                    }
-                }
-                .padding(.horizontal, 12).padding(.vertical, 6)
-            }
-            .onAppear { proxy.scrollTo(map.path.count - 1, anchor: .trailing) }
-            .onChange(of: map.path.count) { _, n in withAnimation { proxy.scrollTo(n - 1, anchor: .trailing) } }
-        }
-    }
-
-    private func branched(_ id: String) -> Bool { !(map.node(id)?.branchedFrom.isEmpty ?? true) }
-
-    private func chipColor(_ n: MapNode) -> Color {
-        switch n.drift {
-        case .onTrack: return n.type == .thread ? .blue : .secondary
-        case .tangent: return .orange
-        case .offTrack: return .gray
-        }
-    }
-}
-
-struct MapStats: View {
-    let map: ArgumentMap
-    var body: some View {
-        let claims = map.nodes.filter { $0.type == .claim }.count
-        let unverified = map.nodes.filter { $0.evidence == .unverified }.count
-        let disputed = map.nodes.filter { $0.evidence == .disputed }.count
-        let offTrack = map.nodes.filter { $0.type == .thread && $0.drift != .onTrack }.count
-        return HStack(spacing: 8) {
-            stat("\(claims)", "claims", .primary)
-            stat("\(unverified)", "unchecked", .yellow)
-            stat("\(disputed)", "disputed", .red)
-            stat("\(offTrack)", "drifts", .orange)
-        }
-    }
-    private func stat(_ v: String, _ label: String, _ c: Color) -> some View {
-        HStack(spacing: 3) {
-            Text(v).font(.caption.weight(.bold).monospacedDigit()).foregroundStyle(c)
-            Text(label).font(.caption).foregroundStyle(.secondary)
-        }
-        .lineLimit(1)
-        .fixedSize()
-    }
-}
+// MARK: - Inspector
 
 struct NodeInspector: View {
     let node: MapNode
@@ -453,64 +453,35 @@ struct NodeInspector: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            HStack {
+            HStack(alignment: .top) {
                 Text(node.label).font(.headline)
                 Spacer()
-                Button(action: close) { Image(systemName: "xmark.circle.fill") }.buttonStyle(.borderless)
+                Button(action: close) { Image(systemName: "xmark.circle.fill").foregroundStyle(.secondary) }
+                    .buttonStyle(.borderless)
             }
             if !node.summary.isEmpty { Text(node.summary).font(.callout) }
             if node.firstLine > 0, node.firstLine <= session.lines.count {
                 let line = session.lines[node.firstLine - 1]
-                Text("First said (L\(line.n)): “\(line.text)”")
+                Text("First said: “\(line.text)”")
                     .font(.caption).foregroundStyle(.secondary).lineLimit(3)
-            }
-            if !node.branchedFrom.isEmpty, let src = session.map.node(node.branchedFrom) {
-                Label("Branched off from “\(src.label)”", systemImage: "arrow.triangle.branch")
-                    .font(.caption).foregroundStyle(.purple)
+            } else if node.type != .root && node.type != .gap {
+                Text("Not discussed yet").font(.caption).foregroundStyle(.secondary)
             }
             if !node.cardId.isEmpty, let card = session.card(node.cardId) {
-                CardView(card: card, session: session, compact: true)
+                CardView(card: card, session: session, startExpanded: true, inline: true)
             } else if node.evidence == .unverified {
                 Button {
                     session.ask("Check this claim: \(node.summary.isEmpty ? node.label : node.summary)")
                 } label: {
-                    Label("Check this claim now", systemImage: "magnifyingglass")
+                    Label("Check this claim", systemImage: "magnifyingglass")
                 }
+                .controlSize(.small)
             }
         }
         .padding(14)
-        .frame(maxWidth: 520, alignment: .leading)
+        .frame(maxWidth: 460, alignment: .leading)
         .background(RoundedRectangle(cornerRadius: 12).fill(.regularMaterial))
-        .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(Color.secondary.opacity(0.3)))
-        .shadow(radius: 10)
-    }
-}
-
-struct MapLegend: View {
-    var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            Text("Reading the map").font(.headline)
-            legend("target", .accentColor, "Central question (from your outline, or inferred)")
-            legend("arrow.triangle.branch", .blue, "Thread: one line of discussion")
-            legend("text.quote", .primary, "Claim someone made")
-            legend("plus.circle.fill", .green, "Reason for the claim above it")
-            legend("minus.circle.fill", .red, "Reason against it, or a rebuttal")
-            legend("doc.text.magnifyingglass", .purple, "Evidence from a research card")
-            legend("questionmark.bubble", .teal, "Open question")
-            legend("lightbulb", .yellow, "Gap: something nobody has raised yet")
-            Divider()
-            Text("Badges: ? unchecked fact · ✓ supported · ✗ disputed · ± mixed").font(.caption)
-            Text("Dashed orange border: tangent. Faded grey: off track.").font(.caption)
-            Text("Dashed purple arrow: where the conversation branched off.").font(.caption)
-            Text("PATH strip: the order the conversation moved through the map.").font(.caption)
-        }
-        .padding(14)
-        .frame(width: 340)
-    }
-    private func legend(_ icon: String, _ c: Color, _ text: String) -> some View {
-        HStack(spacing: 8) {
-            Image(systemName: icon).foregroundStyle(c).frame(width: 18)
-            Text(text).font(.callout)
-        }
+        .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(Color.secondary.opacity(0.25)))
+        .shadow(radius: 8)
     }
 }

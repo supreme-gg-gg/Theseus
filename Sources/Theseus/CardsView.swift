@@ -1,9 +1,9 @@
 import SwiftUI
 
-/// Research cards. Glanceable: big headline, verdict, confidence, sources.
-/// Defaults (see README): at most `maxVisibleCards` on screen, pinned first, then newest.
-/// Proactive cards fade out after `proactiveCardLifetime` seconds unless pinned;
-/// answers to direct questions stay until dismissed.
+/// Research cards, built to be read in two seconds: the headline and the verdict.
+/// Click a card for the detail, what it was about, and the sources.
+/// At most `maxVisibleCards` on screen, pinned first, then newest. Unprompted cards fade after
+/// `proactiveCardLifetime` seconds unless pinned; answers to direct questions stay until dismissed.
 struct CardsColumn: View {
     @ObservedObject var session: Session
     @AppStorage("maxVisibleCards") private var maxVisible = 4
@@ -18,20 +18,21 @@ struct CardsColumn: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             HStack {
-                Text("Research").font(.headline)
+                Text("Cards").font(.headline)
                 Spacer()
-                Button {
-                    showHistory.toggle()
-                } label: {
-                    Label("All cards (\(session.cards.count))", systemImage: "clock.arrow.circlepath")
+                if !session.cards.isEmpty {
+                    Button { showHistory.toggle() } label: {
+                        Image(systemName: "clock.arrow.circlepath")
+                    }
+                    .buttonStyle(.borderless)
+                    .help("All cards (\(session.cards.count))")
+                    .popover(isPresented: $showHistory, arrowEdge: .bottom) { CardHistory(session: session) }
                 }
-                .buttonStyle(.borderless)
-                .popover(isPresented: $showHistory, arrowEdge: .bottom) { CardHistory(session: session) }
             }
-            .padding(12)
+            .padding(.horizontal, 12).padding(.vertical, 9)
             Divider()
             ScrollView {
-                VStack(spacing: 12) {
+                VStack(spacing: 10) {
                     ForEach(session.pendingQuestions, id: \.self) { q in PendingCard(question: q) }
                     ForEach(visible) { card in
                         CardView(card: card, session: session)
@@ -51,141 +52,100 @@ struct CardsColumn: View {
 struct CardView: View {
     let card: Card
     @ObservedObject var session: Session
-    var compact = false
+    var startExpanded = false
+    /// Shown inside another panel (map inspector, history): no pin or dismiss.
+    var inline = false
+    @State private var expanded: Bool?
+
+    private var isOpen: Bool { expanded ?? startExpanded }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            HStack(spacing: 6) {
-                originBadge
-                Label(card.kind.title, systemImage: card.kind.symbol)
-                    .font(.caption.weight(.semibold))
-                    .foregroundStyle(.secondary)
-                Spacer()
-                if !compact {
-                    Button { session.setPinned(card.id, !card.pinned) } label: {
-                        Image(systemName: card.pinned ? "pin.fill" : "pin")
-                    }
-                    .buttonStyle(.borderless)
-                    .help(card.pinned ? "Unpin" : "Pin (keeps it on screen)")
-                    Button { session.dismiss(card.id) } label: { Image(systemName: "xmark") }
-                        .buttonStyle(.borderless)
-                        .help("Dismiss")
-                }
-            }
-
             if let q = card.question, card.origin == .direct {
-                Text("“\(q)”").font(.callout.italic()).foregroundStyle(.secondary).lineLimit(2)
+                Label("“\(q)”", systemImage: "person.wave.2")
+                    .font(.caption).foregroundStyle(Color.accentColor).lineLimit(isOpen ? 3 : 1)
             }
-
-            Text(card.headline)
-                .font(compact ? .headline : .title2.weight(.bold))
-                .fixedSize(horizontal: false, vertical: true)
-
-            if !card.detail.isEmpty {
-                Text(card.detail)
-                    .font(compact ? .caption : .body)
-                    .foregroundStyle(.secondary)
+            HStack(alignment: .top, spacing: 8) {
+                Image(systemName: verdictSymbol)
+                    .font(.system(size: 15, weight: .semibold))
+                    .foregroundStyle(verdictColor)
+                    .frame(width: 18)
+                    .padding(.top, 2)
+                Text(card.headline)
+                    .font(inline ? .headline : .title3.weight(.semibold))
                     .fixedSize(horizontal: false, vertical: true)
+                Spacer(minLength: 0)
             }
-
-            HStack(spacing: 6) {
-                if card.verdict != .na { VerdictPill(verdict: card.verdict) }
-                ConfidencePill(confidence: card.confidence)
-                Spacer()
+            if card.confidence == .low {
+                Label("Couldn't verify: treat with care", systemImage: "exclamationmark.triangle.fill")
+                    .font(.caption.weight(.semibold)).foregroundStyle(.orange)
             }
+            if isOpen { details }
+        }
+        .padding(inline ? 10 : 12)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(RoundedRectangle(cornerRadius: 10)
+            .fill(card.origin == .direct ? Color.accentColor.opacity(0.10) : Color(nsColor: .controlBackgroundColor)))
+        .overlay(RoundedRectangle(cornerRadius: 10)
+            .strokeBorder(card.pinned ? Color.accentColor : Color.secondary.opacity(0.22), lineWidth: card.pinned ? 2 : 1))
+        .contentShape(Rectangle())
+        .onTapGesture { withAnimation(.easeInOut(duration: 0.2)) { expanded = !isOpen } }
+    }
 
-            if !card.about.isEmpty && card.origin == .proactive {
-                Text("re: “\(card.about)”").font(.caption).foregroundStyle(.tertiary).lineLimit(2)
-            }
-
-            if card.sources.isEmpty {
-                Label("No source found", systemImage: "exclamationmark.triangle")
-                    .font(.caption).foregroundStyle(.orange)
-            } else {
-                VStack(alignment: .leading, spacing: 3) {
-                    ForEach(card.sources, id: \.url) { s in
-                        HStack(spacing: 4) {
-                            Image(systemName: s.fromSearch ? "link" : "exclamationmark.triangle")
-                                .foregroundStyle(s.fromSearch ? Color.secondary : Color.orange)
-                            if let url = URL(string: s.url) {
-                                Link(s.title, destination: url).lineLimit(1)
-                            } else {
-                                Text(s.title).lineLimit(1)
-                            }
-                            Text(hostName(s.url)).foregroundStyle(.tertiary).lineLimit(1)
-                        }
-                        .font(.caption)
-                        .help(s.fromSearch ? s.url : "\(s.url)\nThis link did not come from a web search in this turn: check it.")
+    @ViewBuilder private var details: some View {
+        if !card.detail.isEmpty {
+            Text(card.detail).font(.callout).foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        if !card.about.isEmpty && card.origin == .proactive {
+            Text("About: “\(card.about)”").font(.caption).foregroundStyle(.tertiary)
+        }
+        VStack(alignment: .leading, spacing: 3) {
+            ForEach(card.sources, id: \.url) { s in
+                HStack(spacing: 4) {
+                    Image(systemName: "link").foregroundStyle(.secondary)
+                    if let url = URL(string: s.url) {
+                        Link(s.title, destination: url).lineLimit(1)
+                    } else {
+                        Text(s.title).lineLimit(1)
                     }
+                    Text(hostName(s.url)).foregroundStyle(.tertiary).lineLimit(1)
                 }
+                .font(.caption)
+                .help(s.url)
             }
         }
-        .padding(compact ? 10 : 14)
-        .background(
-            RoundedRectangle(cornerRadius: 12)
-                .fill(card.origin == .direct ? Color.accentColor.opacity(0.12) : Color(nsColor: .controlBackgroundColor))
-        )
-        .overlay(
-            RoundedRectangle(cornerRadius: 12)
-                .strokeBorder(borderColor, style: StrokeStyle(lineWidth: card.pinned ? 2.5 : 1.5,
-                                                              dash: card.confidence == .low ? [6, 4] : []))
-        )
-    }
-
-    private var borderColor: Color {
-        if card.confidence == .low { return .orange }
-        if card.origin == .direct { return .accentColor }
-        return Color.secondary.opacity(0.3)
-    }
-
-    @ViewBuilder private var originBadge: some View {
-        if card.origin == .direct {
-            Text("YOU ASKED")
-                .font(.caption2.weight(.heavy))
-                .padding(.horizontal, 6).padding(.vertical, 2)
-                .background(Capsule().fill(Color.accentColor))
-                .foregroundStyle(.white)
-        } else {
-            Text("THESEUS NOTICED")
-                .font(.caption2.weight(.heavy))
-                .padding(.horizontal, 6).padding(.vertical, 2)
-                .overlay(Capsule().strokeBorder(Color.secondary.opacity(0.6)))
-                .foregroundStyle(.secondary)
-        }
-    }
-}
-
-struct VerdictPill: View {
-    let verdict: Verdict
-    var body: some View {
-        let (text, color, icon): (String, Color, String) = {
-            switch verdict {
-            case .supported: return ("Supported", .green, "checkmark.circle.fill")
-            case .disputed: return ("Disputed", .red, "xmark.circle.fill")
-            case .mixed: return ("Mixed evidence", .orange, "plusminus.circle.fill")
-            case .unclear: return ("Unclear", .gray, "questionmark.circle.fill")
-            case .na: return ("", .gray, "")
-            }
-        }()
-        return Label(text, systemImage: icon)
-            .font(.caption.weight(.bold))
-            .padding(.horizontal, 8).padding(.vertical, 3)
-            .background(Capsule().fill(color.opacity(0.18)))
-            .foregroundStyle(color)
-    }
-}
-
-struct ConfidencePill: View {
-    let confidence: Confidence
-    var body: some View {
-        Group {
-            switch confidence {
-            case .high: Text("High confidence").foregroundStyle(.secondary)
-            case .medium: Text("Medium confidence").foregroundStyle(.secondary)
-            case .low: Label("Low confidence · verify", systemImage: "exclamationmark.triangle.fill").foregroundStyle(.orange)
+        HStack(spacing: 10) {
+            Text("\(card.kind.title) · \(card.confidence.rawValue) confidence").font(.caption2).foregroundStyle(.tertiary)
+            Spacer()
+            if !inline {
+                Button(card.pinned ? "Unpin" : "Pin") { session.setPinned(card.id, !card.pinned) }
+                    .help("Pinned cards stay on screen")
+                Button("Dismiss") { session.dismiss(card.id) }
             }
         }
-        .font(.caption.weight(.semibold))
+        .buttonStyle(.borderless)
+        .font(.caption)
+    }
+
+    private var verdictSymbol: String {
+        switch card.verdict {
+        case .supported: return "checkmark.circle.fill"
+        case .disputed: return "xmark.circle.fill"
+        case .mixed: return "plusminus.circle.fill"
+        case .unclear: return "questionmark.circle.fill"
+        case .na: return card.kind.symbol
+        }
+    }
+
+    private var verdictColor: Color {
+        switch card.verdict {
+        case .supported: return .green
+        case .disputed: return .red
+        case .mixed: return .orange
+        case .unclear: return .gray
+        case .na: return .accentColor
+        }
     }
 }
 
@@ -194,14 +154,11 @@ struct PendingCard: View {
     var body: some View {
         HStack(spacing: 10) {
             ProgressView().controlSize(.small)
-            VStack(alignment: .leading, spacing: 2) {
-                Text("Researching your question").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
-                Text("“\(question)”").font(.callout).lineLimit(2)
-            }
+            Text("“\(question)”").font(.callout).foregroundStyle(.secondary).lineLimit(2)
             Spacer()
         }
         .padding(12)
-        .background(RoundedRectangle(cornerRadius: 12).strokeBorder(Color.accentColor.opacity(0.5), style: StrokeStyle(lineWidth: 1.5, dash: [4, 3])))
+        .background(RoundedRectangle(cornerRadius: 10).strokeBorder(Color.accentColor.opacity(0.5), style: StrokeStyle(lineWidth: 1.2, dash: [4, 3])))
     }
 }
 
@@ -209,10 +166,10 @@ struct EmptyCardsHint: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
             Text("No cards yet").font(.headline)
-            Text("Theseus checks claims and numbers as you talk. To ask directly, say “Hey Theseus, …”, press ⌃⌥Space and speak, or type in the Ask box.")
+            Text("Theseus checks claims and numbers as you talk. To ask directly, say “Hey Theseus, …”, press ⌃⌥Space, or type in the Ask box.")
                 .font(.callout).foregroundStyle(.secondary)
         }
-        .padding(.top, 30)
+        .padding(.top, 24)
     }
 }
 
@@ -220,11 +177,10 @@ struct CardHistory: View {
     @ObservedObject var session: Session
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 10) {
-                if session.cards.isEmpty { Text("No cards yet.").foregroundStyle(.secondary) }
+            VStack(alignment: .leading, spacing: 8) {
                 ForEach(session.cards.reversed()) { card in
                     HStack(alignment: .top) {
-                        CardView(card: card, session: session, compact: true)
+                        CardView(card: card, session: session, inline: true)
                         if card.dismissed {
                             Button("Show") { session.restore(card.id) }.controlSize(.small)
                         }
@@ -233,6 +189,6 @@ struct CardHistory: View {
             }
             .padding(12)
         }
-        .frame(width: 440, height: 560)
+        .frame(width: 420, height: 520)
     }
 }
