@@ -1,7 +1,7 @@
-<div align="center">
-  <img src="docs/redesign/app-icon.png" alt="Theseus logo" width="128" style="display: block; margin: 0 auto;">
-  <h1 align="center">Theseus</h1>
-</div>
+<p align="center">
+  <img src="docs/redesign/app-icon.png" alt="Theseus logo" width="128">
+</p>
+<h1 align="center">Theseus</h1>
 
 A Mac app that listens to a live discussion and works backstage. It never speaks. It does two things:
 
