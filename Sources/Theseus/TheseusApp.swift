@@ -27,12 +27,14 @@ struct TheseusApp: App {
                 Button("New Session") { app.newSession() }
                     .keyboardShortcut("n", modifiers: [.command, .shift])
                 Menu("Open Recent Session") {
-                    ForEach(Session.list().prefix(15)) { m in
-                        Button(m.title) { app.open(m.id) }
+                    ForEach(app.library.prefix(15)) { s in
+                        Button(s.displayTitle) { app.open(s) }
                     }
                 }
             }
             CommandMenu("Session") {
+                Button("Recap") { app.showRecapRequest += 1 }
+                    .keyboardShortcut("r", modifiers: [.command])
                 Button("Start / Pause Listening") { app.toggleListening() }
                     .keyboardShortcut("l", modifiers: [.command])
                 Button("Ask Theseus…") { app.focusAskRequest += 1 }
@@ -77,6 +79,7 @@ final class AppModel: ObservableObject {
     @Published private(set) var session: Session
     let transcriber = Transcriber()
     @Published var focusAskRequest = 0
+    @Published var showRecapRequest = 0
     @Published private(set) var replayingTranscript = false
     @Published var replaySpeed: Double = 2
 
@@ -84,7 +87,13 @@ final class AppModel: ObservableObject {
     private var replayTask: Task<Void, Never>?
     private var cancellables = Set<AnyCancellable>()
 
+    /// Past sessions, newest first (the sidebar).
+    @Published private(set) var library: [SessionSummary] = []
+
     init() {
+        if let i = CommandLine.arguments.firstIndex(of: "--library"), i + 1 < CommandLine.arguments.count {
+            Session.libraryOverride = URL(fileURLWithPath: CommandLine.arguments[i + 1]).standardizedFileURL
+        }
         // `--open <folder>` (e.g. open build/Theseus.app --args --open runs/x) shows a past run.
         let args = CommandLine.arguments
         if let i = args.firstIndex(of: "--open"), i + 1 < args.count,
@@ -99,6 +108,7 @@ final class AppModel: ObservableObject {
         hotKey = GlobalHotKey { [weak self] in
             MainActor.assumeIsolated { self?.hotkeyPressed() }
         }
+        library = SessionSummary.all(in: Session.root)
         // Re-publish transcriber changes so menu titles etc. stay current.
         transcriber.objectWillChange.sink { [weak self] _ in self?.objectWillChange.send() }.store(in: &cancellables)
     }
@@ -114,8 +124,42 @@ final class AppModel: ObservableObject {
 
     func newSession() {
         stopReplay()
+        transcriber.stop()
         session.close()
         session = Session.create()
+        refreshLibrary()
+    }
+
+    func refreshLibrary() { library = SessionSummary.all(in: Session.root) }
+
+    /// Open a past session from the library. It opens as it ended (every card shown); listening adds to it.
+    func open(_ s: SessionSummary) {
+        guard s.path != SessionSummary.canonicalPath(session.dir),
+              let next = Session.open(dir: URL(fileURLWithPath: s.path), review: true) else { return }
+        stopReplay()
+        transcriber.stop()
+        session.close()
+        session = next
+        refreshLibrary()
+    }
+
+    func rename(_ s: SessionSummary, to title: String) {
+        if s.path == SessionSummary.canonicalPath(session.dir) { session.rename(title) }
+        else if var meta = Files.readJSON(URL(fileURLWithPath: s.path).appendingPathComponent("meta.json"), as: SessionMeta.self) {
+            let t = title.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !t.isEmpty else { return }
+            meta.title = t
+            Files.writeJSON(meta, to: URL(fileURLWithPath: s.path).appendingPathComponent("meta.json"))
+        }
+        refreshLibrary()
+    }
+
+    /// Moves the session folder to the Trash (recoverable). The open session is replaced by a new one first.
+    func trash(_ s: SessionSummary) {
+        let url = URL(fileURLWithPath: s.path)
+        if s.path == SessionSummary.canonicalPath(session.dir) { newSession() }
+        try? FileManager.default.trashItem(at: url, resultingItemURL: nil)
+        refreshLibrary()
     }
 
     func open(_ id: String) {

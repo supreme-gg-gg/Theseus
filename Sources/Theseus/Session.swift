@@ -59,7 +59,10 @@ final class Session: ObservableObject {
         pattern: #"(don'?t quote me|not (?:a hundred|100) percent sure|i'?m not (?:sure|certain)|if i remember (?:right|correctly)|correct me if i'?m wrong|i think it was|i forget (?:what|the)|something like \d|was it \d|i could be wrong)"#,
         options: [.caseInsensitive])
 
+    /// The session library. `--library <folder>` points the app at another one (e.g. runs/ for testing).
+    nonisolated(unsafe) static var libraryOverride: URL?
     static var root: URL {
+        if let o = libraryOverride { return o }
         let docs = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
         return docs.appendingPathComponent("Theseus Sessions", isDirectory: true)
     }
@@ -128,6 +131,7 @@ final class Session: ObservableObject {
     }
 
     func close() {
+        if !lines.isEmpty { saveSummary() }
         timer?.invalidate()
         timer = nil
     }
@@ -474,6 +478,7 @@ final class Session: ObservableObject {
             }
         }
         Files.writeJSON(map, to: dir.appendingPathComponent("map.json"))
+        saveSummary()
         onEvent?(.map(map, upToLine: lines.count))
     }
 
@@ -579,6 +584,7 @@ final class Session: ObservableObject {
             }
             map.nodes[i].cardId = card.id
             Files.writeJSON(map, to: dir.appendingPathComponent("map.json"))
+        saveSummary()
         }
         mapDirty = true
     }
@@ -634,8 +640,22 @@ final class Session: ObservableObject {
     /// Estimated spend so far, in US$.
     var estimatedCost: Double { usageByModel.reduce(0) { $0 + Pricing.dollars($1.value, model: $1.key) } }
 
-    private func saveMeta() { Files.writeJSON(meta, to: dir.appendingPathComponent("meta.json")) }
-    private func saveCards() { Files.writeJSON(cards, to: dir.appendingPathComponent("cards.json")) }
+    func saveMeta() { Files.writeJSON(meta, to: dir.appendingPathComponent("meta.json")); saveSummary() }
+    private func saveCards() { Files.writeJSON(cards, to: dir.appendingPathComponent("cards.json")); saveSummary() }
+    /// The session list's entry (summary.json): title, length, topics, card count.
+    private func saveSummary() {
+        Files.writeJSON(SessionSummary.make(meta: meta, lines: lines, cards: cards, map: map, dir: dir),
+                        to: dir.appendingPathComponent("summary.json"))
+    }
+    var summary: SessionSummary { SessionSummary.make(meta: meta, lines: lines, cards: cards, map: map, dir: dir) }
+    var recap: Recap { Recap.make(meta: meta, lines: lines, cards: cards, map: map) }
+
+    func rename(_ title: String) {
+        let t = title.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !t.isEmpty else { return }
+        meta.title = t
+        saveMeta()
+    }
     private static func newId() -> String { "card-" + UUID().uuidString.prefix(8).lowercased() }
 }
 

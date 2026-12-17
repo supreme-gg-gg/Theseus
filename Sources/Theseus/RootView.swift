@@ -4,9 +4,16 @@ import SwiftUI
 struct RootView: View {
     @EnvironmentObject var app: AppModel
 
+    @State private var columns: NavigationSplitViewVisibility = .all
+
     var body: some View {
-        SessionView(session: app.session, transcriber: app.transcriber)
-            .id(app.session.meta.id)
+        NavigationSplitView(columnVisibility: $columns) {
+            SessionSidebar(session: app.session)
+                .navigationSplitViewColumnWidth(min: 220, ideal: 260, max: 360)
+        } detail: {
+            SessionView(session: app.session, transcriber: app.transcriber)
+                .id(app.session.dir.path)
+        }
     }
 }
 
@@ -15,6 +22,7 @@ struct SessionView: View {
     @ObservedObject var session: Session
     @ObservedObject var transcriber: Transcriber
     @State private var showOutline = false
+    @State private var showRecap = false
     @State private var question = ""
     @FocusState private var askFocused: Bool
     @AppStorage("showTranscript") private var showTranscript = false
@@ -33,6 +41,8 @@ struct SessionView: View {
         }
         .overlay(alignment: .top) { AskBanner(session: session) }
         .sheet(isPresented: $showOutline) { OutlineSheet(session: session) }
+        .sheet(isPresented: $showRecap) { RecapView(recap: session.recap) }
+        .onChange(of: app.showRecapRequest) { showRecap = true }
         .navigationTitle(session.meta.title)
         .toolbar { toolbar }
         .onChange(of: app.focusAskRequest) { askFocused = true }
@@ -72,6 +82,8 @@ struct SessionView: View {
                     question = ""
                 }
 
+            Button { showRecap = true } label: { Label("Recap", systemImage: "doc.text.magnifyingglass") }
+                .help("One-screen recap: topics, what was agreed or contested, what was checked (⌘R)")
             Button { showOutline = true } label: { Label("Outline", systemImage: "list.bullet.rectangle") }
                 .help("Session title and outline")
             Toggle(isOn: $showTranscript) { Label("Transcript", systemImage: "text.quote") }
@@ -198,7 +210,7 @@ struct OutlineSheet: View {
                 Spacer()
                 Button("Cancel") { dismiss() }
                 Button("Save") {
-                    session.meta.title = title.isEmpty ? session.meta.title : title
+                    if !title.isEmpty { session.rename(title) }
                     session.setOutline(text)
                     dismiss()
                 }

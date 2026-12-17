@@ -117,6 +117,14 @@ Sessions are saved in `~/Documents/Theseus Sessions/<date time>/`: `transcript.j
 | **Argument map (centre)** | Central question → topics → positions → main reasons for and against. Drag to pan, pinch to zoom, **Fit** to see it all. The current topic is highlighted and kept in view. Branches away from it collapse to a `+N` count (click to open; nothing is deleted). Outline topics not yet discussed are dashed; off-track talk is faded. Click a node for its summary, the line where it came up, and its card. |
 | **Transcript (right, hidden by default)** | Toggle it with the lines icon in the top bar. |
 
+### Past sessions and recap
+
+Every session saves itself as you go (transcript, cards, map, and a small `summary.json` index entry). The **sidebar** lists past sessions by day with their length, card count and topics. Search matches titles, central questions and topic names. Click a session to reopen it as it ended; pressing Listen continues it. Right-click a session to rename it, show it in Finder or move it to the Trash.
+
+**Recap (⌘R)** is one screen per session: the central question, then each topic with its summary and what was agreed, contested, unresolved or not explored, then every claim that was checked, with its verdict and source. It is assembled from the map and cards, so it costs nothing and opens instantly. **Copy as Markdown** puts it on the clipboard for notes or show notes. The list and recap code (`Recap.swift`) has no AppKit in it, so the iOS app can share it.
+
+`--library <folder>` points the app at another library, for example `--library runs` to browse command-line runs.
+
 ### Developer-only UI (remove before production)
 
 These exist for testing and should go before a real release:

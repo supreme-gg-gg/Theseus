@@ -1,0 +1,174 @@
+import Foundation
+
+// Past sessions: a small index entry per session (summary.json) and a one-screen recap built from the map and cards.
+// No AppKit or SwiftUI here, so the iOS app can reuse it as is. Nothing here calls a model: the recap is assembled
+// from what the session already produced (topic summaries, claim status, gaps, cards), so it is free and instant.
+
+/// What the session list needs, written next to meta.json whenever the session changes.
+struct SessionSummary: Codable, Identifiable, Hashable {
+    var id: String
+    var title: String
+    var createdAt: Date
+    var updatedAt: Date
+    var minutes: Double
+    var lines: Int
+    var cards: Int
+    var centralQuestion: String
+    var topics: [String]
+    /// Folder on disk; filled in when loaded, not stored.
+    var path: String = ""
+
+    private enum CodingKeys: String, CodingKey {
+        case id, title, createdAt, updatedAt, minutes, lines, cards, centralQuestion, topics
+    }
+
+    /// The meta title unless it is the automatic "Discussion <date>", then the central question.
+    var displayTitle: String {
+        if SessionSummary.isAutoTitle(title), !centralQuestion.isEmpty { return centralQuestion }
+        return title
+    }
+
+    static func isAutoTitle(_ t: String) -> Bool { t.isEmpty || t.hasPrefix("Discussion 20") }
+
+    static func make(meta: SessionMeta, lines: [TranscriptLine], cards: [Card], map: ArgumentMap, dir: URL) -> SessionSummary {
+        let span = lines.count > 1 ? lines.last!.at.timeIntervalSince(lines.first!.at) : 0
+        var s = SessionSummary(id: meta.id, title: meta.title, createdAt: meta.createdAt,
+                               updatedAt: lines.last?.at ?? meta.createdAt, minutes: max(0, span / 60),
+                               lines: lines.count, cards: cards.count, centralQuestion: map.centralQuestion,
+                               topics: map.topics.filter { $0.firstLine > 0 }.map(\.label))
+        s.path = canonicalPath(dir)
+        return s
+    }
+
+    /// One spelling per folder (/tmp vs /private/tmp, trailing slashes), so the open session matches its list entry.
+    static func canonicalPath(_ url: URL) -> String { url.resolvingSymlinksInPath().standardizedFileURL.path }
+
+    /// summary.json if present, else built from the session files (sessions saved before the library existed).
+    static func load(dir: URL) -> SessionSummary? {
+        if var s = Files.readJSON(dir.appendingPathComponent("summary.json"), as: SessionSummary.self) {
+            if let meta = Files.readJSON(dir.appendingPathComponent("meta.json"), as: SessionMeta.self) { s.title = meta.title }
+            s.path = canonicalPath(dir)
+            return s
+        }
+        guard let meta = Files.readJSON(dir.appendingPathComponent("meta.json"), as: SessionMeta.self) else { return nil }
+        let d = JSONDecoder(); d.dateDecodingStrategy = .iso8601
+        let text = (try? String(contentsOf: dir.appendingPathComponent("transcript.jsonl"), encoding: .utf8)) ?? ""
+        let lines = text.split(separator: "\n").compactMap { try? d.decode(TranscriptLine.self, from: Data($0.utf8)) }
+        let cards = Files.readJSON(dir.appendingPathComponent("cards.json"), as: [Card].self) ?? []
+        let map = Files.readJSON(dir.appendingPathComponent("map.json"), as: ArgumentMap.self) ?? ArgumentMap()
+        let s = make(meta: meta, lines: lines, cards: cards, map: map, dir: dir)
+        Files.writeJSON(s, to: dir.appendingPathComponent("summary.json"))
+        return s
+    }
+
+    /// Every session under a library folder, newest first.
+    static func all(in root: URL) -> [SessionSummary] {
+        let dirs = (try? FileManager.default.contentsOfDirectory(at: root, includingPropertiesForKeys: nil)) ?? []
+        return dirs.compactMap { load(dir: $0) }.sorted { $0.createdAt > $1.createdAt }
+    }
+
+    func matches(_ query: String) -> Bool {
+        let q = query.trimmingCharacters(in: .whitespaces).lowercased()
+        if q.isEmpty { return true }
+        return ([title, centralQuestion] + topics).contains { $0.lowercased().contains(q) }
+    }
+}
+
+/// The one-screen recap: what was discussed, what was checked, what is still unsettled.
+struct Recap {
+    struct Topic: Identifiable {
+        var id: String
+        var label: String
+        var summary: String
+        var firstLine: Int
+        var drift: Drift
+        var agreed: [String]
+        var contested: [String]
+        var open: [String]      // unresolved claims and open questions
+        var gaps: [String]      // sub-questions nobody explored
+        var checked: Int        // cards linked to this topic
+    }
+    struct Checked: Identifiable {
+        var id: String
+        var about: String
+        var headline: String
+        var verdict: Verdict
+        var line: Int?
+        var url: String?
+    }
+
+    var title: String
+    var date: Date
+    var minutes: Double
+    var centralQuestion: String
+    var topics: [Topic]
+    var notDiscussed: [String]   // outline topics never reached
+    var checked: [Checked]
+
+    var unsettledCount: Int { topics.reduce(0) { $0 + $1.contested.count + $1.open.count } }
+
+    static func make(meta: SessionMeta, lines: [TranscriptLine], cards: [Card], map: ArgumentMap) -> Recap {
+        let summary = SessionSummary.make(meta: meta, lines: lines, cards: cards, map: map, dir: URL(fileURLWithPath: "/"))
+        var topics: [Topic] = []
+        let lineOfCard: [String: Int] = Dictionary(cards.compactMap { c in
+            lines.last(where: { $0.at <= c.createdAt }).map { (c.id, $0.n) } }, uniquingKeysWith: { a, _ in a })
+        for t in map.topics.sorted(by: { rank($0) < rank($1) }) where t.firstLine > 0 {
+            var agreed: [String] = [], contested: [String] = [], open: [String] = [], gaps: [String] = []
+            let ids = map.subtree(t.id)
+            for id in ids where id != t.id {
+                guard let n = map.node(id) else { continue }
+                switch n.type {
+                case .claim:
+                    switch n.status {
+                    case "agreed": agreed.append(n.label)
+                    case "contested": contested.append(n.label)
+                    case "open": open.append(n.label)
+                    default: break
+                    }
+                case .question: open.append(n.label)
+                case .gap: gaps.append(n.label)
+                default: break
+                }
+            }
+            let checked = cards.filter { c in c.mapNodeId.map { ids.contains($0) } ?? false }.count
+            topics.append(Topic(id: t.id, label: t.label, summary: t.summary, firstLine: t.firstLine, drift: t.drift,
+                                agreed: agreed, contested: contested, open: open, gaps: gaps, checked: checked))
+        }
+        let checked = cards.filter { $0.origin == .proactive || $0.kind == .factCheck }
+            .sorted { $0.createdAt < $1.createdAt }
+            .map { Checked(id: $0.id, about: $0.about, headline: $0.headline, verdict: $0.verdict,
+                           line: lineOfCard[$0.id], url: $0.sources.first?.url) }
+        return Recap(title: summary.displayTitle, date: meta.createdAt, minutes: summary.minutes,
+                     centralQuestion: map.centralQuestion, topics: topics,
+                     notDiscussed: map.topics.filter { $0.firstLine == 0 }.map(\.label), checked: checked)
+    }
+
+    private static func rank(_ n: MapNode) -> Int { n.firstLine > 0 ? n.firstLine : Int.max }
+
+    /// Plain Markdown, for copying into notes or show notes.
+    var markdown: String {
+        let df = DateFormatter(); df.dateStyle = .medium; df.timeStyle = .short
+        var md = "# \(title)\n\n\(df.string(from: date)) · \(Int(minutes.rounded())) min\n\n"
+        if !centralQuestion.isEmpty && centralQuestion != title { md += "**Central question:** \(centralQuestion)\n\n" }
+        md += "## Topics\n\n"
+        for t in topics {
+            md += "### \(t.label)\(t.drift == .onTrack ? "" : " (\(t.drift == .tangent ? "tangent" : "off track"))")\n\n"
+            if !t.summary.isEmpty { md += "\(t.summary)\n\n" }
+            if !t.agreed.isEmpty { md += "- Agreed: " + t.agreed.joined(separator: "; ") + "\n" }
+            if !t.contested.isEmpty { md += "- Contested: " + t.contested.joined(separator: "; ") + "\n" }
+            if !t.open.isEmpty { md += "- Unresolved: " + t.open.joined(separator: "; ") + "\n" }
+            if !t.gaps.isEmpty { md += "- Not explored: " + t.gaps.joined(separator: "; ") + "\n" }
+            md += "\n"
+        }
+        if !notDiscussed.isEmpty { md += "**Planned but not discussed:** " + notDiscussed.joined(separator: "; ") + "\n\n" }
+        if !checked.isEmpty {
+            md += "## Checked\n\n"
+            for c in checked {
+                md += "- **\(c.headline)** (\(c.verdict.rawValue))\(c.line.map { " · L\($0)" } ?? "")"
+                if let u = c.url { md += " · [source](\(u))" }
+                md += "\n"
+            }
+        }
+        return md
+    }
+}
