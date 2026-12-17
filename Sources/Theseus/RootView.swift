@@ -51,10 +51,21 @@ struct SessionView: View {
     @ToolbarContentBuilder private var toolbar: some ToolbarContent {
         ToolbarItem(placement: .navigation) {
             Button { app.toggleListening() } label: {
-                Label(listenTitle, systemImage: app.isListening ? "pause.fill" : "mic.fill")
-                    .labelStyle(.titleAndIcon)
+                // Fixed width and inner padding so the button doesn't jump or squeeze as it
+                // switches between Listen / Starting… / Pause / Replaying.
+                HStack(spacing: 6) {
+                    Image(systemName: app.isListening ? "pause.fill" : "mic.fill")
+                        .frame(width: 14)
+                    Text(listenTitle).lineLimit(1).fixedSize()
+                }
+                .font(.body.weight(.semibold))
+                .padding(.horizontal, 10)
+                .padding(.vertical, 3)
+                .frame(minWidth: 112)
             }
             .buttonStyle(.borderedProminent)
+            .buttonBorderShape(.capsule)
+            .controlSize(.large)
             .tint(app.isListening ? .red : .accentColor)
             .help("Start or pause listening (⌘L)")
         }
