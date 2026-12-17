@@ -49,9 +49,13 @@ The app binary is also a command-line tool. It runs the real engine (same prompt
 ```bash
 make replay FILE=samples/sample-discussion.txt
 make replay FILE=samples/external/shapiro-destiny-35min.txt OUT=runs/my-test ARGS="--proactivity eager"
-.build/debug/Theseus transcribe ~/Podcast/s1e03.m4a -o samples/external/s1e03.txt
+.build/debug/Theseus transcribe ~/Podcast/s1e03.m4a -o samples/external/s1e03.txt --speakers
 .build/debug/Theseus help
 ```
+
+`transcribe --speakers` runs the same diarizer the app uses on a shared mic and writes `Speaker n: text` lines. Replay reads such labels back (when most lines start with a short `Name:`), so a labelled transcript tests speaker-aware prompts without audio. The speaker model downloads from Hugging Face on first use.
+
+The run report also gives the median card latency: seconds from the newest line the check had heard to the card. In step mode that is model time only; use `--speed` or a live run for the real figure.
 
 Replay options (pass through `ARGS`): `--model` (research), `--map-model`, `--proactivity off|quiet|balanced|eager`, `--outline FILE`, `--lines A-B`, `--no-map`, `--speed N`, `--quiet`. The exit code is 0 when every call succeeded and 3 when any failed.
 
@@ -115,7 +119,8 @@ The map and card design is in [docs/design.md](docs/design.md).
 | `Models.swift` | Data types, proactivity pacing, map limits. |
 | `ModelProvider.swift` | Model choice, engine settings, pricing, `.env` loading. |
 | `ClaudeClient.swift` | Claude HTTP client: search, cards, JSON output, caching, retries, credentials. |
-| `Transcriber.swift` | Mic and audio files through SpeechAnalyzer, utterance splitting, audio replay. |
+| `Transcriber.swift` | Mic and audio files through SpeechAnalyzer, one recognizer per mic channel, utterance and sentence splitting, audio replay. |
+| `Speakers.swift` | On-device speaker labels for a shared mic (FluidAudio Sortformer). |
 | `CLI.swift`, `MapScore.swift` | `replay`, `transcribe` and `score` commands. |
 | `Recap.swift` | Session list entries and the recap. No AppKit, so iOS can share it. |
 | `LibraryView.swift` | Session sidebar and recap sheet. |

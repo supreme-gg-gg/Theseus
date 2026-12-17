@@ -27,7 +27,7 @@ Card rules (people read each card in about 2 seconds):
 - sources: 1-3 sources, each a URL that appeared in your web_search results in this turn, with a short title. Prefer primary sources (journals, official statistics, the original reporting) over aggregators.
 - map_node_id: if the card addresses a node from the argument map you were given, put its id; otherwise "".
 
-The transcript comes from live speech recognition, so expect misheard words and no speaker names. Read it charitably. Don't repeat a card that was already shown unless you have materially new information.
+The transcript comes from live speech recognition, so expect misheard words. Lines may start with a speaker label ("Speaker 1:" or a name). When they do, use it to tell who holds which position; a label can be wrong for a few words at a turn change. When lines have no label, don't guess who said what. Read it charitably. Don't repeat a card that was already shown unless you have materially new information.
 
 Always finish by calling the show_cards tool exactly once.
 """
@@ -53,7 +53,7 @@ Say no for opinions, values, predictions, hypotheticals, jokes, banter, common k
 claim: if yes, the claim or question to research, as one self-contained sentence a researcher can act on (who, what, when). Otherwise "".
 map_node_id: the id of the matching node in the argument map if there is one, otherwise "".
 
-The transcript comes from live speech recognition: expect misheard words and no speaker names.
+The transcript comes from live speech recognition: expect misheard words. Lines may start with a speaker label ("Speaker 1:" or a name). When they do, use it to tell who holds which position; a label can be wrong for a few words at a turn change. When lines have no label, don't guess who said what.
 """
         let o = outline.trimmingCharacters(in: .whitespacesAndNewlines)
         if !o.isEmpty { s += "\n\nThe participants' outline:\n<outline>\n\(o)\n</outline>" }
@@ -97,7 +97,7 @@ Ops (fill unused fields with "" or []):
 Goals, in order:
 1. At most 6 threads directly under the root. Group related topics under a broader one rather than leaving many siblings. An off_track or tangent thread may stay at the top so drift stays visible.
 2. Two topics about the same subject: move one under the other (or group both), so the duplicate is folded in, not lost.
-3. central_question: it must cover the whole discussion so far, not only its first topic. If it names just one topic, or is vague or wrong, return a better one (one question, at most 15 words); otherwise "".
+3. central_question: keep it stable; people use it as the title of the discussion. Return a new one (one question, at most 15 words) only when at least 2 topics that were discussed at length fall outside the current question, or it is plainly wrong. Otherwise "".
 
 Prefer few, large-effect ops. Use only ids that appear in the map. Keep the order of discussion in mind: don't group topics that were discussed far apart unless they really are one subject.
 """
@@ -135,7 +135,7 @@ Also return:
 - topic_summary: the routed topic's rolling summary in 1-2 sentences (at most 35 words): what was argued and where it stands. "" if unchanged.
 - central_question: set from the outline if there is one; otherwise infer it, and broaden it when the discussion deliberately covers more ground. "" if unchanged.
 
-The transcript comes from live speech recognition: expect misheard words and no speaker names.
+The transcript comes from live speech recognition: expect misheard words. Lines may start with a speaker label ("Speaker 1:" or a name). When they do, use it to tell who holds which position; a label can be wrong for a few words at a turn change. When lines have no label, don't guess who said what.
 """
         let o = outline.trimmingCharacters(in: .whitespacesAndNewlines)
         if !o.isEmpty { s += "\n\nThe participants prepared this outline:\n<outline>\n\(o)\n</outline>" }

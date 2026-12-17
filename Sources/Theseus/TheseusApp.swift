@@ -108,8 +108,8 @@ final class AppModel: ObservableObject {
         } else {
             session = Session.list().first.flatMap { Session.open(id: $0.id) } ?? Session.create()
         }
-        transcriber.onUtterance = { [weak self] text, source in
-            self?.session.addUtterance(text, source: source)
+        transcriber.onUtterance = { [weak self] text, source, speaker in
+            self?.session.addUtterance(text, source: source, speaker: speaker)
         }
         hotKey = GlobalHotKey { [weak self] in
             MainActor.assumeIsolated { self?.hotkeyPressed() }
@@ -236,14 +236,14 @@ final class AppModel: ObservableObject {
     func replayTranscript(_ text: String) {
         stopReplay()
         transcriber.stop()
-        let lines = text.split(whereSeparator: \.isNewline).map { String($0).trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
+        let lines = ReplayText.utterances(text)
         replayingTranscript = true
         replayTask = Task { [weak self] in
             for line in lines {
                 guard let self, !Task.isCancelled else { break }
-                self.session.addUtterance(line, source: .replay)
+                self.session.addUtterance(line.text, source: .replay, speaker: line.speaker)
                 // Pace like real speech (~150 words per minute), sped up by replaySpeed.
-                let seconds = max(1.0, Double(line.wordCount) / 2.5) / max(self.replaySpeed, 0.25)
+                let seconds = max(1.0, Double(line.text.wordCount) / 2.5) / max(self.replaySpeed, 0.25)
                 try? await Task.sleep(nanoseconds: UInt64(seconds * 1_000_000_000))
             }
             self?.replayingTranscript = false

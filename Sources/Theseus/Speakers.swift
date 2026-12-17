@@ -1,0 +1,94 @@
+import Foundation
+import FluidAudio
+
+/// Tells speakers apart on one shared microphone, on device, with FluidAudio's streaming
+/// Sortformer model (up to 4 speakers). The mic tap feeds it audio; finished transcript lines ask
+/// it who spoke most during their time span. Labels are "Speaker 1", "Speaker 2", … and the user can
+/// rename them in the transcript.
+///
+/// Times are seconds of audio since listening started, the same clock as the speech analyzer's
+/// result ranges, because both are fed from the same tap.
+final class SpeakerTracker: @unchecked Sendable {
+    private struct Span { var start: Double; var end: Double; var speaker: Int }
+
+    private let lock = NSLock()
+    private let drainLock = NSLock()   // one drain at a time, so audio reaches the model in order
+    private var pending: [Float] = []
+    private var pendingRate: Double = 0
+    private var received: Double = 0          // seconds of audio seen by the tap
+    private var offset: Double?               // audio time where the model started receiving audio
+    private var finalized: [Span] = []
+    private var tentative: [Span] = []
+    private var diarizer: SortformerDiarizer?
+    private var loop: Task<Void, Never>?
+    private(set) var failure: String?
+
+    /// Loads the model (downloaded from Hugging Face on first use, then cached) and starts the
+    /// background loop that feeds it.
+    func prepare() async {
+        do {
+            let models = try await SortformerModels.loadFromHuggingFace(config: .default)
+            let d = SortformerDiarizer()
+            d.initialize(models: models)
+            lock.withLock { diarizer = d }
+            loop = Task.detached(priority: .utility) { [weak self] in
+                while !Task.isCancelled {
+                    self?.drain()
+                    try? await Task.sleep(nanoseconds: 400_000_000)
+                }
+            }
+        } catch {
+            lock.withLock { failure = error.localizedDescription }
+        }
+    }
+
+    deinit { loop?.cancel() }
+
+    /// Called from the real-time audio thread: only buffers.
+    func add(_ samples: [Float], sampleRate: Double) {
+        lock.withLock {
+            received += Double(samples.count) / sampleRate
+            guard diarizer != nil else { return }        // model not ready yet: skip, keep the clock
+            if offset == nil { offset = received - Double(samples.count) / sampleRate }
+            pending.append(contentsOf: samples)
+            pendingRate = sampleRate
+            if pending.count > Int(sampleRate * 30) { pending.removeFirst(pending.count - Int(sampleRate * 30)) }
+        }
+    }
+
+    func drain() {
+        drainLock.lock(); defer { drainLock.unlock() }
+        let (chunk, rate, d, base): ([Float], Double, SortformerDiarizer?, Double) = lock.withLock {
+            defer { pending.removeAll(keepingCapacity: true) }
+            return (pending, pendingRate, diarizer, offset ?? 0)
+        }
+        guard let d, !chunk.isEmpty, rate > 0 else { return }
+        do {
+            try d.addAudio(chunk, sourceSampleRate: rate)
+            guard let update = try d.process() else { return }
+            let fin = update.finalizedSegments.map { Span(start: base + Double($0.startTime), end: base + Double($0.endTime), speaker: $0.speakerIndex) }
+            let ten = update.tentativeSegments.map { Span(start: base + Double($0.startTime), end: base + Double($0.endTime), speaker: $0.speakerIndex) }
+            lock.withLock {
+                finalized.append(contentsOf: fin)
+                if finalized.count > 4000 { finalized.removeFirst(finalized.count - 4000) }
+                tentative = ten
+            }
+        } catch {
+            lock.withLock { failure = error.localizedDescription }
+        }
+    }
+
+    /// The speaker who talked most between `from` and `to` (audio seconds), as "Speaker n", or nil
+    /// when the model isn't ready or nobody clearly holds that span.
+    func speaker(from: Double, to: Double) -> String? {
+        drain()   // pick up the newest audio before deciding
+        let spans: [Span] = lock.withLock { finalized + tentative }
+        let a = from - 0.3, b = max(to, from + 0.5) + 0.3
+        var talk: [Int: Double] = [:]
+        for s in spans where s.end > a && s.start < b {
+            talk[s.speaker, default: 0] += min(s.end, b) - max(s.start, a)
+        }
+        guard let best = talk.max(by: { $0.value < $1.value }), best.value >= 0.25 * (b - a) else { return nil }
+        return "Speaker \(best.key + 1)"
+    }
+}

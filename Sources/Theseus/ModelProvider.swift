@@ -9,7 +9,7 @@ struct EngineConfig {
 
     var researchModel: String = EngineConfig.defaultResearchModel
     var mapModel: String = EngineConfig.defaultMapModel
-    var proactiveCardLifetime: Double = 90
+    var proactiveCardLifetime: Double = 180
 
     static func fromDefaults() -> EngineConfig {
         let d = UserDefaults.standard
@@ -18,7 +18,7 @@ struct EngineConfig {
         let lifetime = d.double(forKey: "proactiveCardLifetime")
         return EngineConfig(researchModel: research.isEmpty ? defaultResearchModel : research,
                             mapModel: map.isEmpty ? defaultMapModel : map,
-                            proactiveCardLifetime: lifetime > 0 ? lifetime : 90)
+                            proactiveCardLifetime: lifetime > 0 ? lifetime : 180)
     }
 
     func research() -> ClaudeClient { ClaudeClient(model: researchModel) }

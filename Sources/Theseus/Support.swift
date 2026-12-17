@@ -112,3 +112,30 @@ enum Files {
         }
     }
 }
+
+// MARK: - Speaker-labelled replay files
+
+enum ReplayText {
+    /// Splits a replay file into utterances. When most lines start with a short "Name: " label
+    /// (a labelled transcript), the label becomes the line's speaker; otherwise lines are kept whole.
+    static func utterances(_ text: String) -> [(speaker: String?, text: String)] {
+        let lines = text.split(whereSeparator: \.isNewline)
+            .map { String($0).trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
+        let labelled = lines.map(label)
+        let withLabel = labelled.filter { $0.speaker != nil }.count
+        guard !lines.isEmpty, Double(withLabel) / Double(lines.count) >= 0.6 else { return lines.map { (nil, $0) } }
+        return labelled
+    }
+
+    /// "Ben Shapiro: text" -> ("Ben Shapiro", "text"). A label is 1-4 words, starts with a capital
+    /// letter and is at most 32 characters.
+    private static func label(_ line: String) -> (speaker: String?, text: String) {
+        guard let colon = line.firstIndex(of: ":") else { return (nil, line) }
+        let name = line[..<colon].trimmingCharacters(in: .whitespaces)
+        let words = name.split(separator: " ")
+        guard !name.isEmpty, name.count <= 32, (1...4).contains(words.count), name.first?.isUppercase == true,
+              !name.contains(where: { ".?!,\"".contains($0) }) else { return (nil, line) }
+        let rest = line[line.index(after: colon)...].trimmingCharacters(in: .whitespaces)
+        return rest.isEmpty ? (nil, line) : (name, rest)
+    }
+}

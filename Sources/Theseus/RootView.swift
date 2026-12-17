@@ -5,6 +5,8 @@ struct RootView: View {
     @EnvironmentObject var app: AppModel
 
     @State private var columns: NavigationSplitViewVisibility = .all
+    /// Sidebar state before focus mode, restored on pause. nil when focus mode didn't change it.
+    @State private var columnsBeforeFocus: NavigationSplitViewVisibility?
 
     var body: some View {
         NavigationSplitView(columnVisibility: $columns) {
@@ -13,6 +15,16 @@ struct RootView: View {
         } detail: {
             SessionView(session: app.session, transcriber: app.transcriber)
                 .id(app.session.dir.path)
+        }
+        // Focus mode: while listening the sidebar steps aside so the map gets the room. If you open it
+        // yourself while listening, it stays open.
+        .onChange(of: app.isListening) { _, listening in
+            if listening {
+                if columns != .detailOnly { columnsBeforeFocus = columns; withAnimation { columns = .detailOnly } }
+            } else if let before = columnsBeforeFocus {
+                columnsBeforeFocus = nil
+                if columns == .detailOnly { withAnimation { columns = before } }
+            }
         }
     }
 }
@@ -26,11 +38,13 @@ struct SessionView: View {
     @State private var question = ""
     @FocusState private var askFocused: Bool
     @AppStorage("showTranscript") private var showTranscript = false
+    /// True while focus mode has hidden the transcript; it comes back on pause.
+    @State private var transcriptHiddenForFocus = false
 
     var body: some View {
         HSplitView {
             CardsColumn(session: session)
-                .frame(minWidth: 400, idealWidth: 440, maxWidth: 620)
+                .frame(minWidth: 330, idealWidth: 370, maxWidth: 520)
             ArgumentMapPanel(session: session)
                 .frame(minWidth: 420, maxWidth: .infinity)
                 .layoutPriority(1)
@@ -46,6 +60,16 @@ struct SessionView: View {
         .navigationTitle(session.meta.title)
         .toolbar { toolbar }
         .onChange(of: app.focusAskRequest) { askFocused = true }
+        .onChange(of: app.isListening) { _, listening in
+            if listening, showTranscript {
+                transcriptHiddenForFocus = true
+                withAnimation { showTranscript = false }
+            } else if !listening, transcriptHiddenForFocus {
+                transcriptHiddenForFocus = false
+                withAnimation { showTranscript = true }
+            }
+        }
+        .onChange(of: showTranscript) { _, shown in if shown { transcriptHiddenForFocus = false } }
     }
 
     @ToolbarContentBuilder private var toolbar: some ToolbarContent {

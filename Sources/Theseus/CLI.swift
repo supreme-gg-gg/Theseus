@@ -1,10 +1,11 @@
+import AVFoundation
 import AppKit
 import Foundation
 
 /// The app binary doubles as a command-line tool, so tests can run the real engine without the window:
 ///
 ///   theseus replay <transcript.txt | recording.m4a> [options]   run the engine on a transcript or recording
-///   theseus transcribe <recording> [-o out.txt]                  audio file -> text replay file (one utterance per line)
+///   theseus transcribe <recording> [-o out.txt] [--speakers]     audio file -> text replay file (one utterance per line; --speakers adds "Speaker n:" labels)
 ///
 /// Replay writes to --out (default: ./runs/<name>-<time>/):
 ///   events.jsonl   one JSON object per line, call, card and map update, in order
@@ -102,13 +103,32 @@ enum CLI {
 
     @MainActor
     static func transcribe(_ args: [String]) async throws -> Int32 {
-        let o = try parse(args, switches: ["quiet"])
+        let o = try parse(args, switches: ["quiet", "speakers"])
         guard let path = o.positional.first else { print(usage); return 2 }
         let url = URL(fileURLWithPath: path)
         let out = URL(fileURLWithPath: o.value("o") ?? o.value("out") ?? url.deletingPathExtension().path + ".txt")
         let started = Date()
         let utterances = try await Transcriber.transcribeFile(url)
-        try (utterances.map(\.text).joined(separator: "\n") + "\n").write(to: out, atomically: true, encoding: .utf8)
+        var labels: [String?] = utterances.map { _ in nil }
+        if o.switches.contains("speakers") {
+            // The same streaming diarizer the app uses on a shared mic, fed the file in mic-sized chunks.
+            let tracker = SpeakerTracker()
+            await tracker.prepare()
+            if let f = tracker.failure { print("Speaker model failed: \(f)"); return 1 }
+            let file = try AVAudioFile(forReading: url)
+            let fmt = file.processingFormat
+            while file.framePosition < file.length {
+                guard let buf = AVAudioPCMBuffer(pcmFormat: fmt, frameCapacity: 2048) else { break }
+                try file.read(into: buf, frameCount: 2048)
+                guard buf.frameLength > 0, let ch = buf.floatChannelData else { break }
+                tracker.add(Array(UnsafeBufferPointer(start: ch[0], count: Int(buf.frameLength))), sampleRate: fmt.sampleRate)
+                if file.framePosition % (2048 * 16) == 0 { tracker.drain() }
+            }
+            tracker.drain()
+            labels = utterances.map { tracker.speaker(from: $0.start, to: $0.end) }
+        }
+        let text = zip(utterances, labels).map { u, l in l.map { "\($0): \(u.text)" } ?? u.text }
+        try (text.joined(separator: "\n") + "\n").write(to: out, atomically: true, encoding: .utf8)
         let timed = out.deletingPathExtension().appendingPathExtension("timed.jsonl")
         let enc = JSONEncoder()
         let lines = try utterances.map { String(decoding: try enc.encode($0), as: UTF8.self) }
@@ -135,18 +155,17 @@ enum CLI {
         let speed = o.value("speed").flatMap(Double.init)
 
         // Utterances with their time offsets (seconds from the start).
-        var items: [(text: String, at: Double)] = []
+        var items: [(text: String, at: Double, speaker: String?)] = []
         if isAudio(input) {
             if !quiet { print("Transcribing \(input.lastPathComponent) on-device…") }
-            for u in try await Transcriber.transcribeFile(input) { items.append((u.text, u.end)) }
+            for u in try await Transcriber.transcribeFile(input) { items.append((u.text, u.end, nil)) }
         } else {
+            // "Name: text" lines (a speaker-labelled transcript) keep their speaker.
             let text = try String(contentsOf: input, encoding: .utf8)
             var t = 0.0
-            for line in text.split(whereSeparator: \.isNewline) {
-                let s = line.trimmingCharacters(in: .whitespaces)
-                guard !s.isEmpty else { continue }
-                t += max(1.0, Double(s.wordCount) / 2.5)   // ~150 words a minute
-                items.append((s, t))
+            for u in ReplayText.utterances(text) {
+                t += max(1.0, Double(u.text.wordCount) / 2.5)   // ~150 words a minute
+                items.append((u.text, t, u.speaker))
             }
         }
         if let r = o.value("lines") {
@@ -187,10 +206,10 @@ enum CLI {
                 let due = wallStart.addingTimeInterval((item.at - base) / speed)
                 let wait = due.timeIntervalSinceNow
                 if wait > 0 { try? await Task.sleep(nanoseconds: UInt64(wait * 1_000_000_000)) }
-                session.addUtterance(item.text, source: .replay)
+                session.addUtterance(item.text, source: .replay, speaker: item.speaker)
             } else {
                 manual.set(session.meta.createdAt.addingTimeInterval(item.at - base))
-                session.addUtterance(item.text, source: .replay)
+                session.addUtterance(item.text, source: .replay, speaker: item.speaker)
                 session.tick()
                 while session.isBusy { try? await Task.sleep(nanoseconds: 50_000_000) }
             }
@@ -272,6 +291,10 @@ final class RunRecorder {
         md += "- Talk replayed: \(CLI.fmtTime(talk)) in \(session.lines.count) lines; wall time \(CLI.fmtTime(wall))\n"
         let cost = session.estimatedCost
         md += String(format: "- **Estimated cost: $%.2f, about $%.2f per hour of talk**\n", cost, talk > 0 ? cost * 3600 / talk : 0)
+        if let lat = session.summary.medianCardLatency {
+            md += String(format: "- Card latency: median %.0f s from the newest line heard to the card%@\n", lat,
+                         mode.contains("step") ? " (step mode: measures model time only)" : "")
+        }
         for (model, u) in session.usageByModel.sorted(by: { $0.key < $1.key }) {
             md += String(format: "  - %@: $%.3f (%d input, %d cache read, %d cache write, %d output tokens, %d searches)\n",
                          model as NSString, Pricing.dollars(u, model: model), u.input, u.cacheRead, u.cacheWrite, u.output, u.searches)
