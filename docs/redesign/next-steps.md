@@ -1,6 +1,6 @@
 # Theseus v0.1: next steps plan
 
-Dec 2026. Copy of the Claude Doc at https://claude.ai/artifact/PJXFs1WKRFdsGbRRJ65sR4 (the doc is the live version).
+Dec 2026. **Superseded** by [Theseus: where we are and what's next](https://claude.ai/artifact/Sft2okkET4Tnq3xKUtpShF); kept for history. Copy of the Claude Doc at https://claude.ai/artifact/PJXFs1WKRFdsGbRRJ65sR4.
 
 ## Summary
 

@@ -1,0 +1,21 @@
+# Notes for coding agents
+
+Theseus is a native SwiftUI Mac app (SwiftPM, macOS 27, Swift 6) that listens to a discussion and shows research cards and a live argument map. Read [README.md](README.md) for what it does, [DEVELOPER.md](DEVELOPER.md) for building, testing and the code layout, and [docs/design.md](docs/design.md) for the map and card design.
+
+## Workflow
+
+- Build with `make build` (compile only) or `make app` (app bundle). Don't use `xcodebuild` or Xcode's Run.
+- **Test from the command line, not the GUI.** `make replay FILE=… OUT=runs/<name>` runs the real engine headless; read `runs/<name>/summary.md`. `make score RUN=… REF=samples/reference/<clip>.md` scores the map. For a call-free smoke test: `ARGS="--lines 1-3 --proactivity off --no-map"`.
+- Replays and scoring call the Claude API and cost money: a 35-minute clip costs around $1. Ask before running long clips or repeated benchmarks.
+- To check UI, `make open RUN=runs/<dir>` shows a run in the app as it ended.
+- Behaviour lives in prompts and tunables: `PromptText.swift` and `Prompts.swift` for prompts and schemas, the top of `Session.swift` and `Models.swift` for timing and limits. Change those before adding code paths.
+- Keep `Recap.swift` free of AppKit; the iOS app is meant to share it.
+
+## Rules
+
+- **Claude only.** Research uses `claude-opus-5-5`; map, triage, merge and tidy use `claude-haiku-5-5`. Don't add other providers.
+- **Cost ceiling:** at most $2 per hour of talk with the map on (Balanced). Check `summary.md` cost after changes that add calls or searches.
+- **No wrong cards.** A card with no source from that turn's search must stay low confidence. Prefer no card to a doubtful one.
+- **Credentials:** the CLI reads `ANTHROPIC_API_KEY` from `./.env` or the environment and must never touch the Keychain (it triggers macOS prompts). Never commit `.env`, keys, `runs/` or `samples/external/`.
+- **Git:** this work lives on its own branch in a worktree. `main` holds the old Electron app; don't modify it. Commit only the files you changed (check `git status`; leave stray files like `.DS_Store`). Don't push unless asked.
+- Keep the UI native and quiet: system controls, SF Symbols, no custom chrome. Developer-only UI goes in the Developer menu.
