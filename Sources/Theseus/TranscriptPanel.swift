@@ -18,7 +18,10 @@ struct TranscriptPanel: View {
                 ScrollView {
                     LazyVStack(alignment: .leading, spacing: 6) {
                         ForEach(session.lines) { line in
-                            LineRow(line: line, start: session.meta.createdAt).id(line.n)
+                            LineRow(line: line, start: session.meta.createdAt,
+                                    speaker: line.speaker.map { session.displayName($0) },
+                                    rename: line.speaker.map { raw in { session.nameSpeaker(raw, as: $0) } })
+                                .id(line.n)
                         }
                         if !transcriber.partial.isEmpty {
                             Text(transcriber.partial)
@@ -49,6 +52,11 @@ struct TranscriptPanel: View {
 struct LineRow: View {
     let line: TranscriptLine
     let start: Date
+    var speaker: String? = nil
+    /// Renames this line's speaker everywhere in the session.
+    var rename: ((String) -> Void)? = nil
+    @State private var renaming = false
+    @State private var newName = ""
 
     var body: some View {
         HStack(alignment: .firstTextBaseline, spacing: 6) {
@@ -57,6 +65,21 @@ struct LineRow: View {
                 .foregroundStyle(.tertiary)
                 .frame(width: 34, alignment: .trailing)
             VStack(alignment: .leading, spacing: 1) {
+                if let speaker {
+                    Button(speaker) { newName = speaker; renaming = true }
+                        .buttonStyle(.plain)
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(Color.speaker(speaker))
+                        .help("Rename this speaker")
+                        .popover(isPresented: $renaming) {
+                            HStack {
+                                TextField("Name", text: $newName).frame(width: 160)
+                                    .onSubmit { rename?(newName); renaming = false }
+                                Button("Rename") { rename?(newName); renaming = false }
+                            }
+                            .padding(10)
+                        }
+                }
                 Text(line.text)
                     .font(.callout)
                     .foregroundStyle(line.ask ? Color.accentColor : Color.primary)
@@ -75,9 +98,21 @@ struct LineRow: View {
     }
 }
 
+extension Color {
+    /// A steady color per speaker name, so each voice reads the same through the transcript.
+    static func speaker(_ name: String) -> Color {
+        let palette: [Color] = [.blue, .orange, .green, .purple, .pink, .teal]
+        let h = name.unicodeScalars.reduce(0) { ($0 &* 31 &+ Int($1.value)) & 0xffff }
+        return palette[h % palette.count]
+    }
+}
+
 struct SettingsView: View {
+    @AppStorage("micSetup") private var micSetup = Transcriber.MicSetup.shared.rawValue
+    @AppStorage("speakerLabels") private var speakerLabels = true
+    @AppStorage("inputDevice") private var inputDevice = ""
     @AppStorage("maxVisibleCards") private var maxVisible = 4
-    @AppStorage("proactiveCardLifetime") private var lifetime: Double = 90
+    @AppStorage("proactiveCardLifetime") private var lifetime: Double = 180
     @AppStorage("model.research") private var researchModel = EngineConfig.defaultResearchModel
     @AppStorage("model.map") private var mapModel = EngineConfig.defaultMapModel
     @State private var apiKey = ""
@@ -101,6 +136,26 @@ struct SettingsView: View {
                 }
                 Text("Leave empty and save to remove the stored key. Without one, Theseus uses ANTHROPIC_API_KEY (when launched from Terminal) or an `ant auth login` sign-in.")
                     .font(.caption).foregroundStyle(.secondary)
+            }
+            Section("Microphones") {
+                Picker("Input", selection: $inputDevice) {
+                    Text("System default").tag("")
+                    ForEach(Transcriber.inputDeviceNames(), id: \.self) { Text($0).tag($0) }
+                }
+                Picker("Setup", selection: $micSetup) {
+                    Text("One shared microphone").tag(Transcriber.MicSetup.shared.rawValue)
+                    Text("A microphone for each person").tag(Transcriber.MicSetup.separate.rawValue)
+                }
+                .pickerStyle(.radioGroup)
+                if micSetup == Transcriber.MicSetup.shared.rawValue {
+                    Toggle("Label speakers (on-device, up to 4 voices)", isOn: $speakerLabels)
+                    Text("Theseus tells voices apart as Speaker 1, Speaker 2, …; click a name in the transcript to rename it. The voice model downloads from Hugging Face the first time.")
+                        .font(.caption).foregroundStyle(.secondary)
+                } else {
+                    Text("Choose an audio interface with one input channel per person. Each channel is transcribed on its own and labelled Mic 1, Mic 2, …; click a name in the transcript to rename it.")
+                        .font(.caption).foregroundStyle(.secondary)
+                }
+                Text("Changes apply the next time you press Listen.").font(.caption).foregroundStyle(.secondary)
             }
             Section("Cards") {
                 Stepper("Cards on screen at once: \(maxVisible)", value: $maxVisible, in: 1...8)

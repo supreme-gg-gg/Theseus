@@ -51,7 +51,8 @@ struct ArgumentMapPanel: View {
         HStack(spacing: 10) {
             Image(systemName: "point.3.connected.trianglepath.dotted").foregroundStyle(.secondary)
             Text(session.map.centralQuestion.isEmpty ? "Argument map" : session.map.centralQuestion)
-                .font(.subheadline.weight(.semibold)).lineLimit(1)
+                .font(.headline).lineLimit(2)
+                .fixedSize(horizontal: false, vertical: true)
                 .help(session.map.centralQuestion)
             Spacer()
             HStack(spacing: 2) {
@@ -106,7 +107,7 @@ enum MapFocus {
 // MARK: - Layout
 
 struct MapLayout {
-    static let nodeW: CGFloat = 200, nodeH: CGFloat = 44, colW: CGFloat = 236, rowH: CGFloat = 54, pad: CGFloat = 40
+    static let nodeW: CGFloat = 250, nodeH: CGFloat = 60, colW: CGFloat = 290, rowH: CGFloat = 72, pad: CGFloat = 40
 
     struct Placed { let node: MapNode; let depth: Int; let frame: CGRect; let childCount: Int }
     var placed: [String: Placed] = [:]
@@ -202,6 +203,7 @@ struct MapCanvas: View {
                                         isCurrent: map.currentNodeId == id,
                                         isSelected: selected == id,
                                         hiddenCount: isCollapsed ? MapFocus.descendants(map, of: id) : 0,
+                                        hiddenGaps: isCollapsed ? map.subtree(id).filter { map.node($0)?.type == .gap }.count : 0,
                                         canCollapse: p.childCount > 0 && p.node.type != .root,
                                         toggle: { toggle(id, isCollapsed) })
                                 .frame(width: p.frame.width, height: p.frame.height)
@@ -242,13 +244,15 @@ struct MapCanvas: View {
             .onChange(of: geo.size) { _, s in
                 viewport = s
                 if !didFit, s.width > 100 { fit(layout) }   // the first size can be a placeholder
+                // The panel grew or shrank (focus mode, a panel opened): re-frame the active topic.
+                else if let t = map.activeTopic, Date().timeIntervalSince(lastInteraction) > 15 { frameTopic(t, layout) }
             }
             .onChange(of: fitRequest) { fit(layout) }
             .onChange(of: map.currentNodeId) { _, new in keepVisible(new, layout) }
             .onChange(of: map.activeTopic) { _, new in scheduleTopicMove(new) }
             .onChange(of: layout.size) { _, _ in
                 // Folding and unfolding changes the layout: keep the active topic in view.
-                if let t = map.activeTopic, Date().timeIntervalSince(lastInteraction) > 15 { center(t, layout) }
+                if let t = map.activeTopic, Date().timeIntervalSince(lastInteraction) > 15 { frameTopic(t, layout) }
             }
             .onChange(of: selected) { _, new in if let new { center(new, layout) } }
         }
@@ -262,7 +266,9 @@ struct MapCanvas: View {
     private func keepVisible(_ id: String, _ layout: MapLayout) {
         guard !id.isEmpty, Date().timeIntervalSince(lastInteraction) > 15, let p = layout.placed[id] else { return }
         let visible = CGRect(x: offset.x / zoom, y: offset.y / zoom, width: viewport.width / zoom, height: viewport.height / zoom)
-        if !visible.insetBy(dx: 20, dy: 20).contains(p.frame) { center(id, layout) }
+        guard !visible.insetBy(dx: 20, dy: 20).contains(p.frame) else { return }
+        // Out of view: frame its whole topic when that topic is the active one, else just this node.
+        if let topic = map.topLevel(of: id), topic == map.activeTopic { frameTopic(topic, layout) } else { center(id, layout) }
     }
 
     private func scheduleTopicMove(_ topic: String?) {
@@ -271,7 +277,7 @@ struct MapCanvas: View {
         DispatchQueue.main.asyncAfter(deadline: .now() + Self.hold) {
             guard pendingTopic == topic, map.activeTopic == topic, Date().timeIntervalSince(lastInteraction) > 15 else { return }
             let l = MapLayout.compute(map, collapsed: collapsed)
-            center(topic, l)
+            frameTopic(topic, l)
         }
     }
 
@@ -280,6 +286,38 @@ struct MapCanvas: View {
         let x = p.frame.midX * zoom - viewport.width / 2
         let y = p.frame.midY * zoom - viewport.height / 2
         withAnimation(.easeInOut(duration: 0.4)) { position.scrollTo(point: CGPoint(x: max(0, x), y: max(0, y))) }
+    }
+
+    /// Frames the whole topic (the topic and everything under it) in the viewport: as large as fits,
+    /// but never below a readable zoom (a big topic scrolls, starting at its top) or above 1.4x.
+    private func frameTopic(_ topic: String, _ layout: MapLayout) {
+        guard viewport.width > 100 else { return }
+        // A small map that fits at a readable size is shown whole; otherwise frame the topic.
+        let whole = CGRect(origin: .zero, size: layout.size).insetBy(dx: -16, dy: -16)
+        let wholeZoom = min(viewport.width / whole.width, viewport.height / whole.height)
+        var rect = whole
+        if wholeZoom < 0.9 {
+            let frames = layout.placed.values.filter { $0.node.id == topic || map.topLevel(of: $0.node.id) == topic }.map(\.frame)
+            guard var r = frames.first else { return }
+            for f in frames.dropFirst() { r = r.union(f) }
+            rect = r.insetBy(dx: -24, dy: -24)
+        }
+        // Never zoom in past 1.15: a lone node blown up hides the rest of the map.
+        let z = min(1.15, max(0.85, min(viewport.width / rect.width, viewport.height / rect.height)))
+        let x = rect.midX * z - viewport.width / 2
+        // A topic taller than the view: keep the node being discussed in view, else show the top.
+        var y = rect.midY * z - viewport.height / 2
+        if rect.height * z > viewport.height {
+            if let cur = layout.placed[map.currentNodeId], rect.contains(cur.frame) {
+                y = min(max(rect.minY * z, cur.frame.midY * z - viewport.height / 2), rect.maxY * z - viewport.height)
+            } else {
+                y = rect.minY * z
+            }
+        }
+        withAnimation(.easeInOut(duration: 0.5)) { zoom = z }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) {
+            withAnimation(.easeInOut(duration: 0.5)) { position.scrollTo(point: CGPoint(x: max(0, x), y: max(0, y))) }
+        }
     }
 
     private func fit(_ layout: MapLayout) {
@@ -321,6 +359,8 @@ struct MapNodeView: View {
     let isSelected: Bool
     /// > 0 when the node is collapsed: how many nodes are hidden under it.
     let hiddenCount: Int
+    /// Gaps (points not raised yet) folded inside a collapsed topic.
+    var hiddenGaps: Int = 0
     let canCollapse: Bool
     let toggle: () -> Void
 
@@ -332,10 +372,11 @@ struct MapNodeView: View {
             RoundedRectangle(cornerRadius: 2).fill(tint).frame(width: 4)
             VStack(alignment: .leading, spacing: 1) {
                 Text(node.label)
-                    .font(node.type == .root || node.type == .thread ? .system(size: 12.5, weight: .semibold) : .system(size: 12))
+                    .font(node.type == .root || node.type == .thread ? .system(size: 14, weight: .semibold) : .system(size: 13.5))
                     .lineLimit(2)
+                    .fixedSize(horizontal: false, vertical: true)
                 if let sub = subtitle {
-                    Text(sub).font(.system(size: 9.5, weight: .medium)).foregroundStyle(.secondary).lineLimit(1)
+                    Text(sub).font(.system(size: 11, weight: .medium)).foregroundStyle(.secondary).lineLimit(1)
                 }
             }
             Spacer(minLength: 0)
@@ -369,6 +410,20 @@ struct MapNodeView: View {
     }
 
     private var subtitle: String? {
+        // Glance level: a folded topic reads as its status, open gaps and one-line summary;
+        // expand it (or click it) for the claims.
+        if hiddenCount > 0, node.type == .thread, !isCurrent {
+            var parts: [String] = []
+            switch node.status {
+            case "agreed": parts.append("Agreed")
+            case "contested": parts.append("Contested")
+            case "open": parts.append("Unresolved")
+            default: break
+            }
+            if hiddenGaps > 0 { parts.append(hiddenGaps == 1 ? "1 gap" : "\(hiddenGaps) gaps") }
+            if !node.summary.isEmpty { parts.append(node.summary) }
+            if !parts.isEmpty { return parts.joined(separator: " · ") }
+        }
         if isCurrent { return "Discussing now" }
         if notYet { return "Not discussed yet" }
         if let st = node.status {

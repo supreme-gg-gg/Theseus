@@ -20,7 +20,21 @@ Use `make app` rather than Run in Xcode: the app needs its `Info.plist`, which h
 
 Dev builds are signed ad hoc, so macOS may ask for Microphone or Documents access again after a rebuild. If the session sidebar comes up empty, the rebuilt app may have lost Documents access; allow it in System Settings → Privacy & Security.
 
-App launch flags: `--open <session dir>` opens a session or run folder; `--library <dir>` uses another folder as the session library.
+App launch flags (after `open build/Theseus.app --args`):
+
+- `--open <session dir>` opens a session or run folder. `--library <dir>` uses another folder as the session library.
+- `--env-file <path>` takes the API key from a `.env` file and never reads the Keychain. The make targets pass it when `.env` exists, so rebuilt apps don't trigger Keychain prompts.
+- `--input-device "<name>"` listens to another input (a USB interface, or the BlackHole loopback for test audio). `--listen` starts listening on launch.
+- `--record-frames <dir>` saves a PNG of the window twice a second, for scripted demo videos. `-showTranscript YES` opens the transcript panel.
+
+**Live audio test.** With [BlackHole](https://github.com/ExistentialAudio/BlackHole) installed, audio played into it reaches the app's real microphone path, with no speakers or room noise. On-device recognition holds up at 1.5x speed but garbles words at 2x.
+
+```bash
+ffmpeg -i clip.mp3 -ac 1 -filter:a atempo=1.5 clip-1.5x.wav
+open build/Theseus.app --args --env-file "$PWD/.env" --input-device "BlackHole 2ch" --listen --record-frames /tmp/frames -showTranscript YES
+sox clip-1.5x.wav -t coreaudio "BlackHole 2ch"
+ffmpeg -framerate 2 -i /tmp/frames/f%05d.png -i clip-1.5x.wav -c:v libx264 -pix_fmt yuv420p -shortest demo.mp4
+```
 
 ## Credentials
 
@@ -35,9 +49,13 @@ The app binary is also a command-line tool. It runs the real engine (same prompt
 ```bash
 make replay FILE=samples/sample-discussion.txt
 make replay FILE=samples/external/shapiro-destiny-35min.txt OUT=runs/my-test ARGS="--proactivity eager"
-.build/debug/Theseus transcribe ~/Podcast/s1e03.m4a -o samples/external/s1e03.txt
+.build/debug/Theseus transcribe ~/Podcast/s1e03.m4a -o samples/external/s1e03.txt --speakers
 .build/debug/Theseus help
 ```
+
+`transcribe --speakers` runs the same diarizer the app uses on a shared mic and writes `Speaker n: text` lines. Replay reads such labels back (when most lines start with a short `Name:`), so a labelled transcript tests speaker-aware prompts without audio. The speaker model downloads from Hugging Face on first use.
+
+The run report also gives the median card latency: seconds from the newest line the check had heard to the card. In step mode that is model time only; use `--speed` or a live run for the real figure.
 
 Replay options (pass through `ARGS`): `--model` (research), `--map-model`, `--proactivity off|quiet|balanced|eager`, `--outline FILE`, `--lines A-B`, `--no-map`, `--speed N`, `--quiet`. The exit code is 0 when every call succeeded and 3 when any failed.
 
@@ -101,7 +119,8 @@ The map and card design is in [docs/design.md](docs/design.md).
 | `Models.swift` | Data types, proactivity pacing, map limits. |
 | `ModelProvider.swift` | Model choice, engine settings, pricing, `.env` loading. |
 | `ClaudeClient.swift` | Claude HTTP client: search, cards, JSON output, caching, retries, credentials. |
-| `Transcriber.swift` | Mic and audio files through SpeechAnalyzer, utterance splitting, audio replay. |
+| `Transcriber.swift` | Mic and audio files through SpeechAnalyzer, one recognizer per mic channel, utterance and sentence splitting, audio replay. |
+| `Speakers.swift` | On-device speaker labels for a shared mic (FluidAudio Sortformer). |
 | `CLI.swift`, `MapScore.swift` | `replay`, `transcribe` and `score` commands. |
 | `Recap.swift` | Session list entries and the recap. No AppKit, so iOS can share it. |
 | `LibraryView.swift` | Session sidebar and recap sheet. |

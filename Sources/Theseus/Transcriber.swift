@@ -1,5 +1,6 @@
 import AVFoundation
 import Combine
+import CoreAudio
 import CoreMedia
 import Foundation
 import Speech
@@ -31,20 +32,20 @@ final class Transcriber: ObservableObject {
     let onDevice = true
 
     /// Called on the main actor with each finished utterance.
-    var onUtterance: ((String, LineSource) -> Void)?
+    var onUtterance: ((String, LineSource, String?) -> Void)?
 
     private let pauseToCommit: TimeInterval = 1.3
     private let maxUtteranceWords = 60
+    /// In continuous speech (no 1.3 s pause) finalized text is committed at its last sentence end
+    /// once it reaches this many words, so cards and the map don't wait for a speaker to stop.
+    private let sentenceSplitWords = 30
 
     private var engine: AVAudioEngine?
-    private var analyzer: SpeechAnalyzer?
-    private var inputContinuation: AsyncStream<AnalyzerInput>.Continuation?
-    private var resultsTask: Task<Void, Never>?
+    private var lanes: [Lane] = []
+    /// Who spoke when, on a shared mic (nil with separate mics or when speaker labels are off).
+    private(set) var speakers: SpeakerTracker?
     private var replayTask: Task<Void, Never>?
     private var timer: Timer?
-    private var finalized = ""        // finalized text not yet committed
-    private var volatile = ""         // the in-progress guess after it
-    private var lastChange = Date()
 
     nonisolated static let locale = Locale(identifier: "en-US")
 
@@ -80,42 +81,180 @@ final class Transcriber: ObservableObject {
         return mic ? nil : "Microphone access isn't allowed. Turn it on in System Settings → Privacy & Security → Microphone."
     }
 
+    static var inputDeviceName: String? {
+        let args = CommandLine.arguments
+        if let i = args.firstIndex(of: "--input-device"), i + 1 < args.count { return args[i + 1] }
+        return UserDefaults.standard.string(forKey: "inputDevice").flatMap { $0.isEmpty ? nil : $0 }
+    }
+
+    /// The CoreAudio device with this exact name that has input channels.
+    static func audioDevice(named name: String) -> AudioDeviceID? {
+        let system = AudioObjectID(kAudioObjectSystemObject)
+        var addr = AudioObjectPropertyAddress(mSelector: kAudioHardwarePropertyDevices,
+                                              mScope: kAudioObjectPropertyScopeGlobal,
+                                              mElement: kAudioObjectPropertyElementMain)
+        var size: UInt32 = 0
+        guard AudioObjectGetPropertyDataSize(system, &addr, 0, nil, &size) == noErr else { return nil }
+        var ids = [AudioDeviceID](repeating: 0, count: Int(size) / MemoryLayout<AudioDeviceID>.size)
+        guard AudioObjectGetPropertyData(system, &addr, 0, nil, &size, &ids) == noErr else { return nil }
+        for id in ids {
+            var nameAddr = AudioObjectPropertyAddress(mSelector: kAudioObjectPropertyName,
+                                                      mScope: kAudioObjectPropertyScopeGlobal,
+                                                      mElement: kAudioObjectPropertyElementMain)
+            var cf: Unmanaged<CFString>?
+            var n = UInt32(MemoryLayout<Unmanaged<CFString>?>.size)
+            guard AudioObjectGetPropertyData(id, &nameAddr, 0, nil, &n, &cf) == noErr,
+                  let deviceName = cf?.takeRetainedValue() as String?, deviceName == name else { continue }
+            var inAddr = AudioObjectPropertyAddress(mSelector: kAudioDevicePropertyStreams,
+                                                    mScope: kAudioObjectPropertyScopeInput,
+                                                    mElement: kAudioObjectPropertyElementMain)
+            var streams: UInt32 = 0
+            if AudioObjectGetPropertyDataSize(id, &inAddr, 0, nil, &streams) == noErr, streams > 0 { return id }
+        }
+        return nil
+    }
+
+    /// Input device names that have input channels, for Settings.
+    static func inputDeviceNames() -> [String] {
+        let system = AudioObjectID(kAudioObjectSystemObject)
+        var addr = AudioObjectPropertyAddress(mSelector: kAudioHardwarePropertyDevices,
+                                              mScope: kAudioObjectPropertyScopeGlobal,
+                                              mElement: kAudioObjectPropertyElementMain)
+        var size: UInt32 = 0
+        guard AudioObjectGetPropertyDataSize(system, &addr, 0, nil, &size) == noErr else { return [] }
+        var ids = [AudioDeviceID](repeating: 0, count: Int(size) / MemoryLayout<AudioDeviceID>.size)
+        guard AudioObjectGetPropertyData(system, &addr, 0, nil, &size, &ids) == noErr else { return [] }
+        var out: [String] = []
+        for id in ids {
+            var inAddr = AudioObjectPropertyAddress(mSelector: kAudioDevicePropertyStreams,
+                                                    mScope: kAudioObjectPropertyScopeInput,
+                                                    mElement: kAudioObjectPropertyElementMain)
+            var streams: UInt32 = 0
+            guard AudioObjectGetPropertyDataSize(id, &inAddr, 0, nil, &streams) == noErr, streams > 0 else { continue }
+            var nameAddr = AudioObjectPropertyAddress(mSelector: kAudioObjectPropertyName,
+                                                      mScope: kAudioObjectPropertyScopeGlobal,
+                                                      mElement: kAudioObjectPropertyElementMain)
+            var cf: Unmanaged<CFString>?
+            var n = UInt32(MemoryLayout<Unmanaged<CFString>?>.size)
+            if AudioObjectGetPropertyData(id, &nameAddr, 0, nil, &n, &cf) == noErr, let name = cf?.takeRetainedValue() as String? {
+                out.append(name)
+            }
+        }
+        return out
+    }
+
+    /// How the hosts are recorded (Settings → Microphones).
+    enum MicSetup: String, CaseIterable, Identifiable {
+        /// One shared microphone (the Mac's own, by default): speakers are told apart on device.
+        case shared
+        /// One microphone per person on a multi-channel input: each channel is one speaker.
+        case separate
+        var id: String { rawValue }
+        static var current: MicSetup {
+            MicSetup(rawValue: UserDefaults.standard.string(forKey: "micSetup") ?? "") ?? .shared
+        }
+    }
+
+    /// Speaker labels on a shared mic (Settings; on by default).
+    static var diarizationEnabled: Bool {
+        UserDefaults.standard.object(forKey: "speakerLabels") as? Bool ?? true
+    }
+
+    /// One speech recognizer and its pending text. A shared mic has one lane; separate mics have
+    /// one lane per input channel, each a known speaker.
+    @MainActor final class Lane {
+        let channel: Int
+        let fixedSpeaker: String?
+        let analyzer: SpeechAnalyzer
+        let module: SpeechTranscriber
+        let continuation: AsyncStream<AnalyzerInput>.Continuation
+        var resultsTask: Task<Void, Never>?
+        var finalized = ""        // finalized text not yet committed
+        var volatile = ""         // the in-progress guess after it
+        var lastChange = Date()
+        var start: Double?        // audio time (s) where the pending finalized text starts
+        var end: Double = 0       // and ends
+        /// Summed input levels of every channel while this lane had pending text (bleed check).
+        var levelSums: [Float] = []
+        var levelCount = 0
+
+        init(channel: Int, fixedSpeaker: String?, analyzer: SpeechAnalyzer, module: SpeechTranscriber,
+             continuation: AsyncStream<AnalyzerInput>.Continuation) {
+            self.channel = channel; self.fixedSpeaker = fixedSpeaker
+            self.analyzer = analyzer; self.module = module; self.continuation = continuation
+        }
+    }
+
     func startMic() async {
         guard state == .off || isError else { return }
         state = .starting
         if let problem = await Self.requestMicPermission() { state = .error(problem); return }
         do {
-            let module = try await Self.makeModule(live: true)
-            let analyzer = SpeechAnalyzer(modules: [module])
-            try? await analyzer.setContext(Self.context())
-            guard let format = await SpeechAnalyzer.bestAvailableAudioFormat(compatibleWith: [module]) else {
-                state = .error("No audio format is compatible with the speech model.")
-                return
-            }
-            try await analyzer.prepareToAnalyze(in: format)
-
             let engine = AVAudioEngine()
             let input = engine.inputNode
+            // `--input-device "<name>"` (or the inputDevice setting) listens to another input, such as
+            // a USB interface or the BlackHole loopback used to feed test audio in as if it were live.
+            if let name = Self.inputDeviceName {
+                guard let id = Self.audioDevice(named: name) else {
+                    state = .error("No audio input named “\(name)”.")
+                    return
+                }
+                try input.auAudioUnit.setDeviceID(id)
+            }
             let micFormat = input.outputFormat(forBus: 0)
             guard micFormat.sampleRate > 0, micFormat.channelCount > 0 else {
                 state = .error("No microphone input found.")
                 return
             }
-            let (stream, continuation) = AsyncStream<AnalyzerInput>.makeStream(bufferingPolicy: .unbounded)
-            let onLevel: @Sendable (Float) -> Void = { [weak self] lvl in
-                Task { @MainActor [weak self] in self?.level = lvl }
+
+            let setup = Self.MicSetup.current
+            let channels = setup == .separate ? Int(micFormat.channelCount) : 1
+            if setup == .separate && channels < 2 {
+                state = .error("Separate microphones need an input with 2 or more channels (Settings → Microphones).")
+                return
             }
-            // The macOS 27 throwing variant (the old installTap is deprecated).
+            var lanes: [Lane] = []
+            var format: AVAudioFormat?
+            for ch in 0..<channels {
+                let module = try await Self.makeModule(live: true)
+                let analyzer = SpeechAnalyzer(modules: [module])
+                try? await analyzer.setContext(Self.context())
+                guard let f = await SpeechAnalyzer.bestAvailableAudioFormat(compatibleWith: [module]) else {
+                    state = .error("No audio format is compatible with the speech model.")
+                    return
+                }
+                format = f
+                try await analyzer.prepareToAnalyze(in: f)
+                let (stream, continuation) = AsyncStream<AnalyzerInput>.makeStream(bufferingPolicy: .unbounded)
+                let lane = Lane(channel: ch, fixedSpeaker: setup == .separate ? "Mic \(ch + 1)" : nil,
+                                analyzer: analyzer, module: module, continuation: continuation)
+                try await analyzer.start(inputSequence: stream)
+                lanes.append(lane)
+            }
+            guard let format else { return }
+
+            // Shared mic: tell speakers apart on device (the model downloads on first use).
+            if setup == .shared && Self.diarizationEnabled {
+                let tracker = SpeakerTracker()
+                speakers = tracker
+                Task { await tracker.prepare() }
+            } else {
+                speakers = nil
+            }
+
+            let onLevels: @Sendable ([Float]) -> Void = { [weak self] lv in
+                Task { @MainActor [weak self] in self?.levels(lv) }
+            }
             try input.__installTap(onBus: 0, bufferSize: 2048, format: micFormat, error: (),
-                                   block: Self.makeTap(from: micFormat, to: format, continuation: continuation, onLevel: onLevel))
+                                   block: Self.makeTap(from: micFormat, to: format, split: setup == .separate,
+                                                       continuations: lanes.map(\.continuation),
+                                                       speakers: speakers, onLevels: onLevels))
             engine.prepare()
             try engine.start()
 
             self.engine = engine
-            self.analyzer = analyzer
-            self.inputContinuation = continuation
-            try await analyzer.start(inputSequence: stream)
-            listen(to: module)
+            self.lanes = lanes
+            for lane in lanes { listen(lane) }
             startTimer()
             state = .listening
         } catch {
@@ -124,29 +263,49 @@ final class Transcriber: ObservableObject {
         }
     }
 
-    private func listen(to module: SpeechTranscriber) {
-        resultsTask = Task { @MainActor [weak self] in
+    private func levels(_ lv: [Float]) {
+        level = lv.max() ?? 0
+        for lane in lanes where !(lane.finalized.isEmpty && lane.volatile.isEmpty) {
+            if lane.levelSums.count != lv.count { lane.levelSums = Array(repeating: 0, count: lv.count) }
+            for i in lv.indices { lane.levelSums[i] += lv[i] }
+            lane.levelCount += 1
+        }
+    }
+
+    private func listen(_ lane: Lane) {
+        lane.resultsTask = Task { @MainActor [weak self] in
             do {
-                for try await result in module.results {
+                for try await result in lane.module.results {
                     guard let self else { return }
                     let text = String(result.text.characters)
                     if result.isFinal {
-                        self.finalized = [self.finalized, text.trimmingCharacters(in: .whitespaces)]
+                        let r = result.range
+                        if r.start.isNumeric, r.duration.isNumeric {
+                            if lane.start == nil || lane.finalized.isEmpty { lane.start = r.start.seconds }
+                            lane.end = max(lane.end, r.end.seconds)
+                        }
+                        lane.finalized = [lane.finalized, text.trimmingCharacters(in: .whitespaces)]
                             .filter { !$0.isEmpty }.joined(separator: " ")
-                        self.volatile = ""
+                        lane.volatile = ""
                     } else {
-                        self.volatile = text
+                        lane.volatile = text
                     }
-                    self.lastChange = Date()
+                    lane.lastChange = Date()
                     self.lastHeardAt = Date()
-                    self.partial = [self.finalized, self.volatile].filter { !$0.isEmpty }.joined(separator: " ")
-                    if self.finalized.wordCount >= self.maxUtteranceWords && self.volatile.isEmpty { self.commit() }
+                    self.updatePartial()
+                    if lane.finalized.wordCount >= self.maxUtteranceWords && lane.volatile.isEmpty { self.commit(lane) }
+                    else if lane.finalized.wordCount >= self.sentenceSplitWords { self.commitCompleteSentences(lane) }
                 }
             } catch {
                 guard let self, self.state == .listening else { return }
                 self.state = .error("Speech recognition stopped: \(error.localizedDescription)")
             }
         }
+    }
+
+    private func updatePartial() {
+        partial = lanes.map { [$0.finalized, $0.volatile].filter { !$0.isEmpty }.joined(separator: " ") }
+            .filter { !$0.isEmpty }.joined(separator: " / ")
     }
 
     func stop() {
@@ -157,18 +316,18 @@ final class Transcriber: ObservableObject {
         engine?.inputNode.removeTap(onBus: 0)
         engine?.stop()
         engine = nil
-        inputContinuation?.finish()
-        inputContinuation = nil
-        if let analyzer {
+        for lane in lanes {
+            lane.continuation.finish()
+            let analyzer = lane.analyzer
             Task { try? await analyzer.finalizeAndFinishThroughEndOfInput() }
+            // Whatever was heard, finalized or not, is kept.
+            lane.finalized = [lane.finalized, lane.volatile].filter { !$0.isEmpty }.joined(separator: " ")
+            lane.volatile = ""
+            commit(lane, checkBleed: false)
+            lane.resultsTask?.cancel()
         }
-        analyzer = nil
-        // Whatever was heard, finalized or not, is kept.
-        finalized = [finalized, volatile].filter { !$0.isEmpty }.joined(separator: " ")
-        volatile = ""
-        commit()
-        resultsTask?.cancel()
-        resultsTask = nil
+        lanes = []
+        speakers = nil
         partial = ""
         level = 0
         state = .off
@@ -184,50 +343,111 @@ final class Transcriber: ObservableObject {
     }
 
     private func checkForPause() {
-        guard !finalized.isEmpty, volatile.isEmpty, Date().timeIntervalSince(lastChange) >= pauseToCommit else { return }
-        commit()
-    }
-
-    private func commit() {
-        let text = finalized.trimmingCharacters(in: .whitespacesAndNewlines)
-        finalized = ""
-        partial = volatile
-        guard !text.isEmpty else { return }
-        onUtterance?(text, .mic)
-    }
-
-    /// Built outside the main actor: the tap runs on a real-time audio thread.
-    nonisolated private static func makeTap(from: AVAudioFormat, to: AVAudioFormat,
-                                            continuation: AsyncStream<AnalyzerInput>.Continuation,
-                                            onLevel: @escaping @Sendable (Float) -> Void) -> AVAudioNodeTapBlock {
-        let converter = from == to ? nil : AVAudioConverter(from: from, to: to)
-        var counter = 0
-        return { buffer, _ in
-            counter += 1
-            if counter % 4 == 0 { onLevel(rms(buffer)) }
-            guard let converter else { continuation.yield(AnalyzerInput(buffer: buffer)); return }
-            let ratio = to.sampleRate / from.sampleRate
-            let capacity = AVAudioFrameCount(Double(buffer.frameLength) * ratio) + 64
-            guard let out = AVAudioPCMBuffer(pcmFormat: to, frameCapacity: capacity) else { return }
-            var fed = false
-            var error: NSError?
-            converter.convert(to: out, error: &error) { _, status in
-                if fed { status.pointee = .noDataNow; return nil }
-                fed = true
-                status.pointee = .haveData
-                return buffer
-            }
-            if error == nil, out.frameLength > 0 { continuation.yield(AnalyzerInput(buffer: out)) }
+        for lane in lanes where !lane.finalized.isEmpty && lane.volatile.isEmpty
+            && Date().timeIntervalSince(lane.lastChange) >= pauseToCommit {
+            commit(lane)
         }
     }
 
-    nonisolated private static func rms(_ buffer: AVAudioPCMBuffer) -> Float {
-        guard let ch = buffer.floatChannelData, buffer.frameLength > 0 else { return 0 }
+    /// Commits finalized text up to its last sentence end (. ? !) and keeps the rest for the next line.
+    private func commitCompleteSentences(_ lane: Lane) {
+        guard let end = lane.finalized.lastIndex(where: { ".?!".contains($0) }) else { return }
+        let head = String(lane.finalized[...end]).trimmingCharacters(in: .whitespaces)
+        guard head.wordCount >= 8 else { return }
+        let total = max(1, lane.finalized.wordCount)
+        let rest = String(lane.finalized[lane.finalized.index(after: end)...]).trimmingCharacters(in: .whitespaces)
+        // Where the split falls in the audio, by share of words.
+        let start = lane.start ?? lane.end
+        let splitAt = start + (lane.end - start) * Double(head.wordCount) / Double(total)
+        emit(head, lane: lane, from: start, to: splitAt, checkBleed: true)
+        lane.finalized = rest
+        lane.start = rest.isEmpty ? nil : splitAt
+        updatePartial()
+    }
+
+    private func commit(_ lane: Lane, checkBleed: Bool = true) {
+        let text = lane.finalized.trimmingCharacters(in: .whitespacesAndNewlines)
+        let start = lane.start ?? lane.end
+        lane.finalized = ""
+        lane.start = nil
+        updatePartial()
+        guard !text.isEmpty else { return }
+        emit(text, lane: lane, from: start, to: lane.end, checkBleed: checkBleed)
+    }
+
+    private func emit(_ text: String, lane: Lane, from: Double, to: Double, checkBleed: Bool) {
+        defer { lane.levelSums = []; lane.levelCount = 0 }
+        if let fixed = lane.fixedSpeaker {
+            // Separate mics: a voice also reaches the other mics, more quietly. Drop a line when
+            // another channel was clearly louder (about 10 dB on the meter) while it was spoken.
+            if checkBleed, lane.levelCount > 0, lane.channel < lane.levelSums.count {
+                let own = lane.levelSums[lane.channel]
+                let loudest = lane.levelSums.enumerated().filter { $0.offset != lane.channel }.map(\.element).max() ?? 0
+                if loudest - own > 0.17 * Float(lane.levelCount) { return }
+            }
+            onUtterance?(text, .mic, fixed)
+        } else {
+            onUtterance?(text, .mic, speakers?.speaker(from: from, to: to))
+        }
+    }
+
+    /// Built outside the main actor: the tap runs on a real-time audio thread. With `split`, each
+    /// input channel goes to its own recognizer; otherwise the input goes to the one recognizer.
+    nonisolated private static func makeTap(from: AVAudioFormat, to: AVAudioFormat, split: Bool,
+                                            continuations: [AsyncStream<AnalyzerInput>.Continuation],
+                                            speakers: SpeakerTracker?,
+                                            onLevels: @escaping @Sendable ([Float]) -> Void) -> AVAudioNodeTapBlock {
+        let mono = AVAudioFormat(standardFormatWithSampleRate: from.sampleRate, channels: 1)!
+        let converter = split ? (mono == to ? nil : AVAudioConverter(from: mono, to: to))
+                              : (from == to ? nil : AVAudioConverter(from: from, to: to))
+        // One converter per channel: converters keep state between buffers.
+        let splitConverters = split ? continuations.map { _ in AVAudioConverter(from: mono, to: to) } : []
+        var counter = 0
+        return { buffer, _ in
+            counter += 1
+            if counter % 4 == 0 { onLevels(rmsPerChannel(buffer)) }
+            if let speakers, let ch = buffer.floatChannelData {
+                speakers.add(Array(UnsafeBufferPointer(start: ch[0], count: Int(buffer.frameLength))), sampleRate: from.sampleRate)
+            }
+            if split {
+                guard let ch = buffer.floatChannelData else { return }
+                for (i, c) in continuations.enumerated() where i < Int(buffer.format.channelCount) {
+                    guard let m = AVAudioPCMBuffer(pcmFormat: mono, frameCapacity: buffer.frameLength) else { continue }
+                    m.frameLength = buffer.frameLength
+                    m.floatChannelData![0].update(from: ch[i], count: Int(buffer.frameLength))
+                    if let conv = splitConverters[i] { convert(m, with: conv, to: to, into: c) } else { c.yield(AnalyzerInput(buffer: m)) }
+                }
+            } else if let c = continuations.first {
+                if let converter { convert(buffer, with: converter, to: to, into: c) } else { c.yield(AnalyzerInput(buffer: buffer)) }
+            }
+        }
+    }
+
+    nonisolated private static func convert(_ buffer: AVAudioPCMBuffer, with converter: AVAudioConverter, to: AVAudioFormat,
+                                            into c: AsyncStream<AnalyzerInput>.Continuation) {
+        let ratio = to.sampleRate / buffer.format.sampleRate
+        let capacity = AVAudioFrameCount(Double(buffer.frameLength) * ratio) + 64
+        guard let out = AVAudioPCMBuffer(pcmFormat: to, frameCapacity: capacity) else { return }
+        var fed = false
+        var error: NSError?
+        converter.convert(to: out, error: &error) { _, status in
+            if fed { status.pointee = .noDataNow; return nil }
+            fed = true
+            status.pointee = .haveData
+            return buffer
+        }
+        if error == nil, out.frameLength > 0 { c.yield(AnalyzerInput(buffer: out)) }
+    }
+
+    nonisolated private static func rmsPerChannel(_ buffer: AVAudioPCMBuffer) -> [Float] {
+        guard let ch = buffer.floatChannelData, buffer.frameLength > 0 else { return [0] }
         let n = Int(buffer.frameLength)
-        var sum: Float = 0
-        for i in 0..<n { sum += ch[0][i] * ch[0][i] }
-        let db = 20 * log10(max(sqrt(sum / Float(n)), 1e-7))
-        return max(0, min(1, (db + 60) / 60)) // -60 dB...0 dB -> 0...1
+        return (0..<Int(buffer.format.channelCount)).map { c in
+            var sum: Float = 0
+            for i in 0..<n { sum += ch[c][i] * ch[c][i] }
+            let db = 20 * log10(max(sqrt(sum / Float(n)), 1e-7))
+            return max(0, min(1, (db + 60) / 60)) // -60 dB...0 dB -> 0...1
+        }
     }
 
     // MARK: Audio files
@@ -291,7 +511,7 @@ final class Transcriber: ObservableObject {
                 if wait > 0 { try? await Task.sleep(nanoseconds: UInt64(wait * 1_000_000_000)) }
                 guard let self, !Task.isCancelled else { return }
                 self.lastHeardAt = Date()
-                self.onUtterance?(u.text, .replay)
+                self.onUtterance?(u.text, .replay, nil)
             }
             if !Task.isCancelled, let self, self.state == .replaying { self.state = .off }
         }

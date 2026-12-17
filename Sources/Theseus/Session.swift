@@ -156,7 +156,7 @@ final class Session: ObservableObject {
 
     /// A finished utterance from speech recognition, a replay, or typing.
     /// `forceAsk`: the whole text is a question for Theseus (typed into the Ask box).
-    func addUtterance(_ raw: String, source: LineSource, forceAsk: Bool = false) {
+    func addUtterance(_ raw: String, source: LineSource, speaker: String? = nil, forceAsk: Bool = false) {
         let text = raw.split(whereSeparator: { $0.isWhitespace }).joined(separator: " ")
         guard !text.isEmpty else { return }
 
@@ -176,7 +176,7 @@ final class Session: ObservableObject {
             askArmedUntil = nil
         }
 
-        let line = TranscriptLine(n: lines.count + 1, at: clock.now(), text: text, source: source, ask: isAsk)
+        let line = TranscriptLine(n: lines.count + 1, at: clock.now(), text: text, source: source, ask: isAsk, speaker: speaker)
         lines.append(line)
         Files.appendLine(line, to: dir.appendingPathComponent("transcript.jsonl"))
         onEvent?(.line(line))
@@ -224,7 +224,10 @@ final class Session: ObservableObject {
 
     private func expireOldCards(_ now: Date) {
         var changed = false
-        for i in cards.indices where cards[i].origin == .proactive && !cards[i].pinned && !cards[i].dismissed {
+        // The two newest cards never fade on their own, so fast talk doesn't leave one card on screen.
+        let newest = Set(cards.filter { !$0.dismissed }.sorted { $0.createdAt > $1.createdAt }.prefix(2).map(\.id))
+        for i in cards.indices where cards[i].origin == .proactive && !cards[i].pinned && !cards[i].dismissed
+            && !newest.contains(cards[i].id) {
             if now.timeIntervalSince(cards[i].createdAt) > proactiveCardLifetime {
                 cards[i].dismissed = true
                 changed = true
@@ -289,8 +292,25 @@ final class Session: ObservableObject {
     private func format(_ l: TranscriptLine) -> String {
         let secs = max(0, Int(l.at.timeIntervalSince(meta.createdAt)))
         let ts = String(format: "%d:%02d:%02d", secs / 3600, (secs % 3600) / 60, secs % 60)
-        return "L\(l.n) [\(ts)]\(l.ask ? " (asked Theseus)" : "") \(l.text)"
+        let who = l.speaker.map { " \(displayName($0)):" } ?? ""
+        return "L\(l.n) [\(ts)]\(l.ask ? " (asked Theseus)" : "")\(who) \(l.text)"
     }
+
+    /// The name shown and sent to the model for a detected speaker.
+    func displayName(_ speaker: String) -> String { meta.speakerNames?[speaker] ?? speaker }
+
+    /// Names a detected speaker everywhere: past lines, prompts from now on, the transcript panel.
+    func nameSpeaker(_ speaker: String, as name: String) {
+        let n = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        var names = meta.speakerNames ?? [:]
+        names[speaker] = n.isEmpty ? nil : n
+        meta.speakerNames = names
+        saveMeta()
+        objectWillChange.send()
+    }
+
+    /// True once any line carries a speaker, so prompts can say whether names are available.
+    var hasSpeakers: Bool { lines.contains { $0.speaker != nil } }
 
     private func proactive() async {
         defer { researchInFlight = false }
@@ -299,6 +319,7 @@ final class Session: ObservableObject {
         pendingHedge = nil
         let from = lastResearchLine
         lastResearchLine = lines.count
+        let heardAt = lines.last?.at ?? clock.now()
         lastResearchAt = clock.now()
         // Card budget: no more unprompted cards in this 10-minute window, so don't spend on looking.
         let recent = cards.filter { $0.origin == .proactive && clock.now().timeIntervalSince($0.createdAt) < 600 }.count
@@ -335,6 +356,7 @@ final class Session: ObservableObject {
             record(res.usage, model: model.model)
             var made = makeCards(res, origin: .proactive, question: nil).prefix(1).map { $0 }
             if let node = t.map_node_id, !node.isEmpty { for i in made.indices where made[i].mapNodeId == nil { made[i].mapNodeId = node } }
+            for i in made.indices { made[i].latency = clock.now().timeIntervalSince(heardAt) }
             for card in made { add(card) }
             succeeded { researchState = .idle }
         } catch {
@@ -344,6 +366,7 @@ final class Session: ObservableObject {
 
     /// A direct question (typed, hotkey, or "Hey Theseus …"). Runs alongside proactive work.
     func ask(_ question: String) {
+        let askedAt = clock.now()
         pendingQuestions.append(question)
         answerState = .working
         Task {
@@ -361,6 +384,7 @@ final class Session: ObservableObject {
                 }
                 record(res.usage, model: model.model)
                 let made = makeCards(res, origin: .direct, question: question).prefix(2)
+                    .map { c -> Card in var c = c; c.latency = clock.now().timeIntervalSince(askedAt); return c }
                 if made.isEmpty {
                     add(Card(id: Self.newId(), createdAt: clock.now(), origin: .direct, question: question, kind: .answer,
                              about: question, headline: "No reliable answer found",
@@ -468,6 +492,8 @@ final class Session: ObservableObject {
     /// Save the map, log what changed (with the old values, so it can be undone), tell listeners.
     private func commitMap(_ before: ArgumentMap, source: String, route: String?) {
         let changes = ArgumentMap.changes(from: before, to: map)
+        let oldParent = Dictionary(before.nodes.map { ($0.id, $0.parent) }, uniquingKeysWith: { a, _ in a })
+        for n in map.nodes where n.type == .thread && oldParent[n.id] != n.parent { settledAt[n.id] = clock.now() }
         if !changes.isEmpty || route != nil {
             var entry: [String: Any] = ["at": ISO8601DateFormatter().string(from: clock.now()), "line": lines.count,
                                         "source": source, "changes": changes]
@@ -510,11 +536,17 @@ final class Session: ObservableObject {
 
     private var lastTidyAt = Date.distantPast
     private var topicsAtLastTidy = 0
+    /// When each topic last changed parent (split, grouped or moved). The global pass leaves a
+    /// topic where it is for 10 minutes after that, so the map doesn't keep re-nesting.
+    private var settledAt: [String: Date] = [:]
+    private var questionChangedAt = Date.distantPast
 
     /// The global pass: every ~10 minutes when new topics appeared, or sooner when the top level is crowded.
     private func shouldTidy() -> Bool {
         let since = clock.now().timeIntervalSince(lastTidyAt)
         let topics = map.topics.count
+        // Not before there is something to organise: a fresh map keeps its first question for a while.
+        guard lines.count >= 12 else { return false }
         if topics > ArgumentMap.maxTopics && since > 120 { return true }
         // Every ~10 minutes: keeps the central question covering the whole discussion, not just its opening.
         return since > 600 && topics > 1
@@ -532,8 +564,13 @@ final class Session: ObservableObject {
                 schema: Prompts.mapTidySchema, effort: .medium)
         }
         record(u, model: model.model)
-        guard let dto = try? JSONDecoder().decode(MapTidyDTO.self, from: data) else { return }
-        map = map.applying(dto)
+        guard var dto = try? JSONDecoder().decode(MapTidyDTO.self, from: data) else { return }
+        // A stable central question: change it at most every 10 minutes.
+        if clock.now().timeIntervalSince(questionChangedAt) < 600 && !map.centralQuestion.isEmpty
+            && map.centralQuestion != "Discussion" { dto.central_question = "" }
+        let frozen = Set(settledAt.filter { clock.now().timeIntervalSince($0.value) < 600 }.keys)
+        map = map.applying(dto, frozen: frozen)
+        if map.centralQuestion != before.centralQuestion { questionChangedAt = clock.now() }
         if let t = map.activeTopic, map.topLevel(of: t) != t { map.activeTopic = map.topLevel(of: t) }
         topicsAtLastTidy = map.topics.count
         commitMap(before, source: "global", route: nil)
@@ -635,6 +672,7 @@ final class Session: ObservableObject {
     private func record(_ u: Usage, model: String) {
         usage = usage + u
         usageByModel[model] = (usageByModel[model] ?? Usage()) + u
+        saveSummary()   // keeps the cost in summary.json current
     }
 
     /// Estimated spend so far, in US$.
@@ -644,10 +682,10 @@ final class Session: ObservableObject {
     private func saveCards() { Files.writeJSON(cards, to: dir.appendingPathComponent("cards.json")); saveSummary() }
     /// The session list's entry (summary.json): title, length, topics, card count.
     private func saveSummary() {
-        Files.writeJSON(SessionSummary.make(meta: meta, lines: lines, cards: cards, map: map, dir: dir),
+        Files.writeJSON(SessionSummary.make(meta: meta, lines: lines, cards: cards, map: map, dir: dir, cost: estimatedCost),
                         to: dir.appendingPathComponent("summary.json"))
     }
-    var summary: SessionSummary { SessionSummary.make(meta: meta, lines: lines, cards: cards, map: map, dir: dir) }
+    var summary: SessionSummary { SessionSummary.make(meta: meta, lines: lines, cards: cards, map: map, dir: dir, cost: estimatedCost) }
     var recap: Recap { Recap.make(meta: meta, lines: lines, cards: cards, map: map) }
 
     func rename(_ title: String) {

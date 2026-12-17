@@ -10,6 +10,8 @@ struct TranscriptLine: Codable, Identifiable, Hashable {
     var text: String
     var source: LineSource
     var ask: Bool = false // this line was addressed to Theseus
+    /// Who said it: "Speaker 1" from diarization, a mic name, or a name from a labelled replay.
+    var speaker: String? = nil
     var id: Int { n }
 }
 
@@ -69,6 +71,8 @@ struct Card: Codable, Identifiable, Hashable {
     var mapNodeId: String?
     var pinned: Bool = false
     var dismissed: Bool = false
+    /// Seconds from the newest line the check had heard (or from the question) to this card.
+    var latency: Double? = nil
 }
 
 // MARK: - Argument map
@@ -139,6 +143,8 @@ struct SessionMeta: Codable, Identifiable, Hashable {
     var createdAt: Date
     var outline: String
     var proactivity: Proactivity
+    /// Names the user gave detected speakers, e.g. "Speaker 1" -> "Ben".
+    var speakerNames: [String: String]? = nil
 }
 
 enum WorkState: Equatable { case idle, working, error }
@@ -417,7 +423,8 @@ extension ArgumentMap {
     }
 
     /// Apply a tidy-up: group topics under a broader one, move misplaced nodes, relabel. Never deletes.
-    func applying(_ dto: MapTidyDTO) -> ArgumentMap {
+    /// `frozen`: topics that changed parent recently; the pass doesn't move or group them again.
+    func applying(_ dto: MapTidyDTO, frozen: Set<String> = []) -> ArgumentMap {
         var m = self
         guard let rootId = m.rootId else { return m }
         func clean(_ s: String?) -> String { (s ?? "").trimmingCharacters(in: .whitespacesAndNewlines) }
@@ -432,9 +439,13 @@ extension ArgumentMap {
             let parent = resolve(clean(op.parent))
             switch clean(op.op) {
             case "group":
-                let members = (op.members ?? []).map { resolve(clean($0)) }.filter { m.node($0)?.type == .thread }
+                let members = (op.members ?? []).map { resolve(clean($0)) }
+                    .filter { m.node($0)?.type == .thread && !frozen.contains($0) }
                 let label = clean(op.label)
                 guard members.count >= 2, label.count >= 3, !id.isEmpty else { continue }
+                // A group named like one of its members is a re-nest ("Settlements" > "Settlements"):
+                // that member should take the others in instead, which the model can do with move.
+                if members.contains(where: { Self.similarLabels(m.node($0)?.label ?? "", label) }) { continue }
                 var gid = id
                 if let existing = m.node(id), existing.type == .thread { gid = existing.id }
                 else if m.node(id) != nil { gid = id + "-group" }
@@ -448,7 +459,7 @@ extension ArgumentMap {
                     if let i = m.nodes.firstIndex(where: { $0.id == mem }) { m.nodes[i].parent = gid }
                 }
             case "move":
-                guard id != rootId, m.node(id)?.type == .thread, m.node(parent) != nil, parent != id, !m.subtree(id).contains(parent),
+                guard id != rootId, !frozen.contains(id), m.node(id)?.type == .thread, m.node(parent) != nil, parent != id, !m.subtree(id).contains(parent),
                       let i = m.nodes.firstIndex(where: { $0.id == id }) else { continue }
                 m.nodes[i].parent = parent
             case "relabel":
@@ -459,6 +470,17 @@ extension ArgumentMap {
         }
         m.normalize()
         return m
+    }
+
+    /// True when two labels share most of their meaningful words.
+    static func similarLabels(_ a: String, _ b: String) -> Bool {
+        let stop: Set<String> = ["the", "a", "an", "of", "and", "or", "in", "on", "to", "for", "vs", "with", "about"]
+        func words(_ s: String) -> Set<String> {
+            Set(s.lowercased().split(whereSeparator: { !$0.isLetter && !$0.isNumber }).map(String.init).filter { !stop.contains($0) })
+        }
+        let x = words(a), y = words(b)
+        guard !x.isEmpty, !y.isEmpty else { return false }
+        return Double(x.intersection(y).count) / Double(min(x.count, y.count)) >= 0.75
     }
 
     /// Rules the code enforces whatever the model returns:

@@ -15,11 +15,15 @@ struct SessionSummary: Codable, Identifiable, Hashable {
     var cards: Int
     var centralQuestion: String
     var topics: [String]
+    /// Estimated model spend in US$ (live sessions), and the median seconds from hearing a claim
+    /// to its card: measurements for tuning, not shown in the app.
+    var costUSD: Double? = nil
+    var medianCardLatency: Double? = nil
     /// Folder on disk; filled in when loaded, not stored.
     var path: String = ""
 
     private enum CodingKeys: String, CodingKey {
-        case id, title, createdAt, updatedAt, minutes, lines, cards, centralQuestion, topics
+        case id, title, createdAt, updatedAt, minutes, lines, cards, centralQuestion, topics, costUSD, medianCardLatency
     }
 
     /// The meta title unless it is the automatic "Discussion <date>", then the central question.
@@ -30,13 +34,17 @@ struct SessionSummary: Codable, Identifiable, Hashable {
 
     static func isAutoTitle(_ t: String) -> Bool { t.isEmpty || t.hasPrefix("Discussion 20") }
 
-    static func make(meta: SessionMeta, lines: [TranscriptLine], cards: [Card], map: ArgumentMap, dir: URL) -> SessionSummary {
+    static func make(meta: SessionMeta, lines: [TranscriptLine], cards: [Card], map: ArgumentMap, dir: URL,
+                     cost: Double? = nil) -> SessionSummary {
         let span = lines.count > 1 ? lines.last!.at.timeIntervalSince(lines.first!.at) : 0
         var s = SessionSummary(id: meta.id, title: meta.title, createdAt: meta.createdAt,
                                updatedAt: lines.last?.at ?? meta.createdAt, minutes: max(0, span / 60),
                                lines: lines.count, cards: cards.count, centralQuestion: map.centralQuestion,
                                topics: map.topics.filter { $0.firstLine > 0 }.map(\.label))
         s.path = canonicalPath(dir)
+        if let cost, cost > 0 { s.costUSD = (cost * 1000).rounded() / 1000 }
+        let lat = cards.compactMap(\.latency).sorted()
+        if !lat.isEmpty { s.medianCardLatency = (lat[lat.count / 2] * 10).rounded() / 10 }
         return s
     }
 

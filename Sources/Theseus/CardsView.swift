@@ -3,7 +3,7 @@ import SwiftUI
 /// Research cards, built to be read in two seconds: the headline and the verdict.
 /// Click a card for the detail, what it was about, and the sources.
 /// At most `maxVisibleCards` on screen, pinned first, then newest. Unprompted cards fade after
-/// `proactiveCardLifetime` seconds unless pinned; answers to direct questions stay until dismissed.
+/// `proactiveCardLifetime` seconds (180 by default) unless pinned or among the two newest; answers to direct questions stay until dismissed.
 struct CardsColumn: View {
     @ObservedObject var session: Session
     @AppStorage("maxVisibleCards") private var maxVisible = 4
@@ -62,7 +62,7 @@ struct CardView: View {
     private var sourcesOpen: Bool { showSources ?? startExpanded }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 7) {
+        VStack(alignment: .leading, spacing: 5) {
             // Kind and verdict, like a mail header line.
             HStack(spacing: 6) {
                 Image(systemName: verdictSymbol).foregroundStyle(verdictColor)
@@ -84,11 +84,11 @@ struct CardView: View {
                 Text("“\(q)”").font(.callout).foregroundStyle(.secondary).lineLimit(3)
             }
             Text(card.headline)
-                .font(inline ? .headline : .system(size: 15, weight: .semibold))
+                .font(.system(size: 13.5, weight: .semibold))
                 .fixedSize(horizontal: false, vertical: true)
             if !card.detail.isEmpty {
                 Text(card.detail)
-                    .font(.callout)
+                    .font(.subheadline)
                     .foregroundStyle(.primary.opacity(0.85))
                     .fixedSize(horizontal: false, vertical: true)
             }
@@ -133,7 +133,7 @@ struct CardView: View {
                 .padding(.top, 2)
             }
         }
-        .padding(inline ? 10 : 13)
+        .padding(inline ? 9 : 10)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(
             RoundedRectangle(cornerRadius: 10, style: .continuous)

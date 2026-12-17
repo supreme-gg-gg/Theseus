@@ -91,6 +91,12 @@ final class AppModel: ObservableObject {
     @Published private(set) var library: [SessionSummary] = []
 
     init() {
+        // `--env-file <path>`: take the API key from a .env file and never read the Keychain. Dev builds
+        // are re-signed on every build, so a Keychain read would ask for permission each time.
+        if let i = CommandLine.arguments.firstIndex(of: "--env-file"), i + 1 < CommandLine.arguments.count {
+            APIKeys.loadDotEnv(URL(fileURLWithPath: CommandLine.arguments[i + 1]))
+            Credentials.useKeychain = false
+        }
         if let i = CommandLine.arguments.firstIndex(of: "--library"), i + 1 < CommandLine.arguments.count {
             Session.libraryOverride = URL(fileURLWithPath: CommandLine.arguments[i + 1]).standardizedFileURL
         }
@@ -102,8 +108,8 @@ final class AppModel: ObservableObject {
         } else {
             session = Session.list().first.flatMap { Session.open(id: $0.id) } ?? Session.create()
         }
-        transcriber.onUtterance = { [weak self] text, source in
-            self?.session.addUtterance(text, source: source)
+        transcriber.onUtterance = { [weak self] text, source, speaker in
+            self?.session.addUtterance(text, source: source, speaker: speaker)
         }
         hotKey = GlobalHotKey { [weak self] in
             MainActor.assumeIsolated { self?.hotkeyPressed() }
@@ -111,6 +117,18 @@ final class AppModel: ObservableObject {
         library = SessionSummary.all(in: Session.root)
         // Re-publish transcriber changes so menu titles etc. stay current.
         transcriber.objectWillChange.sink { [weak self] _ in self?.objectWillChange.send() }.store(in: &cancellables)
+        // `--record-frames <dir>` saves a PNG of the window twice a second (stitched into a video with
+        // ffmpeg). An app may capture its own window without the Screen Recording permission.
+        if let i = CommandLine.arguments.firstIndex(of: "--record-frames"), i + 1 < CommandLine.arguments.count {
+            FrameRecorder.shared.start(dir: URL(fileURLWithPath: CommandLine.arguments[i + 1]))
+        }
+        // `--listen` starts the mic on launch (scripted live-audio tests).
+        if CommandLine.arguments.contains("--listen") {
+            Task { @MainActor [weak self] in
+                try? await Task.sleep(for: .seconds(1))
+                await self?.transcriber.startMic()
+            }
+        }
     }
 
     var isListening: Bool {
@@ -218,14 +236,14 @@ final class AppModel: ObservableObject {
     func replayTranscript(_ text: String) {
         stopReplay()
         transcriber.stop()
-        let lines = text.split(whereSeparator: \.isNewline).map { String($0).trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
+        let lines = ReplayText.utterances(text)
         replayingTranscript = true
         replayTask = Task { [weak self] in
             for line in lines {
                 guard let self, !Task.isCancelled else { break }
-                self.session.addUtterance(line, source: .replay)
+                self.session.addUtterance(line.text, source: .replay, speaker: line.speaker)
                 // Pace like real speech (~150 words per minute), sped up by replaySpeed.
-                let seconds = max(1.0, Double(line.wordCount) / 2.5) / max(self.replaySpeed, 0.25)
+                let seconds = max(1.0, Double(line.text.wordCount) / 2.5) / max(self.replaySpeed, 0.25)
                 try? await Task.sleep(nanoseconds: UInt64(seconds * 1_000_000_000))
             }
             self?.replayingTranscript = false
@@ -246,5 +264,30 @@ final class AppModel: ObservableObject {
         replayTask = nil
         replayingTranscript = false
         if transcriber.state == .replaying { transcriber.stop() }
+    }
+}
+
+
+/// Developer tool for scripted demos: snapshots the app's main window to numbered PNGs.
+@MainActor final class FrameRecorder {
+    static let shared = FrameRecorder()
+    private var timer: Timer?
+    private var n = 0
+
+    func start(dir: URL) {
+        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        timer = Timer.scheduledTimer(withTimeInterval: 0.5, repeats: true) { _ in
+            MainActor.assumeIsolated { FrameRecorder.shared.snap(dir) }
+        }
+    }
+
+    private func snap(_ dir: URL) {
+        guard let window = NSApp.windows.first(where: { $0.isVisible && $0.contentView != nil && $0.frame.width > 600 }),
+              let view = window.contentView?.superview ?? window.contentView,
+              let rep = view.bitmapImageRepForCachingDisplay(in: view.bounds) else { return }
+        view.cacheDisplay(in: view.bounds, to: rep)
+        guard let png = rep.representation(using: .png, properties: [:]) else { return }
+        n += 1
+        try? png.write(to: dir.appendingPathComponent(String(format: "f%05d.png", n)))
     }
 }
