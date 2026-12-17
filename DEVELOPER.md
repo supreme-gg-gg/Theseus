@@ -25,7 +25,16 @@ App launch flags (after `open build/Theseus.app --args`):
 - `--open <session dir>` opens a session or run folder. `--library <dir>` uses another folder as the session library.
 - `--env-file <path>` takes the API key from a `.env` file and never reads the Keychain. The make targets pass it when `.env` exists, so rebuilt apps don't trigger Keychain prompts.
 - `--input-device "<name>"` listens to another input (a USB interface, or the BlackHole loopback for test audio). `--listen` starts listening on launch.
-- `--record-frames <dir>` saves a PNG of the window twice a second, for scripted test videos (no Screen Recording permission needed). `-showTranscript YES` opens the transcript panel, but it also stops focus mode from hiding it, so leave it out of live tests.
+- `--record-frames <dir>` saves a PNG of the window twice a second, for scripted demo videos. `-showTranscript YES` opens the transcript panel.
+
+**Live audio test.** With [BlackHole](https://github.com/ExistentialAudio/BlackHole) installed, audio played into it reaches the app's real microphone path, with no speakers or room noise. On-device recognition holds up at 1.5x speed but garbles words at 2x.
+
+```bash
+ffmpeg -i clip.mp3 -ac 1 -filter:a atempo=1.5 clip-1.5x.wav
+open build/Theseus.app --args --env-file "$PWD/.env" --input-device "BlackHole 2ch" --listen --record-frames /tmp/frames -showTranscript YES
+sox clip-1.5x.wav -t coreaudio "BlackHole 2ch"
+ffmpeg -framerate 2 -i /tmp/frames/f%05d.png -i clip-1.5x.wav -c:v libx264 -pix_fmt yuv420p -shortest demo.mp4
+```
 
 ## Credentials
 
