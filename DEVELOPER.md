@@ -25,22 +25,38 @@ App launch flags (after `open build/Theseus.app --args`):
 - `--open <session dir>` opens a session or run folder. `--library <dir>` uses another folder as the session library.
 - `--env-file <path>` takes the API key from a `.env` file and never reads the Keychain. The make targets pass it when `.env` exists, so rebuilt apps don't trigger Keychain prompts.
 - `--input-device "<name>"` listens to another input (a USB interface, or the BlackHole loopback for test audio). `--listen` starts listening on launch.
-- `--record-frames <dir>` saves a PNG of the window twice a second, for scripted demo videos. `-showTranscript YES` opens the transcript panel.
-
-**Live audio test.** With [BlackHole](https://github.com/ExistentialAudio/BlackHole) installed, audio played into it reaches the app's real microphone path, with no speakers or room noise. On-device recognition holds up at 1.5x speed but garbles words at 2x.
-
-```bash
-ffmpeg -i clip.mp3 -ac 1 -filter:a atempo=1.5 clip-1.5x.wav
-open build/Theseus.app --args --env-file "$PWD/.env" --input-device "BlackHole 2ch" --listen --record-frames /tmp/frames -showTranscript YES
-sox clip-1.5x.wav -t coreaudio "BlackHole 2ch"
-ffmpeg -framerate 2 -i /tmp/frames/f%05d.png -i clip-1.5x.wav -c:v libx264 -pix_fmt yuv420p -shortest demo.mp4
-```
+- `--record-frames <dir>` saves a PNG of the window twice a second, for scripted test videos (no Screen Recording permission needed). `-showTranscript YES` opens the transcript panel, but it also stops focus mode from hiding it, so leave it out of live tests.
 
 ## Credentials
 
 The app looks for a Claude credential in this order: the key saved in Settings (Keychain), `ANTHROPIC_API_KEY` in the environment, then an `ant auth login` sign-in. Settings shows which one is in use.
 
 The command line reads `ANTHROPIC_API_KEY` from `./.env` (or `--env-file`) or the environment, and **never reads the Keychain**, so scripted runs don't trigger macOS permission prompts. `.env` is gitignored.
+
+## Testing
+
+Testing has four tiers. Run them in order: each one is slower and costs more than the one before, and the next is only worth running once the previous passes. Every tier writes one `REPORT.md` with the numbers and a PASS / FAIL table against the release targets. For a coding agent, the `test-theseus` skill (`.claude/skills/test-theseus/SKILL.md`) runs the tiers and summarises the report.
+
+| Tier | Command | What it covers | Time, cost |
+|---|---|---|---|
+| 1. Replay | `make test-replay` | The engine on two transcripts, headless: cards, map, cost, failed calls. `FULL=1` adds the two long benchmarks and scores their maps against the reference trees. | ~5 min, ~$0.30 (`FULL=1`: ~45 min, ~$5) |
+| 2. Short live | `make test-live` | 6 minutes of a real debate at 1.5x through the app's microphone path, with a screen recording: speech recognition, speaker labels, line length, card latency, focus mode, the map in the window. | ~6 min, ~$0.20 |
+| 3. Long live | `make test-live-long` | The same over 60 minutes of talk (40 at 1.5x): cost per hour, central-question stability, map size over time. Before a release only. | ~42 min, ~$1.50 |
+| 4. Human | The checklist at the end of every report | Two people record a real conversation with the Mac's own mic and note what to fix next. After tiers 1–3 pass. | 30 min |
+
+**Release targets** (checked in the report; set in `TARGETS` at the top of `tools/test-report.py`): at most $2 per hour of talk; no failed model calls; live median card latency at most 45 s; live median line at most 60 words; the central question changes at most once per 10 minutes of talk; no low-confidence unprompted cards. The map score from `FULL=1` (coverage, wrong nodes, wordiness) has no hard target yet: compare it with the previous version in the progress tracker.
+
+**Setup, once:**
+
+- `.env` in the repo root with `ANTHROPIC_API_KEY=…`.
+- For tier 1: the replay transcripts in `samples/external/` (gitignored; make them with `tools/make-replay.py`, below).
+- For tiers 2–3: `brew install ffmpeg sox blackhole-2ch` (BlackHole is a loopback audio device, and installing it asks for your password). Then run `make test-live` once while watching: macOS asks to allow microphone access for Theseus. The clips download on first use with `tools/fetch-clip.sh` into `samples/external/audio/` (gitignored).
+
+**How the live tiers work** (`tools/live-test.sh`): the clip is sped up to 1.5x (recognition holds up at 1.5x and garbles at 2x) and played into BlackHole with `sox`. The app is launched with `--input-device "BlackHole 2ch" --listen --record-frames`, so it hears the clip exactly as it would hear a mic, with no room noise, and saves its window twice a second. After the clip the app keeps running for a minute so the last cards land, then it is quit, and the frames and audio become `video.mp4`. Nothing else may use the app while it runs: the script refuses to start if Theseus is already open.
+
+**Reading a report:** start with the PASS / FAIL line. For live runs, watch `video.mp4` and check that the map stays readable and follows the talk, the cards are right, and speakers land on the right people. A wrong card is a release blocker even when every check passes. Record each version's numbers in the progress tracker.
+
+`make test-report RUN=runs/<test dir>` rebuilds a report, for example after scoring a run by hand.
 
 ## Test from the command line
 

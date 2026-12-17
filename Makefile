@@ -14,12 +14,13 @@ ARGS   ?=
 ENVARG := $(if $(wildcard .env),--env-file "$(abspath .env)")
 
 .DEFAULT_GOAL := help
-.PHONY: help build app release run open library replay score icon clean
+.PHONY: help build app release run open library replay score test-replay test-live test-live-long test-report icon clean
 
 help: ## List the targets
-	@grep -E '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*## "} {printf "  make %-8s %s\n", $$1, $$2}'
+	@grep -E '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*## "} {printf "  make %-15s %s\n", $$1, $$2}'
 	@echo
 	@echo "  Variables: CONFIG=debug|release  RUN=<run dir>  FILE=<replay input>  OUT=<dir>  REF=<reference.md>  ARGS=\"<extra flags>\""
+	@echo "  Tests: FULL=1 adds the long scored benchmarks to test-replay; SPEED=1.5 for live tests. See DEVELOPER.md, Testing."
 
 build: ## Compile (debug) and show errors; the CLI is .build/debug/Theseus
 	swift build
@@ -55,6 +56,36 @@ replay: build ## Replay a transcript or recording: make replay FILE=... [OUT=...
 score: build ## Score a run's map: make score RUN=runs/<dir> REF=samples/reference/<clip>.md
 	@test -n "$(RUN)" -a -n "$(REF)" || (echo "Usage: make score RUN=runs/<dir> REF=samples/reference/<clip>.md"; exit 2)
 	$(CLI) score "$(RUN)" --reference "$(REF)" $(ARGS)
+
+# --- Testing tiers (DEVELOPER.md, "Testing"). Each writes one REPORT.md with pass/fail checks. ---
+STAMP  := $(shell date +%Y%m%d-%H%M)
+SPEED  ?= 1.5
+FULL   ?=
+SHORT_CLIP := samples/external/shapiro-destiny-israel-to-ukraine.txt
+
+test-replay: build ## Tier 1: replay transcripts headless (~5 min, ~$0.30; FULL=1 adds scored benchmarks, ~45 min, ~$5)
+	@test -f $(SHORT_CLIP) || (echo "Missing $(SHORT_CLIP): see DEVELOPER.md, Test inputs"; exit 2)
+	$(CLI) replay samples/sample-discussion.txt --out runs/test-$(STAMP)/sample --quiet
+	$(CLI) replay $(SHORT_CLIP) --out runs/test-$(STAMP)/shapiro-6min --quiet
+ifneq ($(FULL),)
+	$(CLI) replay samples/external/shapiro-destiny-35min.txt --out runs/test-$(STAMP)/shapiro-54min --quiet
+	$(CLI) score runs/test-$(STAMP)/shapiro-54min --reference samples/reference/shapiro-destiny-35min.md
+	$(CLI) replay samples/external/chomsky-foucault-full.txt --out runs/test-$(STAMP)/chomsky-full --quiet
+	$(CLI) score runs/test-$(STAMP)/chomsky-full --reference samples/reference/chomsky-foucault-full.md
+endif
+	python3 tools/test-report.py runs/test-$(STAMP)/*/ --out runs/test-$(STAMP)/REPORT.md
+
+test-live: app ## Tier 2: 6-min clip at 1.5x through the mic path, recorded (~6 min, ~$0.20; needs BlackHole, sox)
+	tools/fetch-clip.sh shapiro-6min 01:08:30 360
+	tools/live-test.sh samples/external/audio/shapiro-6min.wav runs/test-live-$(STAMP) $(SPEED) 60
+
+test-live-long: app ## Tier 3: 60-min clip at 1.5x through the mic path (~42 min, ~$1.50); before a release only
+	tools/fetch-clip.sh shapiro-60min 00:20:00 3600
+	tools/live-test.sh samples/external/audio/shapiro-60min.wav runs/test-live-long-$(STAMP) $(SPEED) 90
+
+test-report: ## Rebuild a report: make test-report RUN=runs/<test dir>
+	@test -n "$(RUN)" || (echo "Usage: make test-report RUN=runs/<dir>"; exit 2)
+	python3 tools/test-report.py $(if $(wildcard $(RUN)/library),$(RUN),$(RUN)/*/) --out $(RUN)/REPORT.md
 
 icon: ## Rebuild Resources/AppIcon.icns from Resources/Icon/AppIcon-1024.png
 	bash Resources/Icon/make-icon.sh

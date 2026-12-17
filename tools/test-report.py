@@ -1,0 +1,215 @@
+#!/usr/bin/env python3
+"""Write one results report (REPORT.md) for one or more Theseus test runs.
+
+    python3 tools/test-report.py <run dir> [<run dir> ...] [--out REPORT.md] [--live --speed 1.5]
+
+A run dir is a CLI replay folder (runs/<name>) or a live-test folder (tools/live-test.sh output,
+whose session is under library/). For each run the report gives the talk length, line lengths,
+speakers, cards with verdict and latency, cost per hour of talk, the map, central-question
+changes, call errors and the map score when score.md exists. It then checks the release targets
+in TARGETS and marks each PASS, FAIL or n/a, and ends with the human test checklist.
+
+Reads only local files; makes no model calls.
+"""
+import argparse
+import json
+import re
+import statistics
+import sys
+from pathlib import Path
+
+# Release targets. Change them here (and in DEVELOPER.md, "Testing") when the goals change.
+TARGETS = {
+    "cost_per_hour": 2.00,        # US$ per hour of talk, Balanced, map on
+    "errors": 0,                  # failed model calls
+    "live_latency_median": 45,    # s from the newest line heard to its card (live runs)
+    "live_words_median": 60,      # words per transcript line (live runs)
+    "question_changes_per_10min": 1,
+    "min_minutes_for_cost": 8,    # shorter talks are dominated by fixed costs; cost is not judged
+}
+
+
+def read_json(p, default=None):
+    try:
+        return json.loads(Path(p).read_text())
+    except Exception:
+        return default
+
+
+def read_jsonl(p):
+    out = []
+    try:
+        for line in Path(p).read_text().splitlines():
+            if line.strip():
+                try:
+                    out.append(json.loads(line))
+                except Exception:
+                    pass
+    except FileNotFoundError:
+        pass
+    return out
+
+
+def session_dir(run: Path) -> Path:
+    if (run / "transcript.jsonl").exists():
+        return run
+    for d in sorted((run / "library").glob("*/")):
+        if (d / "transcript.jsonl").exists():
+            return d
+    sys.exit(f"No session found in {run} (expected transcript.jsonl or library/<session>/)")
+
+
+def fmt_min(m):
+    return f"{int(m)}:{int(round((m % 1) * 60)):02d}"
+
+
+def analyse(run: Path, live: bool, speed: float):
+    s = session_dir(run)
+    lines = read_jsonl(s / "transcript.jsonl")
+    cards = read_json(s / "cards.json", [])
+    summary = read_json(s / "summary.json", {})
+    mp = read_json(s / "map.json", {})
+    edits = read_jsonl(s / "map-edits.jsonl")
+    events = read_jsonl(run / "events.jsonl")
+    summary_md = (run / "summary.md").read_text() if (run / "summary.md").exists() else ""
+
+    # Talk length in minutes of original speech (a live clip played at 1.5x covers 1.5x the talk).
+    minutes = float(summary.get("minutes") or 0)
+    m = re.search(r"Talk replayed: (\d+):(\d+)", summary_md)
+    if m:
+        minutes = int(m.group(1)) + int(m.group(2)) / 60
+    elif live:
+        minutes *= speed
+
+    cost = summary.get("costUSD")
+    m = re.search(r"Estimated cost: \$([\d.]+)", summary_md)
+    if m:
+        cost = float(m.group(1))
+    per_hour = cost * 60 / minutes if cost and minutes > 0 else None
+
+    words = [len(l.get("text", "").split()) for l in lines]
+    speakers = {}
+    for l in lines:
+        if l.get("speaker"):
+            speakers[l["speaker"]] = speakers.get(l["speaker"], 0) + 1
+
+    lat = [c["latency"] for c in cards if c.get("latency") is not None]
+    errors = [e for e in events if e.get("type") == "call_end" and e.get("error")]
+    q_changes = []
+    for e in edits:
+        for ch in e.get("changes", []):
+            if ch.get("change") == "question" and ch.get("before"):   # setting the first question isn't a change
+                q_changes.append((e.get("line"), ch.get("before"), ch.get("after")))
+
+    nodes = mp.get("nodes", [])
+    topics = [n for n in nodes if n.get("parent") == "root" and n.get("type") == "thread"]
+    score = ""
+    if (run / "score.md").exists():
+        t = (run / "score.md").read_text()
+        i = t.find("| Measure")
+        if i >= 0:
+            score = t[i:].split("\n\n")[0]
+
+    return dict(name=run.name, session=s, live=live, lines=lines, words=words, speakers=speakers,
+                cards=cards, lat=lat, minutes=minutes, cost=cost, per_hour=per_hour, errors=errors,
+                q_changes=q_changes, question=mp.get("centralQuestion") or summary.get("centralQuestion", ""),
+                nodes=len(nodes), topics=[t.get("label") for t in topics], score=score,
+                video=(run / "video.mp4").exists())
+
+
+def checks(r):
+    out = []
+    def add(name, ok, detail):
+        out.append((name, "n/a" if ok is None else ("PASS" if ok else "FAIL"), detail))
+    ph = r["per_hour"]
+    short = r["minutes"] < TARGETS["min_minutes_for_cost"]
+    add(f"Cost at most ${TARGETS['cost_per_hour']:.2f} per hour",
+        None if ph is None or short else ph <= TARGETS["cost_per_hour"],
+        "no cost recorded" if ph is None else f"${ph:.2f} per hour" + (" (talk too short to judge)" if short else ""))
+    if not r["live"]:
+        add("No failed model calls", len(r["errors"]) <= TARGETS["errors"], f"{len(r['errors'])} failed")
+    if r["live"]:
+        med = statistics.median(r["lat"]) if r["lat"] else None
+        add(f"Median card latency at most {TARGETS['live_latency_median']} s",
+            None if med is None else med <= TARGETS["live_latency_median"],
+            "no latency recorded" if med is None else f"{med:.0f} s over {len(r['lat'])} cards")
+        wm = statistics.median(r["words"]) if r["words"] else None
+        add(f"Median line at most {TARGETS['live_words_median']} words",
+            None if wm is None else wm <= TARGETS["live_words_median"], f"{wm:.0f} words" if wm else "no lines")
+    allowed = max(1, r["minutes"] / 10 * TARGETS["question_changes_per_10min"])
+    add("Central question stays steady", len(r["q_changes"]) <= allowed,
+        f"{len(r['q_changes'])} changes in {fmt_min(r['minutes'])} of talk")
+    low = [c for c in r["cards"] if c.get("origin") == "proactive" and c.get("confidence") == "low"]
+    add("No low-confidence unprompted cards", not low, f"{len(low)} found")
+    return out
+
+
+def section(r):
+    md = [f"## {r['name']}{' (live)' if r['live'] else ' (replay)'}", ""]
+    md.append(f"- Talk: {fmt_min(r['minutes'])} in {len(r['lines'])} lines; "
+              f"words per line median {statistics.median(r['words']):.0f}, max {max(r['words'])}" if r["words"] else "- No transcript lines")
+    if r["speakers"]:
+        md.append("- Speakers: " + ", ".join(f"{k} {v} lines" for k, v in sorted(r["speakers"].items())))
+    if r["cost"] is not None:
+        md.append(f"- Cost: ${r['cost']:.2f}" + (f", about ${r['per_hour']:.2f} per hour of talk" if r["per_hour"] else ""))
+    if r["lat"] and r["live"]:
+        md.append(f"- Card latency: median {statistics.median(r['lat']):.0f} s, max {max(r['lat']):.0f} s")
+    md.append(f"- Map: {r['nodes']} nodes, {len(r['topics'])} topics: " + "; ".join(r["topics"]))
+    md.append(f"- Central question: {r['question']}" + (f" ({len(r['q_changes'])} changes)" if r["q_changes"] else ""))
+    if r["errors"]:
+        md.append(f"- Failed calls: {len(r['errors'])}, first: {r['errors'][0].get('error', '')[:160]}")
+    if r["video"]:
+        md.append(f"- Video: `{r['name']}/video.mp4`")
+    md.append(f"- Session files: `{r['session']}`")
+    md += ["", "| Check | Result | Detail |", "|---|---|---|"]
+    md += [f"| {a} | {b} | {c} |" for a, b, c in checks(r)]
+    md += ["", f"Cards ({len(r['cards'])}):", ""]
+    for c in r["cards"]:
+        lat = f", {c['latency']:.0f} s" if c.get("latency") is not None and r["live"] else ""
+        md.append(f"- [{c.get('origin')}, {c.get('verdict')}, {c.get('confidence')}{lat}] {c.get('headline')}")
+    if r["q_changes"]:
+        md += ["", "Central question changes:", ""]
+        md += [f"- L{l}: “{b}” → “{a}”" for l, b, a in r["q_changes"]]
+    if r["score"]:
+        md += ["", "Map score:", "", r["score"]]
+    return "\n".join(md)
+
+
+HUMAN = """## Human test checklist
+
+Run this only after the automated tiers pass. Two people record a real 20-30 minute conversation with
+Theseus listening on the Mac's microphone (Settings > Microphones: one shared microphone).
+
+- [ ] Before: add a short outline; check Settings > Microphones and that the level meter moves.
+- [ ] During: is the map readable without touching it? Does it follow the topic you are on?
+- [ ] During: are cards on time and correct? Any card you would call wrong is a release blocker.
+- [ ] During: ask one question with "Hey Theseus" and one with the hotkey. Did both answer?
+- [ ] During: are Speaker 1 and Speaker 2 on the right people? Rename them in the transcript.
+- [ ] After: open the recap. Does it match what you discussed? What is missing or wrong?
+- [ ] After: note the three things that would most improve the next version, and add them to the
+      progress tracker.
+"""
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("runs", nargs="+")
+    ap.add_argument("--out")
+    ap.add_argument("--live", action="store_true", help="the runs are live-audio tests")
+    ap.add_argument("--speed", type=float, default=1.5, help="playback speed of the live clip")
+    a = ap.parse_args()
+    runs = [analyse(Path(p), a.live or (Path(p) / "library").exists(), a.speed) for p in a.runs]
+    all_checks = [x for r in runs for x in checks(r)]
+    fails = [x for x in all_checks if x[1] == "FAIL"]
+    out = Path(a.out) if a.out else Path(a.runs[0]) / "REPORT.md"
+    md = ["# Theseus test report", "",
+          f"**{'FAIL' if fails else 'PASS'}**: {len(all_checks) - len(fails)} of {len(all_checks)} checks passed or n/a"
+          + (" (failed: " + "; ".join(f"{f[0]} ({f[2]})" for f in fails) + ")" if fails else "") + ".", ""]
+    md += [section(r) + "\n" for r in runs]
+    md.append(HUMAN)
+    out.write_text("\n".join(md))
+    print(f"Wrote {out}: {'FAIL' if fails else 'PASS'}")
+
+
+if __name__ == "__main__":
+    main()
