@@ -1,4 +1,8 @@
-# Theseus
+<p align="center">
+  <img src="docs/redesign/app-icon.png" alt="Theseus logo" width="128">
+</p>
+
+<h1 align="center">Theseus</h1>
 
 A Mac app that listens to a live discussion and works backstage. It never speaks. It does two things:
 
@@ -7,7 +11,7 @@ A Mac app that listens to a live discussion and works backstage. It never speaks
 
 Past sessions are saved automatically, and each has a one-screen recap.
 
-![Theseus](docs/redesign/v0.2-map-focus.jpg)
+![Theseus](docs/redesign/v0.3-screenshot.png)
 
 ## Get started
 
@@ -27,13 +31,13 @@ To try it without talking, open **Developer → Replay Transcript File…** and 
 
 ## Using it
 
-| | |
-|---|---|
-| **Ask Theseus** | Say "Hey Theseus, …", press **⌃⌥Space** and speak, or type in the Ask box (**⌘K**). |
-| **Card frequency** | The picker in the toolbar: Off, Quiet, Balanced or Eager. |
-| **Map** | Drag to pan, pinch to zoom, **Fit** to see it all. Other topics fold to `+N`; click to open. Click a node for its summary, line and card. |
-| **Past sessions** | The sidebar lists them by day. Search, click to reopen, right-click to rename or delete. |
-| **Recap (⌘R)** | One screen per session: the central question, each topic with what was agreed, contested and open, and every checked claim. **Copy as Markdown** for notes. |
+|                    |                                                                                                                                                             |
+| ------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Ask Theseus**    | Say "Hey Theseus, …", press **⌃⌥Space** and speak, or type in the Ask box (**⌘K**).                                                                         |
+| **Card frequency** | The picker in the toolbar: Off, Quiet, Balanced or Eager.                                                                                                   |
+| **Map**            | Drag to pan, pinch to zoom, **Fit** to see it all. Other topics fold to `+N`; click to open. Click a node for its summary, line and card.                   |
+| **Past sessions**  | The sidebar lists them by day. Search, click to reopen, right-click to rename or delete.                                                                    |
+| **Recap (⌘R)**     | One screen per session: the central question, each topic with what was agreed, contested and open, and every checked claim. **Copy as Markdown** for notes. |
 
 Sessions are stored in `~/Documents/Theseus Sessions/`.
 
