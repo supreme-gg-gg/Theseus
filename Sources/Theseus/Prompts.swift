@@ -95,6 +95,40 @@ extension Prompts {
         ] as [String: Any],
     ]
 
+    static let mapTidySchema: [String: Any] = [
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["central_question", "ops"],
+        "properties": [
+            "central_question": ["type": "string"],
+            "ops": [
+                "type": "array",
+                "items": [
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": ["op", "id", "parent", "label", "members"],
+                    "properties": [
+                        "op": ["type": "string", "enum": ["group", "move", "relabel"]] as [String: Any],
+                        "id": ["type": "string"],
+                        "parent": ["type": "string"],
+                        "label": ["type": "string"],
+                        "members": ["type": "array", "items": ["type": "string"]] as [String: Any],
+                    ] as [String: Any],
+                ] as [String: Any],
+            ] as [String: Any],
+        ] as [String: Any],
+    ]
+
+    static func mapTidyTask(map: ArgumentMap) -> String {
+        """
+        <current_map>
+        \(map.promptOutline)
+        </current_map>
+
+        Tidy this map. Return the few ops that make it a clean overview; an empty list if it already is one.
+        """
+    }
+
     // MARK: Per-call task text (goes after the cached transcript)
 
     static func cardsAlreadyShown(_ cards: [Card]) -> String {
@@ -111,7 +145,7 @@ extension Prompts {
         </cards_already_shown>
 
         <argument_map>
-        \(map.promptOutline)
+        \(map.compactOutline)
         </argument_map>
 
         <new_since_last_check>
@@ -124,8 +158,12 @@ extension Prompts {
         return s
     }
 
-    static func proactiveTask(claim: String, cards: [Card]) -> String {
+    static func proactiveTask(claim: String, cards: [Card], map: ArgumentMap) -> String {
         """
+        <argument_map>
+        \(map.compactOutline)
+        </argument_map>
+
         <cards_already_shown>
         \(cardsAlreadyShown(cards))
         </cards_already_shown>
@@ -144,7 +182,7 @@ extension Prompts {
         </cards_already_shown>
 
         <argument_map>
-        \(map.promptOutline)
+        \(map.compactOutline)
         </argument_map>
 
         A participant asked you directly: "\(question)"
@@ -159,14 +197,14 @@ extension Prompts {
         }.joined(separator: "\n")
         return """
         <current_map>
-        \(previous.promptOutline)
+        \(previous.compactOutline)
         </current_map>
 
         <research_cards>
         \(cardList.isEmpty ? "(none)" : cardList)
         </research_cards>
 
-        The transcript above runs to line L\(lastLine). Return the ops that bring the map up to date with everything up to that line, following the rules. Only changes; an empty list if nothing important changed.
+        The transcript above is the latest part of the discussion, up to line L\(lastLine); everything earlier is already in the map. Lines marked (context) were handled last time. Return the ops that bring the map up to date, following the rules. Only changes; an empty list if nothing important changed. Topics marked "(+N below)" are collapsed here: you can still attach new nodes to any id you see.
         """
     }
 }

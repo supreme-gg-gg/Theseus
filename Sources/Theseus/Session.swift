@@ -41,7 +41,7 @@ final class Session: ObservableObject {
     private var backoffUntil = Date.distantPast
 
     // Tunables
-    private let mapMinInterval: TimeInterval = 20
+    private let mapMinInterval: TimeInterval = 40
     private let mapMinNewWords = 15
     private let askWindow: TimeInterval = 12
     private var proactiveCardLifetime: Double { config.proactiveCardLifetime }
@@ -246,6 +246,24 @@ final class Session: ObservableObject {
                            recentLines: cut < lines.count ? fmt(lines[cut...]) : "", task: task)
     }
 
+    /// Only the latest part of the transcript, uncached: for calls that need recent context, not the
+    /// whole discussion (triage, research, map edits). Cost per call stays flat however long the talk runs.
+    /// Lines before `markFrom` are labelled as context already handled.
+    private func windowInput(_ intro: String, task: String, words: Int = 1800, markFrom: Int? = nil) -> PromptInput {
+        if lines.isEmpty { return PromptInput(intro: intro, stableLines: "", recentLines: "(nothing said yet)", task: task, cache: false) }
+        var start = lines.count
+        var count = 0
+        while start > 0 && count < words { start -= 1; count += lines[start].text.wordCount }
+        if let m = markFrom { start = min(start, max(0, m - 12)) }   // always include the new lines plus a little context
+        let text = lines[start...].map { l -> String in
+            let f = format(l)
+            if let m = markFrom, l.n <= m { return f + " (context)" }
+            return f
+        }.joined(separator: "\n")
+        let note = start > 0 ? "(earlier lines omitted)\n" : ""
+        return PromptInput(intro: intro, stableLines: "", recentLines: note + text, task: task, cache: false)
+    }
+
     /// Wraps a model call with timing and events.
     private func timed<T>(_ kind: String, _ body: () async throws -> T) async throws -> T {
         let atLine = lines.count
@@ -305,7 +323,7 @@ final class Session: ObservableObject {
                 try await model.research(
                     system: Prompts.researchSystem(outline: meta.outline),
                     input: promptInput("Full transcript of the discussion so far:",
-                                       task: Prompts.proactiveTask(claim: claim, cards: cards)),
+                                       task: Prompts.proactiveTask(claim: claim, cards: cards, map: map)),
                     maxSearches: 3, effort: .low)
             }
             record(res.usage, model: model.model)
@@ -364,7 +382,7 @@ final class Session: ObservableObject {
             let (data, u) = try await timed("map") {
                 try await model.structured(
                     system: Prompts.mapSystem(outline: meta.outline),
-                    input: promptInput("Transcript of the discussion:", task: task),
+                    input: windowInput("Latest part of the discussion:", task: task, words: 400, markFrom: lastMapLine),
                     schema: Prompts.mapEditSchema, effort: .low)
             }
             record(u, model: model.model)
@@ -375,10 +393,41 @@ final class Session: ObservableObject {
             lastMapLine = upTo
             Files.writeJSON(map, to: dir.appendingPathComponent("map.json"))
             onEvent?(.map(map, upToLine: upTo))
+            if shouldTidy() { try await tidyMap() }
             succeeded { mapState = .idle }
         } catch {
             failed(error) { mapState = .error }
         }
+    }
+
+    private var lastTidyAt = Date.distantPast
+    private var nodesAtLastTidy = 0
+
+    /// Every ~10 minutes of talk once the map has grown, or sooner when the top level is crowded.
+    private func shouldTidy() -> Bool {
+        guard let root = map.rootId else { return false }
+        let since = clock.now().timeIntervalSince(lastTidyAt)
+        let topics = map.nodes.filter { $0.parent == root && $0.type != .gap }.count
+        if topics > ArgumentMap.maxTopics && since > 120 { return true }
+        return since > 600 && map.nodes.count - nodesAtLastTidy >= 10
+    }
+
+    /// A tidy-up pass over the whole map (labels and ids only): regroup topics, move misplaced nodes.
+    private func tidyMap() async throws {
+        lastTidyAt = clock.now()
+        let model = config.map()
+        let (data, u) = try await timed("tidy") {
+            try await model.structured(
+                system: Prompts.mapTidySystem(outline: meta.outline),
+                input: PromptInput(intro: "", stableLines: "", recentLines: "", task: Prompts.mapTidyTask(map: map), cache: false),
+                schema: Prompts.mapTidySchema, effort: .medium)
+        }
+        record(u, model: model.model)
+        guard let dto = try? JSONDecoder().decode(MapTidyDTO.self, from: data) else { return }
+        map = map.applying(dto)
+        nodesAtLastTidy = map.nodes.count
+        Files.writeJSON(map, to: dir.appendingPathComponent("map.json"))
+        onEvent?(.map(map, upToLine: lines.count))
     }
 
     // MARK: Cards

@@ -62,11 +62,34 @@ The transcript comes from live speech recognition: expect misheard words and no 
 
     // MARK: Argument map
 
+    static func mapTidySystem(outline: String) -> String {
+        var s = """
+You tidy a live argument map of a spoken discussion. People glance at it during the talk to see which topics they have covered and which they haven't, so the top level must stay short and clear. Another model adds nodes as the talk goes; it can't see the whole map at once, so it leaves duplicates and clutter. You fix that with a few ops. You never delete anything.
+
+Ops (fill unused fields with "" or []):
+- group: put several existing nodes under a NEW thread. id: a new slug like "t-us-politics"; label: at most 5 words; parent: "" for the root, or an existing thread; members: the ids to move under it.
+- move: put a node under a better parent. id: the node; parent: its new parent.
+- relabel: give a node a clearer label (at most 6 words). Use it when two topics have near-identical labels, so they read differently, or to fix a vague label.
+
+Goals, in order:
+1. At most 6 threads directly under the root. Group related topics under a broader one rather than leaving many siblings. An off_track or tangent thread may stay at the top so drift stays visible.
+2. Only threads, open questions and gaps directly under the root. Move any claim there under the topic it belongs to.
+3. Two threads about the same subject: move one under the other (or group both), so the duplicate is folded in, not lost.
+4. Claims in the wrong topic: move them.
+5. central_question: return a better one if the current one is vague, wrong, or no longer covers the discussion; otherwise "".
+
+Prefer few, large-effect ops. Use only ids that appear in the map. Keep the order of discussion in mind: don't group topics that were discussed far apart unless they really are one subject.
+"""
+        let o = outline.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !o.isEmpty { s += "\n\nThe participants prepared this outline; its topics are the natural top level:\n<outline>\n\(o)\n</outline>" }
+        return s
+    }
+
     static func mapSystem(outline: String) -> String {
         var s = """
 You maintain a live argument map of a spoken discussion between 2-4 people. They glance at it while talking to see the big picture: which topics they have covered, which they haven't, where the discussion is now, and whether it has drifted off track. Afterwards they use it to review the discussion. It is an overview, not minutes: keep it coarse and short.
 
-You receive the current map and the transcript. Return only the CHANGES since the current map, as a list of ops. Return an empty ops list when nothing important changed.
+You receive the current map and the latest part of the transcript. Return only the CHANGES since the current map, as a list of ops. Return an empty ops list when nothing important changed.
 
 Ops:
 - add: a new node. Give every field. New ids are short slugs like "t-housing" or "c-rent-cap".
@@ -81,7 +104,7 @@ Structure (one tree under the root):
 - question: an important open question raised and left unresolved.
 - gap: something important nobody has raised (a missing counterargument, an unstated assumption). At most 3 in the whole map.
 
-Granularity: one node per distinct position or argument, not per sentence. When someone repeats or elaborates a point, update its summary instead of adding a node. Expect roughly one or two new nodes per minute of talk, and well under 80 nodes for an hour.
+Granularity: one node per distinct position, not per sentence. When someone repeats, elaborates or rebuts a point, update the existing node's summary instead of adding one. Add at most 2 nodes per update (extra adds are dropped): a new topic or position matters more than another reason. pro/con hang directly off a claim, never off another pro/con. Aim for about one new node per minute of talk and under 60 nodes for an hour.
 
 Outline: if there is an outline and the map is empty, first add each of its topics and sub-topics as threads with first_line 0. Those show as "not discussed yet" so people can see what is left. When the discussion reaches one, update its first_line to the line where it started.
 

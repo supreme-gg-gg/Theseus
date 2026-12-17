@@ -13,6 +13,13 @@ struct ClaudeClient: Sendable {
     /// and the whole transcript so far, so the next call only pays full price for the lines added since.
     static func blocks(_ input: PromptInput) -> [[String: Any]] {
         let cache: [String: Any] = ["type": "ephemeral"]
+        guard input.cache else {
+            if input.intro.isEmpty && input.stableLines.isEmpty && input.recentLines.isEmpty {
+                return [["type": "text", "text": input.task]]
+            }
+            return [["type": "text", "text": "\(input.intro)\n<transcript>\n\(input.stableLines)\(input.stableLines.isEmpty ? "" : "\n")\(input.recentLines)\n</transcript>"],
+                    ["type": "text", "text": input.task]]
+        }
         var out: [[String: Any]]
         if !input.stableLines.isEmpty {
             out = [

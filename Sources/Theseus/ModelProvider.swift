@@ -40,6 +40,7 @@ struct PromptInput {
     var stableLines: String   // older lines; changes only every 40 lines ("" if none)
     var recentLines: String   // the rest
     var task: String          // per-call instructions, after the transcript
+    var cache = true          // false for short windows that change every call: caching would only add write cost
 }
 
 struct ResearchResult: Sendable {
