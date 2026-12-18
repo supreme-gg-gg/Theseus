@@ -60,8 +60,13 @@ final class Session: ObservableObject {
     var disableMap = false
     /// The session is ending: the scheduler starts no new unprompted checks or map steps.
     private var winding = false
-    /// Opened from a past run: cards don't fade, so the run shows as it ended.
+    /// Opened from a past run: cards don't fade, so the run shows as it ended. Ends when a line is added.
     private(set) var isReview = false
+    /// Cards that were dismissed when the session was opened for review (review shows them all).
+    private var dismissedBeforeReview: Set<String> = []
+    /// Made by `create()` in this process: an empty one is removed on close.
+    private var createdHere = false
+    private var writeFailureReported = false
 
     // "Hey Theseus" plus common speech-recognition mishearings. The mishearings ("thesis", "these us") are
     // ordinary words, so they only count after "hey"; "hi" and "ok" need the exact name.
@@ -107,16 +112,15 @@ final class Session: ObservableObject {
         let f = DateFormatter()
         f.locale = Locale(identifier: "en_US_POSIX")   // 24-hour ids even where the phone uses a 12-hour clock
         f.dateFormat = "yyyy-MM-dd HH.mm.ss"
-        let id = f.string(from: Date())
-        let s = Session(meta: SessionMeta(id: id, title: title.isEmpty ? "Discussion \(id)" : title,
+        let stamp = f.string(from: Date())
+        // The suffix keeps two sessions started in the same second apart; ids still sort by time.
+        let id = stamp + "-" + UUID().uuidString.prefix(4).lowercased()
+        let s = Session(meta: SessionMeta(id: id, title: title.isEmpty ? "Discussion \(stamp)" : title,
                                           createdAt: clock.now(), outline: "", proactivity: .balanced),
                         dir: dir, clock: clock, config: config, tickInterval: tickInterval)
+        s.createdHere = true
         s.saveMeta()
         return s
-    }
-
-    static func open(id: String) -> Session? {
-        open(dir: root.appendingPathComponent(id, isDirectory: true))
     }
 
     /// Open a session folder anywhere, e.g. a command-line run in runs/<name>/.
@@ -131,25 +135,48 @@ final class Session: ObservableObject {
             // A half-written last line after a crash is simply skipped.
             s.lines = text.split(separator: "\n").compactMap { try? decoder.decode(TranscriptLine.self, from: Data($0.utf8)) }
         }
-        s.cards = Files.readJSON(dir.appendingPathComponent("cards.json"), as: [Card].self) ?? []
+        s.cards = s.loadSaved([Card].self, "cards.json") ?? []
         // Reviewing a past run: show every card it made, whether or not it had faded by the end.
-        if review { for i in s.cards.indices { s.cards[i].dismissed = false } }
-        s.map = Files.readJSON(dir.appendingPathComponent("map.json"), as: ArgumentMap.self) ?? ArgumentMap()
+        if review {
+            s.dismissedBeforeReview = Set(s.cards.filter(\.dismissed).map(\.id))
+            for i in s.cards.indices { s.cards[i].dismissed = false }
+        }
+        s.map = s.loadSaved(ArgumentMap.self, "map.json") ?? ArgumentMap()
+        s.usageByModel = s.loadSaved([String: Usage].self, "usage.json") ?? [:]
+        s.usage = s.usageByModel.values.reduce(Usage(), +)
         s.lastResearchLine = s.lines.count
         s.lastMapLine = s.lines.count
         return s
     }
 
-    static func list() -> [SessionMeta] {
-        let dirs = (try? FileManager.default.contentsOfDirectory(at: root, includingPropertiesForKeys: nil)) ?? []
-        return dirs.compactMap { Files.readJSON($0.appendingPathComponent("meta.json"), as: SessionMeta.self) }
-            .sorted { $0.createdAt > $1.createdAt }
+    /// A saved file that exists but can't be read is set aside as `<name>.bad`, so the next save doesn't
+    /// overwrite it, and reported in the status line.
+    private func loadSaved<T: Decodable>(_ type: T.Type, _ name: String) -> T? {
+        let url = dir.appendingPathComponent(name)
+        guard FileManager.default.fileExists(atPath: url.path) else { return nil }
+        if let value = Files.readJSON(url, as: type) { return value }
+        var bad = dir.appendingPathComponent(name + ".bad")
+        if FileManager.default.fileExists(atPath: bad.path) {
+            bad = dir.appendingPathComponent("\(name).\(Int(Date().timeIntervalSince1970)).bad")
+        }
+        try? FileManager.default.moveItem(at: url, to: bad)
+        reportError("\(name) couldn't be read, so the session opened without it. The file was kept as \(bad.lastPathComponent).")
+        return nil
     }
 
+    /// Stops the scheduler and saves the session list entry. An empty session this process created is removed.
     func close() {
-        if !lines.isEmpty { saveSummary() }
         timer?.invalidate()
         timer = nil
+        if !lines.isEmpty { saveSummary() }
+        else if createdHere { try? FileManager.default.removeItem(at: dir) }
+    }
+
+    /// A reviewed past session gets a new line: it is live again, so cards fade as usual.
+    private func continueLive() {
+        isReview = false
+        for i in cards.indices where dismissedBeforeReview.contains(cards[i].id) { cards[i].dismissed = true }
+        dismissedBeforeReview = []
     }
 
     // MARK: Inputs
@@ -199,9 +226,10 @@ final class Session: ObservableObject {
             askArmedUntil = nil
         }
 
+        if isReview { continueLive() }
         let line = TranscriptLine(n: lines.count + 1, at: clock.now(), text: text, source: source, ask: isAsk, speaker: speaker)
         lines.append(line)
-        Files.appendLine(line, to: dir.appendingPathComponent("transcript.jsonl"))
+        saved(Files.appendLine(line, to: dir.appendingPathComponent("transcript.jsonl")), "the transcript")
         onEvent?(.line(line))
 
         if let question {
@@ -591,11 +619,10 @@ final class Session: ObservableObject {
             if let route { entry["route"] = route; entry["active_topic"] = map.activeTopic ?? "" }
             if let data = try? JSONSerialization.data(withJSONObject: entry),
                let line = String(data: data, encoding: .utf8) {
-                Files.append(line + "\n", to: dir.appendingPathComponent("map-edits.jsonl"))
+                saved(Files.append(line + "\n", to: dir.appendingPathComponent("map-edits.jsonl")), "the map log")
             }
         }
-        Files.writeJSON(map, to: dir.appendingPathComponent("map.json"))
-        saveSummary()
+        saveMap()
         onEvent?(.map(map, upToLine: lines.count))
     }
 
@@ -729,8 +756,7 @@ final class Session: ObservableObject {
             default: break
             }
             map.nodes[i].cardId = card.id
-            Files.writeJSON(map, to: dir.appendingPathComponent("map.json"))
-            saveSummary()
+            saveMap()
         }
         mapDirty = true
     }
@@ -765,12 +791,16 @@ final class Session: ObservableObject {
         lastOkAt = clock.now()
     }
 
+    private func reportError(_ message: String) {
+        lastError = message
+        lastErrorAt = clock.now()
+        NSLog("[Theseus] %@", message)
+    }
+
     private func failed(_ error: Error, _ update: () -> Void) {
         update()
         let e = error as? LLMError
-        lastError = e?.message ?? error.localizedDescription
-        lastErrorAt = clock.now()
-        NSLog("[Theseus] %@", lastError ?? "")
+        reportError(e?.message ?? error.localizedDescription)
         switch e?.kind {
         case .rateLimit: backoffUntil = clock.now().addingTimeInterval(30)
         case .auth, .noCredentials: backoffUntil = clock.now().addingTimeInterval(60)
@@ -781,18 +811,26 @@ final class Session: ObservableObject {
     private func record(_ u: Usage, model: String) {
         usage = usage + u
         usageByModel[model] = (usageByModel[model] ?? Usage()) + u
+        saved(Files.writeJSON(usageByModel, to: dir.appendingPathComponent("usage.json")), "the usage")
         saveSummary()   // keeps the cost in summary.json current
     }
 
     /// Estimated spend so far, in US$.
     var estimatedCost: Double { usageByModel.values.reduce(0) { $0 + $1.cost } }
 
-    func saveMeta() { Files.writeJSON(meta, to: dir.appendingPathComponent("meta.json")); saveSummary() }
-    private func saveCards() { Files.writeJSON(cards, to: dir.appendingPathComponent("cards.json")); saveSummary() }
+    /// Reports the first failed write of the session (a full disk, a folder that went away) in the status line.
+    private func saved(_ ok: Bool, _ what: String) {
+        guard !ok, !writeFailureReported else { return }
+        writeFailureReported = true
+        reportError("Couldn't save \(what) to \(dir.path). Check that the disk has space.")
+    }
+
+    func saveMeta() { saved(Files.writeJSON(meta, to: dir.appendingPathComponent("meta.json")), "the session"); saveSummary() }
+    private func saveCards() { saved(Files.writeJSON(cards, to: dir.appendingPathComponent("cards.json")), "the cards"); saveSummary() }
+    private func saveMap() { saved(Files.writeJSON(map, to: dir.appendingPathComponent("map.json")), "the map"); saveSummary() }
     /// The session list's entry (summary.json): title, length, topics, card count.
     private func saveSummary() {
-        Files.writeJSON(SessionSummary.make(meta: meta, lines: lines, cards: cards, map: map, dir: dir, cost: estimatedCost),
-                        to: dir.appendingPathComponent("summary.json"))
+        saved(Files.writeJSON(summary, to: dir.appendingPathComponent("summary.json")), "the session summary")
     }
     var summary: SessionSummary { SessionSummary.make(meta: meta, lines: lines, cards: cards, map: map, dir: dir, cost: estimatedCost) }
     var recap: Recap { Recap.make(meta: meta, lines: lines, cards: cards, map: map) }

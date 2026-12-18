@@ -69,10 +69,10 @@ struct SessionSummary: Codable, Identifiable, Hashable {
         return s
     }
 
-    /// Every session under a library folder, newest first.
+    /// Every session under a library folder that has something in it, newest first.
     static func all(in root: URL) -> [SessionSummary] {
         let dirs = (try? FileManager.default.contentsOfDirectory(at: root, includingPropertiesForKeys: nil)) ?? []
-        return dirs.compactMap { load(dir: $0) }.sorted { $0.createdAt > $1.createdAt }
+        return dirs.compactMap { load(dir: $0) }.filter { $0.lines > 0 }.sorted { $0.createdAt > $1.createdAt }
     }
 
     func matches(_ query: String) -> Bool {

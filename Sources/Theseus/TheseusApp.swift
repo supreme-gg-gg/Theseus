@@ -114,8 +114,13 @@ final class AppModel: ObservableObject {
         if let i = args.firstIndex(of: "--open"), i + 1 < args.count,
            let s = Session.open(dir: URL(fileURLWithPath: args[i + 1]).standardizedFileURL, review: true) {
             session = s
+        } else if let last = SessionSummary.all(in: Session.root).first, Date().timeIntervalSince(last.updatedAt) < 30 * 60,
+                  let s = Session.open(dir: URL(fileURLWithPath: last.path)) {
+            // Relaunched in the middle of a conversation (after a quit or a crash): carry on with it.
+            session = s
         } else {
-            session = Session.list().first.flatMap { Session.open(id: $0.id) } ?? Session.create()
+            // Otherwise a fresh session; past ones are in the sidebar, and Listen continues one that is opened.
+            session = Session.create()
         }
         transcriber.onUtterance = { [weak self] text, source, speaker in
             self?.session.addUtterance(text, source: source, speaker: speaker)

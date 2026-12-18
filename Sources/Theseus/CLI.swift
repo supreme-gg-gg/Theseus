@@ -16,7 +16,8 @@ enum CLI {
     Usage:
       theseus replay <file> [options]
           <file>                .txt/.md (one utterance per line) or an audio file
-          --out DIR             where to write the run (default: runs/<name>-<timestamp>)
+          --out DIR             where to write the run (default: runs/<name>-<timestamp>); replaces a previous run there
+          --force               replace --out even if it isn't a previous run
           --model M             research model (default: claude-opus-5-5)
           --map-model M         argument map and triage model (default: claude-haiku-5-5)
           --card-model M        unprompted-card model (default: the research model; claude-sonnet-5-5 with --profile short)
@@ -145,7 +146,7 @@ enum CLI {
 
     @MainActor
     static func replay(_ args: [String]) async throws -> Int32 {
-        let o = try parse(args, switches: ["quiet", "no-map"])
+        let o = try parse(args, switches: ["quiet", "no-map", "force"])
         guard let path = o.positional.first else { print(usage); return 2 }
         loadEnv(o)
         let quiet = o.switches.contains("quiet")
@@ -188,7 +189,14 @@ enum CLI {
             return f.string(from: Date())
         }()
         let outDir = URL(fileURLWithPath: o.value("out") ?? "runs/\(input.deletingPathExtension().lastPathComponent)-\(stamp)")
-        try? FileManager.default.removeItem(at: outDir)
+        // Replace a previous run, but never some other folder given by mistake.
+        if let contents = try? FileManager.default.contentsOfDirectory(atPath: outDir.path), !contents.isEmpty {
+            guard contents.contains("meta.json") || o.switches.contains("force") else {
+                print("\(outDir.path) already exists and isn't a previous run (no meta.json). Pick another --out, or pass --force to replace it.")
+                return 2
+            }
+            try FileManager.default.removeItem(at: outDir)
+        }
         try FileManager.default.createDirectory(at: outDir, withIntermediateDirectories: true)
 
         let manual = ManualClock()

@@ -200,12 +200,11 @@ final class PhoneModel: ObservableObject {
             await session.finishMap()
             session.close()
             liveCancellables = []
-            let summary = SessionSummary.load(dir: session.dir)
             live = nil
             ending = false
             refreshLibrary()
-            if !session.lines.isEmpty { recapFor = summary }
-            else { try? FileManager.default.removeItem(at: session.dir); refreshLibrary() }
+            // An empty chat removed itself on close; otherwise open its recap.
+            if !session.lines.isEmpty { recapFor = SessionSummary.load(dir: session.dir) }
             #if DEBUG
             // tools/ios-sim.sh waits for this marker.
             if Self.argument("-endAfterReplay") != nil || Self.argument("-endAfter") != nil {

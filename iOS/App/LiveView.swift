@@ -67,6 +67,9 @@ struct LiveView: View {
             }
             ForEach(cards) { card in
                 PhoneCardView(card: card).onTapGesture { openCard = card }
+                    .contextMenu {
+                        Button { session.dismiss(card.id) } label: { Label("Hide", systemImage: "eye.slash") }
+                    }
                     .transition(.move(edge: .top).combined(with: .opacity))
             }
         }

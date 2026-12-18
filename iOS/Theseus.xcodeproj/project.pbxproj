@@ -189,7 +189,7 @@
 					"$(inherited)",
 					"@executable_path/Frameworks",
 				);
-				MARKETING_VERSION = 0.5;
+				MARKETING_VERSION = 0.5.0;
 				PRODUCT_BUNDLE_IDENTIFIER = "app.theseus.phone";
 				PRODUCT_NAME = Theseus;
 				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
@@ -218,7 +218,7 @@
 					"$(inherited)",
 					"@executable_path/Frameworks",
 				);
-				MARKETING_VERSION = 0.5;
+				MARKETING_VERSION = 0.5.0;
 				PRODUCT_BUNDLE_IDENTIFIER = "app.theseus.phone";
 				PRODUCT_NAME = Theseus;
 				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
