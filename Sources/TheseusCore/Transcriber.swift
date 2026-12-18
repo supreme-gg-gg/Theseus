@@ -1,6 +1,8 @@
 import AVFoundation
 import Combine
+#if os(macOS)
 import CoreAudio
+#endif
 import CoreMedia
 import Foundation
 import Speech
@@ -54,10 +56,10 @@ final class Transcriber: ObservableObject {
     /// A transcriber module for the closest supported English locale, with its model installed.
     nonisolated static func makeModule(live: Bool) async throws -> SpeechTranscriber {
         guard SpeechTranscriber.isAvailable else {
-            throw LLMError(kind: .api, message: "On-device speech transcription isn't available on this Mac.")
+            throw LLMError(kind: .api, message: "On-device speech transcription isn't available on this device.")
         }
         guard let locale = await SpeechTranscriber.supportedLocale(equivalentTo: locale) else {
-            throw LLMError(kind: .api, message: "English speech transcription isn't supported on this Mac.")
+            throw LLMError(kind: .api, message: "English speech transcription isn't supported on this device.")
         }
         let module = SpeechTranscriber(locale: locale, transcriptionOptions: [],
                                        reportingOptions: live ? [.volatileResults, .fastResults] : [],
@@ -77,10 +79,19 @@ final class Transcriber: ObservableObject {
     // MARK: Mic
 
     static func requestMicPermission() async -> String? {
+        #if os(macOS)
         let mic = await AVCaptureDevice.requestAccess(for: .audio)
         return mic ? nil : "Microphone access isn't allowed. Turn it on in System Settings → Privacy & Security → Microphone."
+        #else
+        let mic = await AVAudioApplication.requestRecordPermission()
+        return mic ? nil : "Microphone access isn't allowed. Turn it on in Settings → Privacy & Security → Microphone."
+        #endif
     }
 
+    /// Set by the iPhone app: configures and activates the audio session before the engine starts.
+    static var prepareAudioSession: (() throws -> Void)?
+
+    #if os(macOS)
     static var inputDeviceName: String? {
         let args = CommandLine.arguments
         if let i = args.firstIndex(of: "--input-device"), i + 1 < args.count { return args[i + 1] }
@@ -142,6 +153,7 @@ final class Transcriber: ObservableObject {
         }
         return out
     }
+    #endif
 
     /// How the hosts are recorded (Settings → Microphones).
     enum MicSetup: String, CaseIterable, Identifiable {
@@ -190,8 +202,10 @@ final class Transcriber: ObservableObject {
         state = .starting
         if let problem = await Self.requestMicPermission() { state = .error(problem); return }
         do {
+            try Self.prepareAudioSession?()
             let engine = AVAudioEngine()
             let input = engine.inputNode
+            #if os(macOS)
             // `--input-device "<name>"` (or the inputDevice setting) listens to another input, such as
             // a USB interface or the BlackHole loopback used to feed test audio in as if it were live.
             if let name = Self.inputDeviceName {
@@ -201,6 +215,7 @@ final class Transcriber: ObservableObject {
                 }
                 try input.auAudioUnit.setDeviceID(id)
             }
+            #endif
             let micFormat = input.outputFormat(forBus: 0)
             guard micFormat.sampleRate > 0, micFormat.channelCount > 0 else {
                 state = .error("No microphone input found.")

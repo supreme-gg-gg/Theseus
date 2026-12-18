@@ -134,7 +134,7 @@ extension ArgumentMap {
         return (archive ?? []).filter { al[$0.id] == id }.sorted { $0.firstLine < $1.firstLine }
     }
 
-    func applyingMerge(_ dto: MapMergeDTO, topic: String, atLine: Int) -> ArgumentMap {
+    func applyingMerge(_ dto: MapMergeDTO, topic: String, atLine: Int, maxGaps: Int = 2) -> ArgumentMap {
         var m = self
         func clean(_ s: String?) -> String { (s ?? "").trimmingCharacters(in: .whitespacesAndNewlines) }
         let aliases = m.aliases ?? [:]
@@ -183,7 +183,7 @@ extension ArgumentMap {
                 for j in m.nodes.indices where members.contains(m.nodes[j].id) { m.nodes[j].parent = id }
                 if m.activeTopic == topic, m.subtree(id).contains(m.currentNodeId) { m.activeTopic = id }
             case "gap":
-                guard gaps < 2, clean(op.label).count >= 3, !id.isEmpty, m.node(id) == nil else { continue }
+                guard gaps < maxGaps, clean(op.label).count >= 3, !id.isEmpty, m.node(id) == nil else { continue }
                 let parent = scope.contains(target) ? target : topic
                 m.nodes.append(MapNode(id: id, parent: parent, type: .gap, label: clean(op.label), summary: "",
                                        drift: .onTrack, evidence: .none, cardId: "", branchedFrom: "", firstLine: 0))

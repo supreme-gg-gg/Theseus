@@ -1,0 +1,131 @@
+import SwiftUI
+
+/// Home: one big Listen button, then past chats grouped by day, newest first.
+struct HomeView: View {
+    @EnvironmentObject var app: PhoneModel
+    @State private var query = ""
+    @State private var path: [SessionSummary] = []
+    @State private var transcripts: [String: String] = [:]
+
+    var body: some View {
+        NavigationStack(path: $path) {
+            List {
+                Section {
+                    ListenButton()
+                        .frame(maxWidth: .infinity)
+                        .listRowBackground(Color.clear)
+                        .listRowInsets(EdgeInsets(top: 24, leading: 0, bottom: 24, trailing: 0))
+                }
+                if app.library.isEmpty {
+                    Section {
+                        Text("Your chats appear here after you tap End: a one-screen recap, the topics, cards and transcript.")
+                            .font(.subheadline)
+                            .foregroundStyle(.secondary)
+                    }
+                }
+                ForEach(groups, id: \.day) { group in
+                    Section(group.title) {
+                        ForEach(group.items) { s in
+                            NavigationLink(value: s) { SessionRow(summary: s) }
+                                .swipeActions {
+                                    Button(role: .destructive) { app.delete(s) } label: { Label("Delete", systemImage: "trash") }
+                                }
+                        }
+                    }
+                }
+            }
+            .navigationTitle("Theseus")
+            .searchable(text: $query, prompt: "Search titles, topics, transcripts")
+            .navigationDestination(for: SessionSummary.self) { s in SessionDetailView(summary: s) }
+            .toolbar {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button { app.settingsReason = nil; app.showSettings = true } label: { Image(systemName: "gearshape") }
+                        .accessibilityLabel("Settings")
+                }
+            }
+            .onChange(of: app.recapFor) { _, s in
+                if let s { path = [s]; app.recapFor = nil }
+            }
+            .refreshable { app.refreshLibrary() }
+        }
+    }
+
+    private struct Group { var day: Date; var title: String; var items: [SessionSummary] }
+
+    private var filtered: [SessionSummary] {
+        let q = query.trimmingCharacters(in: .whitespaces).lowercased()
+        guard !q.isEmpty else { return app.library }
+        return app.library.filter { $0.matches(q) || transcript($0).contains(q) }
+    }
+
+    private func transcript(_ s: SessionSummary) -> String {
+        if let t = transcripts[s.path] { return t }
+        let t = ((try? String(contentsOf: URL(fileURLWithPath: s.path).appendingPathComponent("transcript.jsonl"), encoding: .utf8)) ?? "")
+            .lowercased()
+        DispatchQueue.main.async { transcripts[s.path] = t }
+        return t
+    }
+
+    private var groups: [Group] {
+        let cal = Calendar.current
+        let byDay = Dictionary(grouping: filtered) { cal.startOfDay(for: $0.createdAt) }
+        return byDay.keys.sorted(by: >).map { day in
+            let title: String
+            if cal.isDateInToday(day) { title = "Today" }
+            else if cal.isDateInYesterday(day) { title = "Yesterday" }
+            else { title = day.formatted(.dateTime.weekday(.wide).month().day()) }
+            return Group(day: day, title: title, items: byDay[day]!.sorted { $0.createdAt > $1.createdAt })
+        }
+    }
+}
+
+struct ListenButton: View {
+    @EnvironmentObject var app: PhoneModel
+
+    var body: some View {
+        VStack(spacing: 12) {
+            Button { app.startListening() } label: {
+                Image(systemName: "waveform")
+                    .font(.system(size: 44, weight: .semibold))
+                    .foregroundStyle(.white)
+                    .frame(width: 132, height: 132)
+                    .background(Circle().fill(Color.accentColor.gradient))
+                    .shadow(color: Color.accentColor.opacity(0.35), radius: 14, y: 6)
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Listen")
+            Text("Listen").font(.title3.weight(.semibold))
+            Text(app.hasKey ? "Tap when the conversation starts. Only text is kept, never audio."
+                            : "Add your Claude API key in Settings first.")
+                .font(.footnote)
+                .foregroundStyle(.secondary)
+                .multilineTextAlignment(.center)
+                .padding(.horizontal, 32)
+        }
+    }
+}
+
+struct SessionRow: View {
+    var summary: SessionSummary
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 3) {
+            Text(summary.displayTitle).font(.body.weight(.medium)).lineLimit(2)
+            HStack(spacing: 6) {
+                Text(summary.createdAt.formatted(date: .omitted, time: .shortened))
+                Text("·")
+                Text("\(max(1, Int(summary.minutes.rounded()))) min")
+                if summary.cards > 0 { Text("·"); Text(summary.cards == 1 ? "1 card" : "\(summary.cards) cards") }
+            }
+            .font(.caption)
+            .foregroundStyle(.secondary)
+            if !summary.topics.isEmpty {
+                Text(summary.topics.prefix(3).joined(separator: " · "))
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+            }
+        }
+        .padding(.vertical, 2)
+    }
+}

@@ -1,0 +1,251 @@
+import SwiftUI
+
+/// A past chat: the recap on top, then the full map, all cards and the transcript. Rename, delete, share.
+struct SessionDetailView: View {
+    @EnvironmentObject var app: PhoneModel
+    let summary: SessionSummary
+    @State private var session: Session?
+    @State private var tab: Tab = .recap
+    @State private var renaming = false
+    @State private var newTitle = ""
+    @State private var confirmDelete = false
+    @Environment(\.dismiss) private var dismiss
+
+    enum Tab: String, CaseIterable, Identifiable { case recap = "Recap", map = "Map", cards = "Cards", transcript = "Transcript"; var id: String { rawValue } }
+
+    var body: some View {
+        Group {
+            if let session {
+                VStack(spacing: 0) {
+                    Picker("View", selection: $tab) {
+                        ForEach(Tab.allCases) { Text($0.rawValue).tag($0) }
+                    }
+                    .pickerStyle(.segmented)
+                    .padding(.horizontal, 16)
+                    .padding(.vertical, 8)
+                    switch tab {
+                    case .recap: RecapView(recap: recap(session))
+                    case .map: ReadOnlyMapView(map: session.map)
+                    case .cards: CardsListView(cards: session.cards)
+                    case .transcript: TranscriptView(session: session)
+                    }
+                }
+            } else {
+                ContentUnavailableView("Couldn't open this chat", systemImage: "exclamationmark.triangle")
+            }
+        }
+        .navigationTitle(title)
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            ToolbarItem(placement: .topBarTrailing) {
+                Menu {
+                    if let session { ShareLink(item: recap(session).markdown, subject: Text(title)) { Label("Share recap", systemImage: "square.and.arrow.up") } }
+                    Button { newTitle = title; renaming = true } label: { Label("Rename", systemImage: "pencil") }
+                    Button(role: .destructive) { confirmDelete = true } label: { Label("Delete", systemImage: "trash") }
+                } label: { Image(systemName: "ellipsis.circle") }
+            }
+        }
+        .alert("Rename chat", isPresented: $renaming) {
+            TextField("Title", text: $newTitle)
+            Button("Cancel", role: .cancel) {}
+            Button("Save") { app.rename(summary, to: newTitle); reload() }
+        }
+        .confirmationDialog("Delete this chat?", isPresented: $confirmDelete, titleVisibility: .visible) {
+            Button("Delete", role: .destructive) { app.delete(summary); dismiss() }
+        } message: { Text("Its recap, cards and transcript are removed from this phone.") }
+        .onAppear {
+            reload()
+            if let t = app.initialTab, let tab = Tab.allCases.first(where: { $0.rawValue.lowercased() == t }) { self.tab = tab }
+            app.initialTab = nil
+        }
+        .onDisappear { session?.close() }
+    }
+
+    private var title: String {
+        guard let s = session else { return summary.displayTitle }
+        return SessionSummary.make(meta: s.meta, lines: s.lines, cards: s.cards, map: s.map, dir: s.dir).displayTitle
+    }
+
+    private func reload() {
+        session?.close()
+        session = Session.open(dir: URL(fileURLWithPath: summary.path), review: true)
+    }
+
+    private func recap(_ s: Session) -> Recap { Recap.make(meta: s.meta, lines: s.lines, cards: s.cards, map: s.map) }
+}
+
+/// The one-screen recap: central question, topics in order with where they ended up, open gaps and the cards.
+struct RecapView: View {
+    let recap: Recap
+
+    var body: some View {
+        List {
+            Section {
+                VStack(alignment: .leading, spacing: 6) {
+                    Text(recap.title).font(.title2.weight(.bold))
+                    Text("\(recap.date.formatted(date: .abbreviated, time: .shortened)) · \(max(1, Int(recap.minutes.rounded()))) min")
+                        .font(.subheadline).foregroundStyle(.secondary)
+                    if !recap.centralQuestion.isEmpty && recap.centralQuestion != recap.title && recap.centralQuestion != "Discussion" {
+                        Text(recap.centralQuestion).font(.body).padding(.top, 4)
+                    }
+                }
+                .padding(.vertical, 4)
+            }
+            if recap.topics.isEmpty {
+                Section { Text("No topics were mapped in this chat.").foregroundStyle(.secondary) }
+            }
+            ForEach(recap.topics) { t in
+                Section {
+                    VStack(alignment: .leading, spacing: 6) {
+                        HStack {
+                            Text(t.label).font(.headline)
+                            if t.drift == .tangent { Text("Tangent").font(.caption).foregroundStyle(.secondary) }
+                        }
+                        if !t.summary.isEmpty { Text(t.summary).font(.subheadline) }
+                        ForEach(t.agreed, id: \.self) { RecapPoint(symbol: "checkmark.circle.fill", color: .green, text: $0) }
+                        ForEach(t.contested, id: \.self) { RecapPoint(symbol: "arrow.left.arrow.right.circle", color: .orange, text: $0) }
+                        ForEach(t.open, id: \.self) { RecapPoint(symbol: "questionmark.circle", color: .blue, text: $0) }
+                        ForEach(t.gaps, id: \.self) { RecapPoint(symbol: "circle.dashed", color: .secondary, text: "Not explored: \($0)") }
+                    }
+                    .padding(.vertical, 4)
+                }
+            }
+            if recap.unsettledCount > 0 || recap.topics.contains(where: { !$0.gaps.isEmpty }) {
+                Section {
+                    Text(followUpLine).font(.footnote).foregroundStyle(.secondary)
+                }
+            }
+            if !recap.checked.isEmpty {
+                Section("Checked") {
+                    ForEach(recap.checked) { c in
+                        VStack(alignment: .leading, spacing: 3) {
+                            HStack { Text(c.headline).font(.subheadline.weight(.medium)); Spacer(); VerdictChip(verdict: c.verdict) }
+                            if let u = c.url, let url = URL(string: u) {
+                                Link(hostName(u), destination: url).font(.caption)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        .listStyle(.insetGrouped)
+    }
+
+    private var followUpLine: String {
+        let gaps = recap.topics.reduce(0) { $0 + $1.gaps.count }
+        var parts: [String] = []
+        if recap.unsettledCount > 0 { parts.append(recap.unsettledCount == 1 ? "1 point is still unsettled" : "\(recap.unsettledCount) points are still unsettled") }
+        if gaps > 0 { parts.append(gaps == 1 ? "1 question nobody explored" : "\(gaps) questions nobody explored") }
+        return parts.joined(separator: ", ") + ": worth picking up next time."
+    }
+}
+
+struct RecapPoint: View {
+    var symbol: String
+    var color: Color
+    var text: String
+    var body: some View {
+        HStack(alignment: .firstTextBaseline, spacing: 6) {
+            Image(systemName: symbol).foregroundStyle(color).font(.caption)
+            Text(text).font(.footnote)
+        }
+    }
+}
+
+/// The whole map after the chat, read-only: drag to pan, pinch to zoom, tap a node for its summary.
+struct ReadOnlyMapView: View {
+    let map: ArgumentMap
+    @State private var selected: String?
+    @State private var zoom: CGFloat = 0.8
+    @State private var expanded: Set<String> = []
+    @State private var collapsedByUser: Set<String> = []
+
+    var body: some View {
+        if map.nodes.isEmpty {
+            ContentUnavailableView("No map", systemImage: "point.3.connected.trianglepath.dotted",
+                                   description: Text("This chat was too short to map."))
+        } else {
+            ZStack(alignment: .bottom) {
+                MapCanvas(map: map, collapsed: collapsed, selected: $selected, zoom: $zoom, fitRequest: 0) { id, wasCollapsed in
+                    if wasCollapsed { collapsedByUser.remove(id); expanded.insert(id) }
+                    else { expanded.remove(id); collapsedByUser.insert(id) }
+                }
+                if let id = selected, let n = map.node(id) {
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text(n.label).font(.headline)
+                        if !n.summary.isEmpty { Text(n.summary).font(.subheadline) }
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(12)
+                    .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 12))
+                    .padding(12)
+                    .onTapGesture { selected = nil }
+                }
+            }
+        }
+    }
+
+    /// After the chat nothing is "current": every topic starts folded except what the user opened.
+    private var collapsed: Set<String> {
+        var out = Set<String>()
+        for t in map.topics where !map.children(of: t.id).isEmpty { out.insert(t.id) }
+        return out.subtracting(expanded).union(collapsedByUser)
+    }
+}
+
+struct CardsListView: View {
+    let cards: [Card]
+    @State private var open: Card?
+
+    var body: some View {
+        ScrollView {
+            LazyVStack(spacing: 10) {
+                if cards.isEmpty { Text("No cards in this chat.").foregroundStyle(.secondary).padding(.top, 40) }
+                ForEach(cards.sorted { $0.createdAt < $1.createdAt }) { c in
+                    PhoneCardView(card: c).onTapGesture { open = c }
+                }
+            }
+            .padding(16)
+        }
+        .background(Color(.systemGroupedBackground))
+        .sheet(item: $open) { CardDetailView(card: $0) }
+    }
+}
+
+struct TranscriptView: View {
+    @ObservedObject var session: Session
+    @State private var renaming: String?
+    @State private var name = ""
+
+    var body: some View {
+        List(session.lines) { line in
+            VStack(alignment: .leading, spacing: 2) {
+                HStack(spacing: 6) {
+                    if let sp = line.speaker {
+                        Button(session.displayName(sp)) { renaming = sp; name = session.displayName(sp) }
+                            .font(.caption.weight(.semibold))
+                            .buttonStyle(.borderless)
+                            .foregroundStyle(SpeakerColor.of(sp))
+                    }
+                    Text(line.at.formatted(date: .omitted, time: .shortened)).font(.caption2).foregroundStyle(.tertiary)
+                    if line.ask { Image(systemName: "questionmark.bubble").font(.caption2).foregroundStyle(.tint) }
+                }
+                Text(line.text).font(.subheadline)
+            }
+        }
+        .listStyle(.plain)
+        .alert("Name this speaker", isPresented: Binding(get: { renaming != nil }, set: { if !$0 { renaming = nil } })) {
+            TextField("Name", text: $name)
+            Button("Cancel", role: .cancel) { renaming = nil }
+            Button("Save") { if let sp = renaming { session.nameSpeaker(sp, as: name) }; renaming = nil }
+        } message: { Text("Used everywhere in this chat, including the recap.") }
+    }
+}
+
+enum SpeakerColor {
+    static func of(_ speaker: String) -> Color {
+        let palette: [Color] = [.blue, .orange, .purple, .teal, .pink, .green]
+        let n = speaker.unicodeScalars.reduce(0) { $0 &+ Int($1.value) }
+        return palette[n % palette.count]
+    }
+}

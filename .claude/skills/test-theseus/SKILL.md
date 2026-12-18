@@ -18,6 +18,7 @@ Pick the tiers from the request:
 | A map or prompt change worth benchmarking | Tier 1 with `FULL=1` (~45 min, ~$5): ask first |
 | A release candidate | Tiers 1 (`FULL=1`), 2 and 3 (`make test-live-long`, ~42 min, ~$1.50): ask first |
 | Only the live path (audio, UI, speakers) | Tier 2 |
+| A change to the iPhone app, or to the engine it shares | Tier 1, then tier 1b (`make test-ios`): look at the screenshots in `runs/test-ios-<stamp>/` |
 
 Ask the user before anything over about $1 or 15 minutes, unless they already asked for that tier.
 Don't run two tiers at once: they compete for CPU and the live app starts slowly under load.
@@ -44,6 +45,7 @@ Run each tier in the background and wait for it to finish; don't poll.
 make test-replay            # FULL=1 for the scored benchmarks
 make test-live              # SPEED=1.5 by default
 make test-live-long         # release candidates only
+make test-ios               # iPhone app in the Simulator: FILE=<transcript> to replay another one
 ```
 
 Outputs: `runs/test-<stamp>/REPORT.md` (tier 1) and `runs/test-live-<stamp>/REPORT.md`,

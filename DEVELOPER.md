@@ -13,6 +13,7 @@ Everything goes through `make`. Run `make` alone to list the targets.
 | `make library` | Open the app with `runs/` as its session library, to browse all runs. |
 | `make replay FILE=<file> [OUT=<dir>] [ARGS="…"]` | Replay a transcript or recording (below). |
 | `make score RUN=<dir> REF=<reference.md>` | Score a run's map against a reference tree (below). |
+| `make ios` | Build the iPhone app for the Simulator (below). |
 | `make icon` | Rebuild `Resources/AppIcon.icns` from `Resources/Icon/AppIcon-1024.png`. |
 | `make clean` | Remove build outputs. Keeps `runs/`. |
 
@@ -36,6 +37,14 @@ sox clip-1.5x.wav -t coreaudio "BlackHole 2ch"
 ffmpeg -framerate 2 -i /tmp/frames/f%05d.png -i clip-1.5x.wav -c:v libx264 -pix_fmt yuv420p -shortest demo.mp4
 ```
 
+## iPhone app
+
+`iOS/Theseus.xcodeproj` builds the iPhone app (iOS 27, portrait). It compiles the shared engine in `Sources/TheseusCore` and `Sources/SharedUI` together with its own screens in `iOS/App`; the folders are synchronised, so a new file in any of them is picked up without editing the project. FluidAudio comes in as a Swift package. The phone runs the engine with the short-chat profile (`EngineProfile.shortChat` in `ModelProvider.swift`): quicker map steps, unprompted cards on Sonnet with one search, no periodic regrouping, a final global pass at End, and a $1 per-chat ceiling on unprompted cards.
+
+- **Simulator:** `make ios` builds; `make test-ios [FILE=transcript.txt]` replays a transcript through the live screen, ends the chat and saves screenshots of every screen to `runs/test-ios-<stamp>/` with the session folder. The Simulator has no on-device speech recognition, so listening and speaker labels need a real iPhone.
+- **Your iPhone:** open `iOS/Theseus.xcodeproj` in Xcode, pick your team under Signing & Capabilities, choose the phone and Run. Turn on Developer Mode on the phone (Settings → Privacy & Security). The API key is pasted in the app's Settings and kept in the phone's Keychain.
+- **Debug launch arguments** (Debug builds only): `-replay <file>` plays a transcript into a new chat, `-replaySpeed N`, `-endAfterReplay`; `-showSettings`; `-openLatest recap|map|cards|transcript`; `-library <dir>`. The key can come from `ANTHROPIC_API_KEY` in the launch environment (`SIMCTL_CHILD_ANTHROPIC_API_KEY` with `simctl launch`), which `tools/ios-sim.sh` does from `.env`.
+
 ## Credentials
 
 The app looks for a Claude credential in this order: the key saved in Settings (Keychain), `ANTHROPIC_API_KEY` in the environment, then an `ant auth login` sign-in. Settings shows which one is in use.
@@ -51,6 +60,7 @@ Testing has four tiers. Run them in order: each one is slower and costs more tha
 | 1. Replay | `make test-replay` | The engine on two transcripts, headless: cards, map, cost, failed calls. `FULL=1` adds the two long benchmarks and scores their maps against the reference trees. | ~5 min, ~$0.30 (`FULL=1`: ~45 min, ~$5) |
 | 2. Short live | `make test-live` | 6 minutes of a real debate at 1.5x through the app's microphone path, with a screen recording: speech recognition, speaker labels, line length, card latency, focus mode, the map in the window. | ~6 min, ~$0.20 |
 | 3. Long live | `make test-live-long` | The same over 60 minutes of talk (40 at 1.5x): cost per hour, central-question stability, map size over time. Before a release only. | ~42 min, ~$1.50 |
+| 1b. iPhone replay | `make test-ios` | The same engine with the short-chat profile, through the iPhone app in the Simulator: live screen, recap, map, cards and transcript tabs, as screenshots. | ~3 min, ~$0.20 |
 | 4. Human | The checklist at the end of every report | Two people record a real conversation with the Mac's own mic and note what to fix next. After tiers 1–3 pass. | 30 min |
 
 **Release targets** (checked in the report; set in `TARGETS` at the top of `tools/test-report.py`): at most $2 per hour of talk; no failed model calls; live median card latency at most 45 s; live median line at most 60 words; the central question changes at most once per 10 minutes of talk; no low-confidence unprompted cards. The map score from `FULL=1` (coverage, wrong nodes, wordiness) has no hard target yet: compare it with the previous version in the progress tracker.
@@ -134,7 +144,9 @@ Mic ─► SpeechAnalyzer (on-device) ─────────► utterance o
 
 The map and card design is in [docs/design.md](docs/design.md).
 
-## Code layout (`Sources/Theseus/`)
+## Code layout
+
+`Sources/TheseusCore/` is the engine, shared by the Mac and iPhone apps (no AppKit or UIKit). `Sources/SharedUI/` is SwiftUI shared by both (the map canvas). `Sources/Theseus/` is the Mac app and CLI; `iOS/App/` is the iPhone app.
 
 | File | What it does |
 |---|---|
@@ -142,16 +154,18 @@ The map and card design is in [docs/design.md](docs/design.md).
 | `PromptText.swift`, `Prompts.swift` | All prompt text, the `show_cards` tool and the map schemas. **Edit these to change behaviour.** |
 | `MapEngine.swift` | Applies map edits, merges, splits, folds and aliases. |
 | `Models.swift` | Data types, proactivity pacing, map limits. |
-| `ModelProvider.swift` | Model choice, engine settings, pricing, `.env` loading. |
+| `ModelProvider.swift` | Model choice, engine settings, the Mac and short-chat profiles (`EngineProfile`), pricing, `.env` loading. |
 | `ClaudeClient.swift` | Claude HTTP client: search, cards, JSON output, caching, retries, credentials. |
 | `Transcriber.swift` | Mic and audio files through SpeechAnalyzer, one recognizer per mic channel, utterance and sentence splitting, audio replay. |
 | `Speakers.swift` | On-device speaker labels for a shared mic (FluidAudio Sortformer). |
 | `CLI.swift`, `MapScore.swift` | `replay`, `transcribe` and `score` commands. |
-| `Recap.swift` | Session list entries and the recap. No AppKit, so iOS can share it. |
+| `Recap.swift` | Session list entries and the recap. |
+| `Shared.swift` | Keychain, `.env`-style replay text parsing and small helpers. |
 | `LibraryView.swift` | Session sidebar and recap sheet. |
-| `ArgumentMapView.swift` | Tree layout, collapse rules, pan/zoom canvas, node inspector. |
+| `ArgumentMapView.swift` (Mac), `SharedUI/MapCanvas.swift` | The map panel and node inspector; the tree layout, collapse rules and pan/zoom canvas shared with the phone. |
+| `iOS/App/` | The iPhone app: Home and library, Live, recap and session detail, Settings, audio session and the debug replay input. |
 | `RootView.swift`, `CardsView.swift`, `TranscriptPanel.swift`, `TheseusApp.swift` | Window, toolbar, cards, transcript, Settings, menus. |
-| `Support.swift` | Keychain and small helpers. |
+| `Support.swift` | The Mac's global hotkey. |
 
 ## Developer-only UI (remove before a real release)
 

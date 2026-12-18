@@ -211,21 +211,26 @@ actor Credentials {
     func current() async -> Credential? {
         if let k = ProcessInfo.processInfo.environment["ANTHROPIC_API_KEY"], !k.isEmpty { return .apiKey(k) }
         if Self.useKeychain, let k = Keychain.loadKey(account: Keychain.anthropicAccount), !k.isEmpty { return .apiKey(k) }
+        #if os(macOS)
         if let c = cachedBearer, Date().timeIntervalSince(c.at) < 300 { return .bearer(c.token) }
         if let t = Self.antAccessToken() {
             cachedBearer = (t, Date())
             return .bearer(t)
         }
+        #endif
         return nil
     }
 
     func describe() async -> String {
         if ProcessInfo.processInfo.environment["ANTHROPIC_API_KEY"]?.isEmpty == false { return "ANTHROPIC_API_KEY" }
         if Self.useKeychain, let k = Keychain.loadKey(account: Keychain.anthropicAccount), !k.isEmpty { return "API key from Settings" }
+        #if os(macOS)
         if Self.antAccessToken() != nil { return "ant auth login profile" }
+        #endif
         return "none"
     }
 
+    #if os(macOS)
     private static func antAccessToken() -> String? {
         let home = FileManager.default.homeDirectoryForCurrentUser.path
         let candidates = ["/opt/homebrew/bin/ant", "/usr/local/bin/ant", "\(home)/.local/bin/ant", "\(home)/bin/ant"]
@@ -243,4 +248,5 @@ actor Credentials {
             .trimmingCharacters(in: .whitespacesAndNewlines)
         return token.isEmpty ? nil : token
     }
+    #endif
 }
