@@ -149,11 +149,15 @@ final class AppModel: ObservableObject {
 
     // MARK: Sessions
 
-    func newSession() {
+    func newSession() { switchTo(Session.create()) }
+
+    /// Replaces the open session: stops listening and replay, and starts speaker labels afresh.
+    private func switchTo(_ next: Session) {
         stopReplay()
         transcriber.stop()
+        transcriber.resetSpeakers()
         session.close()
-        session = Session.create()
+        session = next
         refreshLibrary()
     }
 
@@ -163,11 +167,7 @@ final class AppModel: ObservableObject {
     func open(_ s: SessionSummary) {
         guard s.path != SessionSummary.canonicalPath(session.dir),
               let next = Session.open(dir: URL(fileURLWithPath: s.path), review: true) else { return }
-        stopReplay()
-        transcriber.stop()
-        session.close()
-        session = next
-        refreshLibrary()
+        switchTo(next)
     }
 
     func rename(_ s: SessionSummary, to title: String) {
@@ -189,13 +189,6 @@ final class AppModel: ObservableObject {
         refreshLibrary()
     }
 
-    func open(_ id: String) {
-        guard id != session.meta.id, let s = Session.open(id: id) else { return }
-        stopReplay()
-        session.close()
-        session = s
-    }
-
     /// Show a past session or command-line run (a folder with meta.json, transcript.jsonl, cards.json, map.json).
     func pickRunFolder() {
         let panel = NSOpenPanel()
@@ -212,10 +205,7 @@ final class AppModel: ObservableObject {
             alert.runModal()
             return
         }
-        stopReplay()
-        transcriber.stop()
-        session.close()
-        session = s
+        switchTo(s)
     }
 
     // MARK: Listening

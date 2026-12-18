@@ -47,7 +47,7 @@ The phone runs the same engine with the short-chat profile (`EngineProfile.short
 | Gaps per topic | 2 | 1 |
 | Cost ceiling | none | Unprompted cards stop at $2.50 per chat |
 
-Other phone behaviour: a "Checking…" placeholder shows while a claim is researched (the card itself only appears once its sources are checked); a haptic and, with the screen locked, a notification announce each card; calls and Siri pause listening and it resumes when iOS allows, or on **Resume**; the first Listen downloads the speech and speaker models with a progress bar.
+Other phone behaviour: a "Checking…" placeholder shows while a claim is researched (the card itself only appears once its sources are checked); a haptic and, while another app is in front, a notification announce each card; calls and Siri pause listening and it resumes when iOS allows, when you come back to the app, or on **Resume** (which also retries after a microphone error); a new headset or a change of input restarts the microphone without ending the chat; the first Listen downloads the speech and speaker models with a progress bar.
 
 ## Speakers and live lines
 
@@ -68,3 +68,4 @@ The recap is built from the map and cards with no model call: central question, 
 5. **Central question drift** on long talks is limited by the rules above but not yet tested on a 60-minute talk.
 6. **English only.** The Mac app has one window; the iPhone app is portrait only.
 7. **iPhone needs iOS 27** (the speech framework it uses), and live listening can only be tested on a real phone: the Simulator has no speech recognition.
+8. **Cards and the map stop while the iPhone is locked.** The API key is stored so it can be read only while the phone is unlocked, so model calls fail until it is unlocked again; transcription carries on.

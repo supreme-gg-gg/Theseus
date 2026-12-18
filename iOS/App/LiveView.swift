@@ -102,7 +102,7 @@ struct LiveTopBar: View {
                     Text(elapsed(ctx.date)).font(.headline.monospacedDigit())
                 }
                 Spacer()
-                if app.interrupted {
+                if app.canResume {
                     Button("Resume") { app.resumeListening() }
                         .buttonStyle(.bordered)
                 } else {

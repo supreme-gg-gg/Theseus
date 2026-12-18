@@ -61,6 +61,13 @@ final class PhoneModel: ObservableObject {
                 self?.audioMayResume(recommended: context?.recommendation == .shouldResume)
             }
             .store(in: &cancellables)
+        // Back in the app after a call or another app had the mic: try to pick up where it left off.
+        NotificationCenter.default.publisher(for: UIApplication.didBecomeActiveNotification)
+            .sink { [weak self] _ in
+                guard let self, self.interrupted else { return }
+                self.resumeListening()
+            }
+            .store(in: &cancellables)
         refreshLibrary()
         refreshKey()
         // Debug builds: `-replay <file>` starts a chat that plays a transcript in (the Simulator has no speech recognition).
@@ -170,6 +177,7 @@ final class PhoneModel: ObservableObject {
         if let replayFile, let text = try? String(contentsOf: replayFile, encoding: .utf8) {
             replay(text)
         } else {
+            transcriber.resetSpeakers()
             Task { await transcriber.startMic() }
         }
     }
@@ -272,11 +280,15 @@ final class PhoneModel: ObservableObject {
         if recommended { resumeListening() }   // otherwise wait for the Resume button
     }
 
+    /// Resume after an interruption or a microphone error.
     func resumeListening() {
-        guard live != nil else { return }
+        guard live != nil, !ending else { return }
         interrupted = false
         Task { await transcriber.startMic() }
     }
+
+    /// The chat is live but not listening: interrupted, or the mic failed.
+    var canResume: Bool { live != nil && !ending && !isListening && (interrupted || micError != nil) }
 
     // MARK: Asking out loud
 

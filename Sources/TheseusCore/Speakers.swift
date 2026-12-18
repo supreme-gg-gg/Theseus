@@ -6,8 +6,9 @@ import FluidAudio
 /// it who spoke most during their time span. Labels are "Speaker 1", "Speaker 2", … and the user can
 /// rename them in the transcript.
 ///
-/// Times are seconds of audio since listening started, the same clock as the speech analyzer's
-/// result ranges, because both are fed from the same tap.
+/// One tracker lasts a whole session, across pauses, so labels stay with their voices. Its clock is the
+/// seconds of audio it has received; the speech analyzer's clock restarts at 0 on each start, so
+/// `beginSegment()` records where each listening run began and `speaker(from:to:)` adds it.
 final class SpeakerTracker: @unchecked Sendable {
     private struct Span { var start: Double; var end: Double; var speaker: Int }
 
@@ -17,6 +18,7 @@ final class SpeakerTracker: @unchecked Sendable {
     private var pendingRate: Double = 0
     private var received: Double = 0          // seconds of audio seen by the tap
     private var offset: Double?               // audio time where the model started receiving audio
+    private var segmentBase: Double = 0       // audio time where the current listening run began
     private var finalized: [Span] = []
     private var tentative: [Span] = []
     private var diarizer: SortformerDiarizer?
@@ -56,6 +58,9 @@ final class SpeakerTracker: @unchecked Sendable {
         }
     }
 
+    /// A new listening run starts (the speech analyzer's times start again at 0).
+    func beginSegment() { lock.withLock { segmentBase = received } }
+
     func drain() {
         drainLock.lock(); defer { drainLock.unlock() }
         let (chunk, rate, d, base): ([Float], Double, SortformerDiarizer?, Double) = lock.withLock {
@@ -78,12 +83,12 @@ final class SpeakerTracker: @unchecked Sendable {
         }
     }
 
-    /// The speaker who talked most between `from` and `to` (audio seconds), as "Speaker n", or nil
-    /// when the model isn't ready or nobody clearly holds that span.
+    /// The speaker who talked most between `from` and `to` (seconds into the current listening run), as
+    /// "Speaker n", or nil when the model isn't ready or nobody clearly holds that span. Uses what the
+    /// background loop has processed (no model inference here: this runs on the main thread).
     func speaker(from: Double, to: Double) -> String? {
-        drain()   // pick up the newest audio before deciding
-        let spans: [Span] = lock.withLock { finalized + tentative }
-        let a = from - 0.3, b = max(to, from + 0.5) + 0.3
+        let (spans, base): ([Span], Double) = lock.withLock { (finalized + tentative, segmentBase) }
+        let a = base + from - 0.3, b = base + max(to, from + 0.5) + 0.3
         var talk: [Int: Double] = [:]
         for s in spans where s.end > a && s.start < b {
             talk[s.speaker, default: 0] += min(s.end, b) - max(s.start, a)

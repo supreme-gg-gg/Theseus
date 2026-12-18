@@ -47,6 +47,8 @@ final class Transcriber: ObservableObject {
     /// Who spoke when, on a shared mic (nil with separate mics or when speaker labels are off).
     private(set) var speakers: SpeakerTracker?
     private var replayTask: Task<Void, Never>?
+    /// Bumped by stop(), so a replay still transcribing knows it was cancelled.
+    private var replayGeneration = 0
     private var fileFeed: Task<Void, Never>?
 
     /// Testing: feed this audio file into the live path (recognizer, speaker labels, line splitting) in place
@@ -205,8 +207,11 @@ final class Transcriber: ObservableObject {
         }
     }
 
+    /// Starts listening. From an error state it cleans up first; any failure leaves a clean `.error` state
+    /// (no analyzers running, never stuck on `.starting`).
     func startMic() async {
-        guard state == .off || isError else { return }
+        if isError { stop() }
+        guard state == .off else { return }
         state = .starting
         let file: AVAudioFile?
         if let f = Self.fileInput {
@@ -216,7 +221,23 @@ final class Transcriber: ObservableObject {
             }
         } else {
             file = nil
-            if let problem = await Self.requestMicPermission() { state = .error(problem); return }
+            if let problem = await Self.requestMicPermission() {
+                if state == .starting { state = .error(problem) }
+                return
+            }
+        }
+        var started: [Lane] = []
+        var tapped: AVAudioEngine?
+        /// Undoes a partial start. `message` nil: stop() was called meanwhile, so the state is already right.
+        func fail(_ message: String?) {
+            tapped?.inputNode.removeTap(onBus: 0)
+            tapped?.stop()
+            for lane in started {
+                lane.continuation.finish()
+                let analyzer = lane.analyzer
+                Task { await analyzer.cancelAndFinishNow() }
+            }
+            if let message, state == .starting { state = .error(message) }
         }
         do {
             if file == nil { try Self.prepareAudioSession?() }
@@ -226,10 +247,7 @@ final class Transcriber: ObservableObject {
             // `--input-device "<name>"` (or the inputDevice setting) listens to another input, such as
             // a USB interface or the BlackHole loopback used to feed test audio in as if it were live.
             if let name = Self.inputDeviceName {
-                guard let id = Self.audioDevice(named: name) else {
-                    state = .error("No audio input named “\(name)”.")
-                    return
-                }
+                guard let id = Self.audioDevice(named: name) else { return fail("No audio input named “\(name)”.") }
                 try input.auAudioUnit.setDeviceID(id)
             }
             #endif
@@ -237,26 +255,20 @@ final class Transcriber: ObservableObject {
             #if DEBUG
             NSLog("[Theseus] input format %@", micFormat.description)
             #endif
-            guard micFormat.sampleRate > 0, micFormat.channelCount > 0 else {
-                state = .error("No microphone input found.")
-                return
-            }
+            guard micFormat.sampleRate > 0, micFormat.channelCount > 0 else { return fail("No microphone input found.") }
 
             let setup = Self.MicSetup.current
             let channels = setup == .separate ? Int(micFormat.channelCount) : 1
             if setup == .separate && channels < 2 {
-                state = .error("Separate microphones need an input with 2 or more channels (Settings → Microphones).")
-                return
+                return fail("Separate microphones need an input with 2 or more channels (Settings → Microphones).")
             }
-            var lanes: [Lane] = []
             var format: AVAudioFormat?
             for ch in 0..<channels {
                 let module = try await Self.makeModule(live: true)
                 let analyzer = SpeechAnalyzer(modules: [module])
                 try? await analyzer.setContext(Self.context())
                 guard let f = await SpeechAnalyzer.bestAvailableAudioFormat(compatibleWith: [module]) else {
-                    state = .error("No audio format is compatible with the speech model.")
-                    return
+                    return fail("No audio format is compatible with the speech model.")
                 }
                 format = f
                 try await analyzer.prepareToAnalyze(in: f)
@@ -264,15 +276,20 @@ final class Transcriber: ObservableObject {
                 let lane = Lane(channel: ch, fixedSpeaker: setup == .separate ? "Mic \(ch + 1)" : nil,
                                 analyzer: analyzer, module: module, continuation: continuation)
                 try await analyzer.start(inputSequence: stream)
-                lanes.append(lane)
+                started.append(lane)
             }
-            guard let format else { return }
+            guard state == .starting else { return fail(nil) }   // stopped while the models loaded
+            guard let format else { return fail("No microphone input found.") }
 
-            // Shared mic: tell speakers apart on device (the model downloads on first use).
+            // Shared mic: tell speakers apart on device (the model downloads on first use). One tracker per
+            // session, so "Speaker 2" stays the same voice across a pause.
             if setup == .shared && Self.diarizationEnabled {
-                let tracker = SpeakerTracker()
-                speakers = tracker
-                Task { await tracker.prepare() }
+                if speakers == nil {
+                    let tracker = SpeakerTracker()
+                    speakers = tracker
+                    Task { await tracker.prepare() }
+                }
+                speakers?.beginSegment()
             } else {
                 speakers = nil
             }
@@ -281,23 +298,74 @@ final class Transcriber: ObservableObject {
                 Task { @MainActor [weak self] in self?.levels(lv) }
             }
             let tap = Self.makeTap(from: micFormat, to: format, split: setup == .separate,
-                                   continuations: lanes.map(\.continuation),
+                                   continuations: started.map(\.continuation),
                                    speakers: speakers, onLevels: onLevels)
             if let file {
                 fileFeed = Self.feed(file, speed: Self.fileInput?.speed ?? 1, into: tap)
             } else {
                 try input.__installTap(onBus: 0, bufferSize: 2048, format: micFormat, error: (), block: tap)
+                tapped = engine
                 engine.prepare()
                 try engine.start()
                 self.engine = engine
+                observeAudioChanges(engine)
             }
-            self.lanes = lanes
-            for lane in lanes { listen(lane) }
+            self.lanes = started
+            for lane in started { listen(lane) }
             startTimer()
+            listeningSince = Date()
             state = .listening
         } catch {
-            stop()
-            state = .error("Couldn't start listening: \(error.localizedDescription)")
+            fail("Couldn't start listening: \(error.localizedDescription)")
+        }
+    }
+
+    /// A new conversation: speaker labels start again from Speaker 1.
+    func resetSpeakers() { speakers = nil }
+
+    // MARK: Audio route changes
+
+    private var observers: [NSObjectProtocol] = []
+    private var restartTask: Task<Void, Never>?
+    private var restarts: [Date] = []
+    private var listeningSince = Date.distantPast
+
+    /// A headset plugged in or the default input switched: the engine stops delivering audio, so the mic is
+    /// restarted (the session and its lines are untouched).
+    private func observeAudioChanges(_ engine: AVAudioEngine) {
+        let nc = NotificationCenter.default
+        let changed: @Sendable (Notification) -> Void = { [weak self] _ in
+            Task { @MainActor [weak self] in self?.audioChanged() }
+        }
+        observers.append(nc.addObserver(forName: .AVAudioEngineConfigurationChange, object: engine, queue: nil, using: changed))
+        #if os(iOS)
+        observers.append(nc.addObserver(forName: AVAudioSession.routeChangeNotification, object: nil, queue: nil) { [weak self] note in
+            // Our own category and input choices post route changes too: only a device coming or going matters.
+            let reason = (note.userInfo?[AVAudioSessionRouteChangeReasonKey] as? UInt).flatMap(AVAudioSession.RouteChangeReason.init)
+            guard reason == .newDeviceAvailable || reason == .oldDeviceUnavailable else { return }
+            Task { @MainActor [weak self] in self?.audioChanged() }
+        })
+        observers.append(nc.addObserver(forName: AVAudioSession.mediaServicesWereResetNotification, object: nil, queue: nil, using: changed))
+        #endif
+    }
+
+    private func audioChanged() {
+        // Starting the engine can post a change of its own.
+        guard state == .listening, Date().timeIntervalSince(listeningSince) > 1 else { return }
+        restartTask?.cancel()
+        restartTask = Task { @MainActor [weak self] in
+            try? await Task.sleep(nanoseconds: 500_000_000)   // one restart for a burst of notifications
+            guard let self, !Task.isCancelled, self.state == .listening else { return }
+            self.restartTask = nil   // so stop() below doesn't cancel this task
+            let now = Date()
+            self.restarts = self.restarts.filter { now.timeIntervalSince($0) < 30 } + [now]
+            self.stop()
+            if self.restarts.count > 3 {
+                self.state = .error("The audio input keeps changing. Check the microphone, then start listening again.")
+                return
+            }
+            NSLog("[Theseus] Audio input changed: restarting the microphone")
+            await self.startMic()
         }
     }
 
@@ -389,7 +457,13 @@ final class Transcriber: ObservableObject {
         }
     }
 
+    /// Stops listening or replaying. Pending text is committed. Speaker labels are kept for the next start.
     func stop() {
+        replayGeneration += 1
+        restartTask?.cancel()
+        restartTask = nil
+        observers.forEach(NotificationCenter.default.removeObserver)
+        observers = []
         replayTask?.cancel()
         replayTask = nil
         fileFeed?.cancel()
@@ -410,7 +484,6 @@ final class Transcriber: ObservableObject {
             lane.resultsTask?.cancel()
         }
         lanes = []
-        speakers = nil
         partial = ""
         level = 0
         state = .off
@@ -577,14 +650,17 @@ final class Transcriber: ObservableObject {
     /// App replay: transcribe the file first, then play the utterances out at `speed`× using their timestamps.
     func replayAudio(url: URL, speed: Double) async {
         stop()
+        let generation = replayGeneration
         state = .replaying
         partial = "Transcribing \(url.lastPathComponent)…"
         let utterances: [TimedUtterance]
         do { utterances = try await Self.transcribeFile(url) } catch {
+            guard generation == replayGeneration else { return }   // stopped meanwhile
             partial = ""
             state = .error("Couldn't transcribe the recording: \(error.localizedDescription)")
             return
         }
+        guard generation == replayGeneration else { return }   // stopped while transcribing: don't play it
         partial = ""
         replayTask = Task { @MainActor [weak self] in
             let started = Date()
