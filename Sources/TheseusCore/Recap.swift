@@ -118,6 +118,7 @@ struct Recap {
     static func make(meta: SessionMeta, lines: [TranscriptLine], cards: [Card], map: ArgumentMap) -> Recap {
         let summary = SessionSummary.make(meta: meta, lines: lines, cards: cards, map: map, dir: URL(fileURLWithPath: "/"))
         var topics: [Topic] = []
+        // Cards saved before they recorded their line: the last line said before the card appeared.
         let lineOfCard: [String: Int] = Dictionary(cards.compactMap { c in
             lines.last(where: { $0.at <= c.createdAt }).map { (c.id, $0.n) } }, uniquingKeysWith: { a, _ in a })
         for t in map.topics.sorted(by: { rank($0) < rank($1) }) where t.firstLine > 0 {
@@ -145,7 +146,7 @@ struct Recap {
         let checked = cards.filter { $0.origin == .proactive || $0.kind == .factCheck }
             .sorted { $0.createdAt < $1.createdAt }
             .map { Checked(id: $0.id, about: $0.about, headline: $0.headline, verdict: $0.verdict,
-                           line: lineOfCard[$0.id], url: $0.sources.first?.url) }
+                           line: $0.line ?? lineOfCard[$0.id], url: $0.sources.first?.url) }
         return Recap(title: summary.displayTitle, date: meta.createdAt, minutes: summary.minutes,
                      centralQuestion: map.centralQuestion, topics: topics,
                      notDiscussed: map.topics.filter { $0.firstLine == 0 }.map(\.label), checked: checked)

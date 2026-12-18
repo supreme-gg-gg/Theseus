@@ -116,9 +116,13 @@ struct PromptInput {
 }
 
 struct ResearchResult: Sendable {
-    var cardsJSON: Data?                 // {"cards": [...]}; nil if the model showed nothing
+    var cardsJSON: Data?                 // {"cards": [...]}, the show_cards input; nil if it was never called
     var searchedURLs: [String: String]   // normalized url -> title, from real searches this turn
     var usage: Usage
+    /// The model called show_cards. False when the turn ended without it (max_tokens, the pause limit, plain text).
+    var finished: Bool
+    /// The model that actually answered: a server-side fallback can differ from the one requested.
+    var model: String
 }
 
 // MARK: - Prices (US$ per million tokens, Anthropic list prices, Nov 2026)

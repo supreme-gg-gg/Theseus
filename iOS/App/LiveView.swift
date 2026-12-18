@@ -364,7 +364,7 @@ struct AskBar: View {
     var body: some View {
         let armed = session.askArmedUntil != nil
         HStack(spacing: 10) {
-            Label(armed || holding ? "Ask now… then let go" : "Hold to ask", systemImage: "mic.fill")
+            Label(holding ? "Ask now… then let go" : armed ? "Listening for your question…" : "Hold to ask", systemImage: "mic.fill")
                 .font(.body.weight(.semibold))
                 .frame(maxWidth: .infinity)
                 .padding(.vertical, 14)
@@ -377,8 +377,9 @@ struct AskBar: View {
                             if case .second(true, _) = value { state = true }
                         }
                         .onChanged { value in
-                            if case .second(true, _) = value, session.askArmedUntil == nil { session.armQuestion() }
+                            if case .second(true, _) = value, session.askArmedUntil == nil { app.armQuestion() }
                         }
+                        .onEnded { _ in app.releaseQuestion() }
                 )
                 .simultaneousGesture(TapGesture().onEnded { typing = true })
                 .accessibilityLabel("Ask")

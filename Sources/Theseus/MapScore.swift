@@ -85,7 +85,7 @@ Return:
         topics: \(refIds.topics.joined(separator: ", "))
         points: \(refIds.points.joined(separator: ", "))
         """
-        let (data, usage) = try await judge.structured(
+        let (data, usage, _) = try await judge.structured(
             system: judgeSystem,
             input: PromptInput(intro: "", stableLines: "", recentLines: "", task: task, cache: false),
             schema: scoreSchema, effort: .medium)

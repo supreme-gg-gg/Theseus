@@ -45,6 +45,7 @@ struct ClaudeClient: Sendable {
         var searched: [String: String] = [:]
         var usage = Usage()
         var container: String?
+        var served = model
 
         // Resume `pause_turn` (the server-side tool loop hit its limit) a few times at most.
         for _ in 0..<4 {
@@ -55,6 +56,7 @@ struct ClaudeClient: Sendable {
             if let container { body["container"] = container }
 
             let response = try await send(body)
+            served = answeringModel(response)
             usage = usage + Self.usage(of: response)
             if let c = response["container"] as? [String: Any], let id = c["id"] as? String { container = id }
 
@@ -67,21 +69,27 @@ struct ClaudeClient: Sendable {
             if let call = content.first(where: { ($0["type"] as? String) == "tool_use" && ($0["name"] as? String) == "show_cards" }),
                let input = call["input"] {
                 let data = try? JSONSerialization.data(withJSONObject: input)
-                return ResearchResult(cardsJSON: data, searchedURLs: searched, usage: usage)
+                return ResearchResult(cardsJSON: data, searchedURLs: searched, usage: usage, finished: true, model: served)
             }
             if stop == "pause_turn" {
                 messages.append(["role": "assistant", "content": content])
                 continue
             }
-            // Ended without calling the tool: treat as "nothing worth showing".
-            return ResearchResult(cardsJSON: nil, searchedURLs: searched, usage: usage)
+            break   // max_tokens, or the turn ended without calling show_cards
         }
-        return ResearchResult(cardsJSON: nil, searchedURLs: searched, usage: usage)
+        return ResearchResult(cardsJSON: nil, searchedURLs: searched, usage: usage, finished: false, model: served)
+    }
+
+    /// The model named in a response, as the requested id when it is the same model (the API may add a date).
+    private func answeringModel(_ response: [String: Any]) -> String {
+        guard let m = response["model"] as? String, !m.isEmpty else { return model }
+        return m.hasPrefix(model) ? model : m
     }
 
     // MARK: Structured JSON output
 
-    func structured(system: String, input: PromptInput, schema: [String: Any], effort: Effort) async throws -> (Data, Usage) {
+    /// Returns the JSON text, the usage and the model that answered.
+    func structured(system: String, input: PromptInput, schema: [String: Any], effort: Effort) async throws -> (Data, Usage, String) {
         let userBlocks = Self.blocks(input)
         var body = baseBody(system: system, effort: effort)
         body["output_config"] = ["effort": effort.rawValue, "format": ["type": "json_schema", "schema": schema] as [String: Any]] as [String: Any]
@@ -95,7 +103,7 @@ struct ClaudeClient: Sendable {
             .filter { ($0["type"] as? String) == "text" }
             .compactMap { $0["text"] as? String }
             .joined()
-        return (Data(text.utf8), Self.usage(of: response))
+        return (Data(text.utf8), Self.usage(of: response), answeringModel(response))
     }
 
     // MARK: Plumbing

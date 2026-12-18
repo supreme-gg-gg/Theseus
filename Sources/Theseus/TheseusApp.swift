@@ -226,7 +226,7 @@ final class AppModel: ObservableObject {
 
     /// ⌃⌥Space: the next thing said is a question for Theseus. Starts the mic if needed.
     func hotkeyPressed() {
-        if !isListening { Task { await transcriber.startMic() } }
+        if isListening { transcriber.flushPending() } else { Task { await transcriber.startMic() } }
         session.armQuestion()
         NSSound(named: "Tink")?.play()
     }

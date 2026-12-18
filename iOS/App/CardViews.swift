@@ -1,6 +1,7 @@
 import SwiftUI
 
 /// One research card: what kind, the headline, a short detail and the verdict. Tap for sources.
+/// Same content and wording as the Mac's card (`CardView`), laid out for the phone.
 struct PhoneCardView: View {
     var card: Card
 
@@ -8,7 +9,7 @@ struct PhoneCardView: View {
         VStack(alignment: .leading, spacing: 6) {
             HStack(spacing: 6) {
                 Image(systemName: card.kind.symbol).font(.caption)
-                Text(card.origin == .direct ? "Answer" : card.kind.title).font(.caption.weight(.semibold))
+                Text(card.originLabel).font(.caption.weight(.semibold))
                 Spacer()
                 VerdictChip(verdict: card.verdict)
             }
@@ -20,6 +21,7 @@ struct PhoneCardView: View {
             if !card.detail.isEmpty {
                 Text(card.detail).font(.subheadline).foregroundStyle(.secondary).lineLimit(4)
             }
+            if card.confidence == .low { UnverifiedLabel() }
             if let s = card.sources.first {
                 Label(card.sources.count > 1 ? "\(s.title) +\(card.sources.count - 1)" : s.title, systemImage: "link")
                     .font(.caption)
@@ -51,16 +53,16 @@ struct VerdictChip: View {
     }
 }
 
-extension Verdict {
-    var label: String {
-        switch self {
-        case .supported: return "Supported"
-        case .disputed: return "Disputed"
-        case .mixed: return "Mixed"
-        case .unclear: return "Unclear"
-        case .na: return ""
-        }
+/// The Mac's low-confidence warning.
+struct UnverifiedLabel: View {
+    var body: some View {
+        Label(Card.unverifiedNote, systemImage: "exclamationmark.triangle.fill")
+            .font(.caption.weight(.semibold))
+            .foregroundStyle(.orange)
     }
+}
+
+extension Verdict {
     var color: Color {
         switch self {
         case .supported: return .green
@@ -80,9 +82,13 @@ struct CardDetailView: View {
             List {
                 Section {
                     VStack(alignment: .leading, spacing: 8) {
-                        HStack { Text(card.kind.title).font(.caption.weight(.semibold)).foregroundStyle(.secondary); Spacer(); VerdictChip(verdict: card.verdict) }
+                        HStack { Text(card.originLabel).font(.caption.weight(.semibold)).foregroundStyle(.secondary); Spacer(); VerdictChip(verdict: card.verdict) }
+                        if let q = card.question {
+                            Text("“\(q)”").font(.subheadline).foregroundStyle(.secondary)
+                        }
                         Text(card.headline).font(.title3.weight(.semibold))
                         Text(card.detail).font(.body)
+                        if card.confidence == .low { UnverifiedLabel() }
                         if !card.about.isEmpty {
                             Text("About: \(card.about)").font(.footnote).foregroundStyle(.secondary)
                         }

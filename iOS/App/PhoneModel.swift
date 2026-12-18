@@ -278,6 +278,19 @@ final class PhoneModel: ObservableObject {
         Task { await transcriber.startMic() }
     }
 
+    // MARK: Asking out loud
+
+    /// Ask held down: the next line is the question. A line already in progress is committed first, as an
+    /// ordinary line, so it can't become the question.
+    func armQuestion() {
+        guard let session = live else { return }
+        transcriber.flushPending()
+        session.armQuestion()
+    }
+
+    /// Ask let go: wait a few more seconds for the question's line, not the full window.
+    func releaseQuestion() { live?.releaseQuestion() }
+
     // MARK: Cards: a light haptic on arrival, a notification when the phone is locked
 
     private func cardsChanged(_ cards: [Card]) {
@@ -289,7 +302,7 @@ final class PhoneModel: ObservableObject {
         } else {
             for c in new {
                 let content = UNMutableNotificationContent()
-                content.title = c.headline
+                content.title = c.confidence == .low ? "Unverified: \(c.headline)" : c.headline
                 content.body = c.detail
                 UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: c.id, content: content, trigger: nil))
             }

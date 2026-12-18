@@ -191,6 +191,9 @@ final class Transcriber: ObservableObject {
         var lastChange = Date()
         var start: Double?        // audio time (s) where the pending finalized text starts
         var end: Double = 0       // and ends
+        var volatileEnd: Double = 0
+        /// Audio already committed by `flushPending` as a volatile guess: its final result is skipped.
+        var committedThrough: Double = 0
         /// Summed input levels of every channel while this lane had pending text (bleed check).
         var levelSums: [Float] = []
         var levelCount = 0
@@ -320,8 +323,10 @@ final class Transcriber: ObservableObject {
                 for try await result in lane.module.results {
                     guard let self else { return }
                     let text = String(result.text.characters)
+                    let r = result.range
                     if result.isFinal {
-                        let r = result.range
+                        // Its volatile guess was already committed as a line (a question was armed).
+                        if r.end.isNumeric, r.end.seconds <= lane.committedThrough + 0.05 { continue }
                         if r.start.isNumeric, r.duration.isNumeric {
                             if lane.start == nil || lane.finalized.isEmpty { lane.start = r.start.seconds }
                             lane.end = max(lane.end, r.end.seconds)
@@ -331,6 +336,7 @@ final class Transcriber: ObservableObject {
                         lane.volatile = ""
                     } else {
                         lane.volatile = text
+                        if r.end.isNumeric { lane.volatileEnd = max(lane.volatileEnd, r.end.seconds) }
                     }
                     lane.lastChange = Date()
                     self.lastHeardAt = Date()
@@ -342,6 +348,20 @@ final class Transcriber: ObservableObject {
                 guard let self, self.state == .listening else { return }
                 self.state = .error("Speech recognition stopped: \(error.localizedDescription)")
             }
+        }
+    }
+
+    /// Commits whatever is in progress as an ordinary line, now. Called when a question is armed, so a line
+    /// someone was already saying can't become the question.
+    func flushPending() {
+        for lane in lanes where !(lane.finalized.isEmpty && lane.volatile.isEmpty) {
+            if !lane.volatile.isEmpty {
+                lane.committedThrough = max(lane.end, lane.volatileEnd)
+                lane.end = lane.committedThrough
+            }
+            lane.finalized = [lane.finalized, lane.volatile].filter { !$0.isEmpty }.joined(separator: " ")
+            lane.volatile = ""
+            commit(lane)
         }
     }
 

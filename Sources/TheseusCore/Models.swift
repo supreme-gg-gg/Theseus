@@ -44,6 +44,17 @@ enum CardKind: String, Codable, CaseIterable {
 
 enum Verdict: String, Codable, CaseIterable {
     case supported, disputed, mixed, unclear, na = "n/a"
+
+    /// The word shown on a card; "" for n/a (definitions, plain data, news).
+    var label: String {
+        switch self {
+        case .supported: return "Supported"
+        case .disputed: return "Disputed"
+        case .mixed: return "Mixed"
+        case .unclear: return "Unclear"
+        case .na: return ""
+        }
+    }
 }
 
 enum Confidence: String, Codable, CaseIterable { case high, medium, low }
@@ -73,6 +84,13 @@ struct Card: Codable, Identifiable, Hashable {
     var dismissed: Bool = false
     /// Seconds from the newest line the check had heard (or from the question) to this card.
     var latency: Double? = nil
+    /// The transcript line it answers: the newest line triage saw, or the question's line.
+    var line: Int? = nil
+
+    /// The card's header word on both apps: "You asked" for an answer, otherwise its kind.
+    var originLabel: String { origin == .direct ? "You asked" : kind.title }
+    /// Shown on low-confidence cards (only answers to questions can be low confidence).
+    static let unverifiedNote = "Couldn't verify: treat with care"
 }
 
 // MARK: - Argument map
@@ -229,7 +247,6 @@ struct MapTidyDTO: Decodable {
 struct TriageDTO: Decodable {
     var check: Bool?
     var claim: String?
-    var map_node_id: String?
 }
 
 extension ArgumentMap {

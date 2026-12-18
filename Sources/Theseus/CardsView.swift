@@ -93,7 +93,7 @@ struct CardView: View {
                     .fixedSize(horizontal: false, vertical: true)
             }
             if card.confidence == .low {
-                Label("Couldn't verify: treat with care", systemImage: "exclamationmark.triangle.fill")
+                Label(Card.unverifiedNote, systemImage: "exclamationmark.triangle.fill")
                     .font(.caption.weight(.semibold)).foregroundStyle(.orange)
             }
             HStack(alignment: .firstTextBaseline, spacing: 6) {
@@ -154,16 +154,7 @@ struct CardView: View {
     }
 
     private var kicker: String {
-        let verdict: String
-        switch card.verdict {
-        case .supported: verdict = "Supported"
-        case .disputed: verdict = "Disputed"
-        case .mixed: verdict = "Mixed"
-        case .unclear: verdict = "Unclear"
-        case .na: verdict = ""
-        }
-        let origin = card.origin == .direct ? "You asked" : card.kind.title
-        return verdict.isEmpty ? origin : "\(origin) · \(verdict)"
+        card.verdict.label.isEmpty ? card.originLabel : "\(card.originLabel) · \(card.verdict.label)"
     }
 
     private var verdictSymbol: String {

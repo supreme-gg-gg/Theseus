@@ -61,12 +61,13 @@ final class Session: ObservableObject {
     /// Opened from a past run: cards don't fade, so the run shows as it ended.
     private(set) var isReview = false
 
-    // "Hey Theseus" plus common speech-recognition mishearings.
-    private static let wake = try! NSRegularExpression(
-        pattern: #"\b(?:hey|hi|okay|ok)[\s,]+(?:theseus|thesis|theseas|thesus|theseous|the seus|these us|thesius)\b[\s,.:!?-]*(.*)$"#,
+    // "Hey Theseus" plus common speech-recognition mishearings. The mishearings ("thesis", "these us") are
+    // ordinary words, so they only count after "hey"; "hi" and "ok" need the exact name.
+    static let wake = try! NSRegularExpression(
+        pattern: #"\b(?:hey[\s,]+(?:theseus|thesis|theseas|thesus|theseous|the seus|these us|thesius)|(?:hi|okay|ok)[\s,]+theseus)\b[\s,.:!?-]*(.*)$"#,
         options: [.caseInsensitive])
     // A speaker signalling they're unsure: triggers an immediate check.
-    private static let hedge = try! NSRegularExpression(
+    static let hedge = try! NSRegularExpression(
         pattern: #"(don'?t quote me|not (?:a hundred|100) percent sure|i'?m not (?:sure|certain)|if i remember (?:right|correctly)|correct me if i'?m wrong|i think it was|i forget (?:what|the)|something like \d|was it \d|i could be wrong)"#,
         options: [.caseInsensitive])
 
@@ -161,9 +162,16 @@ final class Session: ObservableObject {
         saveMeta()
     }
 
-    /// Hotkey: the next utterance is a question for Theseus.
+    /// Hotkey, hold to ask or "Hey Theseus" alone: the next utterance is a question for Theseus.
     func armQuestion() {
         askArmedUntil = clock.now().addingTimeInterval(askWindow)
+    }
+
+    /// The phone's Ask button was let go: the question is being said or was just said, so wait only a few
+    /// seconds for its line instead of the full window (a later remark shouldn't become the question).
+    func releaseQuestion(after seconds: TimeInterval = 3) {
+        guard let until = askArmedUntil else { return }
+        askArmedUntil = min(until, clock.now().addingTimeInterval(seconds))
     }
 
     /// A finished utterance from speech recognition, a replay, or typing.
@@ -194,7 +202,7 @@ final class Session: ObservableObject {
         onEvent?(.line(line))
 
         if let question {
-            ask(question)
+            ask(question, line: line.n)
         } else if !isAsk, Self.hedge.firstMatch(in: text, range: range) != nil {
             pendingHedge = text
         }
@@ -354,6 +362,7 @@ final class Session: ObservableObject {
         let from = lastResearchLine
         lastResearchLine = lines.count
         let heardAt = lines.last?.at ?? clock.now()
+        let heardLine = lines.count
         lastResearchAt = clock.now()
         // Card budget: no more unprompted cards in this 10-minute window, so don't spend on looking.
         let recent = cards.filter { $0.origin == .proactive && clock.now().timeIntervalSince($0.createdAt) < 600 }.count
@@ -364,15 +373,14 @@ final class Session: ObservableObject {
         let cfg = config
         do {
             // 1. Triage on the cheap model: is anything here worth a web search?
-            let triageModel = cfg.map()
-            let (data, tu) = try await timed("triage") {
-                try await triageModel.structured(
+            let (data, tu, triageModel) = try await timed("triage") {
+                try await cfg.map().structured(
                     system: Prompts.triageSystem(outline: meta.outline),
                     input: promptInput("Full transcript of the discussion so far:",
                                        task: Prompts.triageTask(newLines: newLines, cards: cards, map: map, hedge: hedge)),
                     schema: Prompts.triageSchema, effort: .low)
             }
-            record(tu, model: triageModel.model)
+            record(tu, model: triageModel)
             guard let t = try? JSONDecoder().decode(TriageDTO.self, from: data), t.check == true,
                   let claim = t.claim?.trimmingCharacters(in: .whitespacesAndNewlines), !claim.isEmpty else {
                 succeeded { researchState = .idle }
@@ -388,11 +396,21 @@ final class Session: ObservableObject {
                     input: researchInput(task: Prompts.proactiveTask(claim: claim, cards: cards, map: map)),
                     maxSearches: cfg.profile.proactiveSearches, effort: .low)   // capped: each search adds a round of results to the input; keeps Balanced under $2/hour
             }
-            record(res.usage, model: model.model)
-            var made = makeCards(res, origin: .proactive, question: nil).prefix(1).map { $0 }
-            if let node = t.map_node_id, !node.isEmpty { for i in made.indices where made[i].mapNodeId == nil { made[i].mapNodeId = node } }
-            for i in made.indices { made[i].latency = clock.now().timeIntervalSince(heardAt) }
-            for card in made { add(card) }
+            record(res.usage, model: res.model)
+            // A card written by a fallback model is not the card model's judgement: drop it.
+            if res.model != model.model {
+                NSLog("[Theseus] Dropped an unprompted card written by a fallback model")
+                succeeded { researchState = .idle }
+                return
+            }
+            // The triage's map_node_id is a guess about the claim, not the card: only the card's own id badges the map.
+            let (made, dropped) = Self.cards(from: res, origin: .proactive, question: nil, at: clock.now())
+            if dropped > 0 { NSLog("[Theseus] Dropped %d unprompted card(s) that failed the accuracy rules", dropped) }
+            for var card in made.prefix(1) {
+                card.latency = clock.now().timeIntervalSince(heardAt)
+                card.line = heardLine
+                add(card)
+            }
             succeeded { researchState = .idle }
         } catch {
             failed(error) { researchState = .error }
@@ -400,7 +418,8 @@ final class Session: ObservableObject {
     }
 
     /// A direct question (typed, hotkey, or "Hey Theseus …"). Runs alongside proactive work.
-    func ask(_ question: String) {
+    /// `line`: the transcript line it was asked on.
+    func ask(_ question: String, line: Int? = nil) {
         let askedAt = clock.now()
         pendingQuestions.append(question)
         answerState = .working
@@ -417,22 +436,33 @@ final class Session: ObservableObject {
                         input: promptInput("Full transcript of the discussion so far:", task: task),
                         maxSearches: config.profile.askSearches, effort: .medium)
                 }
-                record(res.usage, model: model.model)
-                let made = makeCards(res, origin: .direct, question: question).prefix(2)
-                    .map { c -> Card in var c = c; c.latency = clock.now().timeIntervalSince(askedAt); return c }
+                record(res.usage, model: res.model)
+                var made = Self.cards(from: res, origin: .direct, question: question, at: clock.now()).cards.prefix(2).map { $0 }
                 if made.isEmpty {
-                    add(Card(id: Self.newId(), createdAt: clock.now(), origin: .direct, question: question, kind: .answer,
-                             about: question, headline: "No reliable answer found",
-                             detail: "Theseus searched but couldn't find a trustworthy answer.",
-                             verdict: .unclear, confidence: .low, sources: []))
-                } else {
-                    made.forEach { add($0) }
+                    made = [Self.noAnswerCard(question: question, finished: res.finished, searched: res.usage.searches > 0,
+                                              at: clock.now())]
+                }
+                for var card in made {
+                    card.latency = clock.now().timeIntervalSince(askedAt)
+                    card.line = line
+                    add(card)
                 }
                 succeeded { answerState = pendingQuestions.count > 1 ? .working : .idle }
             } catch {
                 failed(error) { answerState = .error }
             }
         }
+    }
+
+    /// The answer card when research produced none: the model found nothing reliable, or the call
+    /// ended before it could answer (then asking again may work).
+    static func noAnswerCard(question: String, finished: Bool, searched: Bool, at now: Date) -> Card {
+        let (headline, detail) = finished
+            ? ("No reliable answer found",
+               searched ? "Theseus searched but couldn't find a trustworthy answer." : "Theseus couldn't find a trustworthy answer.")
+            : ("Couldn't finish this one", "Ask again.")
+        return Card(id: newId(), createdAt: now, origin: .direct, question: question, kind: .answer, about: question,
+                    headline: headline, detail: detail, verdict: .unclear, confidence: .low, sources: [])
     }
 
     private func updateMap() async {
@@ -448,13 +478,13 @@ final class Session: ObservableObject {
             let before = map
             let previousTopic = map.activeTopic
             let task = Prompts.mapTask(previous: map, cards: cards, lastLine: upTo)
-            let (data, u) = try await timed("map") {
+            let (data, u, answeredBy) = try await timed("map") {
                 try await model.structured(
                     system: Prompts.mapSystem(outline: meta.outline),
                     input: windowInput("Latest part of the discussion:", task: task, words: 400, markFrom: lastMapLine),
                     schema: Prompts.mapEditSchema, effort: .low)
             }
-            record(u, model: model.model)
+            record(u, model: answeredBy)
             guard let dto = try? JSONDecoder().decode(MapEditDTO.self, from: data) else {
                 throw LLMError(kind: .format, message: "The argument map update came back as invalid JSON.")
             }
@@ -503,14 +533,14 @@ final class Session: ObservableObject {
         }
         let said = picked.isEmpty ? "(not available)" : picked.map { format($0) }.joined(separator: "\n")
         let model = config.map()
-        let (data, u) = try await timed("merge") {
+        let (data, u, answeredBy) = try await timed("merge") {
             try await model.structured(
                 system: Prompts.mapMergeSystem(outline: meta.outline),
                 input: PromptInput(intro: "", stableLines: "", recentLines: "",
                                    task: Prompts.mapMergeTask(map: map, topic: topic, lines: said), cache: false),
                 schema: Prompts.mapMergeSchema, effort: .medium)
         }
-        record(u, model: model.model)
+        record(u, model: answeredBy)
         guard let dto = try? JSONDecoder().decode(MapMergeDTO.self, from: data) else { return }
         map = map.applyingMerge(dto, topic: topic, atLine: lines.count, maxGaps: profile.gapsPerTopic)
         // A split topic takes the lines said on it (from its first node on) with it.
@@ -596,13 +626,13 @@ final class Session: ObservableObject {
         lastTidyAt = clock.now()
         let before = map
         let model = config.map()
-        let (data, u) = try await timed("tidy") {
+        let (data, u, answeredBy) = try await timed("tidy") {
             try await model.structured(
                 system: Prompts.mapTidySystem(outline: meta.outline),
                 input: PromptInput(intro: "", stableLines: "", recentLines: "", task: Prompts.mapTidyTask(map: map), cache: false),
                 schema: Prompts.mapTidySchema, effort: .medium)
         }
-        record(u, model: model.model)
+        record(u, model: answeredBy)
         guard var dto = try? JSONDecoder().decode(MapTidyDTO.self, from: data) else { return }
         // A stable central question: change it at most every 10 minutes.
         if clock.now().timeIntervalSince(questionChangedAt) < 600 && !map.centralQuestion.isEmpty
@@ -617,35 +647,46 @@ final class Session: ObservableObject {
 
     // MARK: Cards
 
-    private func makeCards(_ res: ResearchResult, origin: CardOrigin, question: String?) -> [Card] {
-        guard let data = res.cardsJSON, let dto = try? JSONDecoder().decode(CardsDTO.self, from: data) else { return [] }
-        return (dto.cards ?? []).compactMap { (c: CardsDTO.CardDTO) -> Card? in
+    /// The model's show_cards input as cards, with the accuracy rules applied. Returns the cards and how
+    /// many were dropped. Pure (no session state), so the rules can be unit tested.
+    nonisolated static func cards(from res: ResearchResult, origin: CardOrigin, question: String?,
+                                  at now: Date) -> (cards: [Card], dropped: Int) {
+        guard let data = res.cardsJSON, let dto = try? JSONDecoder().decode(CardsDTO.self, from: data) else { return ([], 0) }
+        var dropped = 0
+        let cards = (dto.cards ?? []).compactMap { (c: CardsDTO.CardDTO) -> Card? in
             guard let headline = c.headline?.trimmingCharacters(in: .whitespacesAndNewlines), !headline.isEmpty else { return nil }
+            // Only URLs this turn's web search returned: anything else may be made up.
             let sources: [CardSource] = (c.sources ?? []).compactMap { (s: CardsDTO.CardDTO.SourceDTO) -> CardSource? in
-                guard let url = s.url, url.hasPrefix("http") else { return nil }
+                guard let url = s.url, url.hasPrefix("http"), res.searchedURLs[HTTP.normalizeURL(url)] != nil else { return nil }
                 let title = (s.title ?? "").isEmpty ? hostName(url) : s.title!
-                return CardSource(title: title, url: url, fromSearch: res.searchedURLs[HTTP.normalizeURL(url)] != nil)
+                return CardSource(title: title, url: url, fromSearch: true)
             }.prefix(3).map { $0 }
             var confidence = Confidence(rawValue: c.confidence ?? "") ?? .low
             // A card with no source from a real search this turn can't be shown as confident.
-            if !sources.contains(where: \.fromSearch) { confidence = .low }
-            // No wrong cards: an unprompted card must be backed by a real search and not be a guess.
-            // (Answers to direct questions still show, marked low confidence, because someone asked.)
-            if origin == .proactive && (confidence == .low || (c.detail ?? "").trimmingCharacters(in: .whitespaces).isEmpty) {
-                NSLog("[Theseus] Dropped an unsourced or low-confidence card: %@", headline)
+            if sources.isEmpty { confidence = .low }
+            let verdict = Verdict(rawValue: c.verdict ?? "") ?? .unclear
+            // No wrong cards: an unprompted card must be backed by a real search and not be a guess, and telling
+            // people they are wrong takes strong evidence. (Answers to direct questions still show, marked
+            // low confidence, because someone asked.)
+            if origin == .proactive && (confidence == .low || (c.detail ?? "").trimmingCharacters(in: .whitespaces).isEmpty
+                                        || (verdict == .disputed && confidence != .high)) {
+                dropped += 1
                 return nil
             }
             let nodeId = (c.map_node_id ?? "").trimmingCharacters(in: .whitespaces)
-            return Card(id: Self.newId(), createdAt: clock.now(), origin: origin, question: question,
+            return Card(id: newId(), createdAt: now, origin: origin, question: question,
                         kind: CardKind(rawValue: c.kind ?? "") ?? (origin == .direct ? .answer : .factCheck),
                         about: c.about ?? "", headline: headline, detail: c.detail ?? "",
-                        verdict: Verdict(rawValue: c.verdict ?? "") ?? .unclear,
-                        confidence: confidence, sources: sources,
+                        verdict: verdict, confidence: confidence, sources: sources,
                         mapNodeId: nodeId.isEmpty ? nil : nodeId)
         }
+        return (cards, dropped)
     }
 
     private func add(_ card: Card) {
+        var card = card
+        // The research model may name a node the map has since folded into another: badge that one.
+        if let raw = card.mapNodeId { card.mapNodeId = map.aliases?[raw] ?? raw }
         cards.append(card)
         saveCards()
         onEvent?(.card(card, atLine: lines.count))
@@ -660,7 +701,7 @@ final class Session: ObservableObject {
             }
             map.nodes[i].cardId = card.id
             Files.writeJSON(map, to: dir.appendingPathComponent("map.json"))
-        saveSummary()
+            saveSummary()
         }
         mapDirty = true
     }
@@ -733,7 +774,7 @@ final class Session: ObservableObject {
         meta.title = t
         saveMeta()
     }
-    private static func newId() -> String { "card-" + UUID().uuidString.prefix(8).lowercased() }
+    nonisolated private static func newId() -> String { "card-" + UUID().uuidString.prefix(8).lowercased() }
 }
 
 // MARK: - Clock and events
