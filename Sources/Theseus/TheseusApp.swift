@@ -399,7 +399,17 @@ final class AppModel: ObservableObject {
               let view = window.contentView?.superview ?? window.contentView,
               let rep = view.bitmapImageRepForCachingDisplay(in: view.bounds) else { return }
         view.cacheDisplay(in: view.bounds, to: rep)
-        guard let png = rep.representation(using: .png, properties: [:]) else { return }
+        // Vibrant areas (sidebar, toolbar) come out see-through in a cached display; flatten onto white so
+        // every frame is opaque (a GIF made from them otherwise shows holes).
+        guard let cg = rep.cgImage,
+              let ctx = CGContext(data: nil, width: cg.width, height: cg.height, bitsPerComponent: 8, bytesPerRow: 0,
+                                  space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue)
+        else { return }
+        ctx.setFillColor(CGColor(gray: 1, alpha: 1))
+        ctx.fill(CGRect(x: 0, y: 0, width: cg.width, height: cg.height))
+        ctx.draw(cg, in: CGRect(x: 0, y: 0, width: cg.width, height: cg.height))
+        guard let flat = ctx.makeImage(),
+              let png = NSBitmapImageRep(cgImage: flat).representation(using: .png, properties: [:]) else { return }
         n += 1
         try? png.write(to: dir.appendingPathComponent(String(format: "f%05d.png", n)))
     }
