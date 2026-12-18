@@ -40,7 +40,7 @@ struct LiveView: View {
     private var banner: (text: String, symbol: String)? {
         if let e = app.micError { return (e, "mic.slash") }
         if app.interrupted { return ("Listening paused for a call or another app. Tap Resume when you're back.", "phone.down") }
-        if session.overCostCeiling { return ("Cards are paused: this chat reached its $1 limit. Ask still works.", "pause.circle") }
+        if session.overCostCeiling { return ("Cards are paused: this chat reached its \(session.profile.costCeiling.map { String(format: "$%.2f", $0) } ?? "cost") limit. Ask still works.", "pause.circle") }
         if let e = session.lastError, let at = session.lastErrorAt, Date().timeIntervalSince(at) < 60 {
             return (e, "exclamationmark.triangle")
         }

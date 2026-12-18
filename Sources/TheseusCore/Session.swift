@@ -44,7 +44,7 @@ final class Session: ObservableObject {
     private var backoffUntil = Date.distantPast
 
     // Tunables (the rest live in EngineProfile)
-    private var profile: EngineProfile { config.profile }
+    var profile: EngineProfile { config.profile }
     private var mapMinInterval: TimeInterval { profile.mapMinInterval }
     private var mapMinNewWords: Int { profile.mapMinNewWords }
     private let askWindow: TimeInterval = 12

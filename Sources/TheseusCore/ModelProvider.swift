@@ -60,6 +60,7 @@ struct EngineProfile: Sendable, Equatable {
     /// Unprompted cards never fade (the phone keeps them in a scrolling stack).
     var cardsStay: Bool
     /// Unprompted cards stop once the session's estimated cost reaches this many dollars. Asking still works.
+    /// Phone: $2.50, about an hour at the measured top rate (Dec 18: $0.40–0.77 per 20-minute chat on Opus).
     var costCeiling: Double?
     /// After this long, use the Mac's merger and global-pass cadence.
     var longChatAfter: TimeInterval?
@@ -76,7 +77,7 @@ struct EngineProfile: Sendable, Equatable {
 
     static let shortChat = EngineProfile(name: "short", mapMinInterval: 20, mapMinNewWords: 15, cardCooldown: 45, cardMinWords: 20,
                                          proactiveSearches: 1, askSearches: 2, periodicMerge: false, firstQuestionAfter: 180,
-                                         tidyAtEnd: true, gapsPerTopic: 1, cardsStay: true, costCeiling: 1.0,
+                                         tidyAtEnd: true, gapsPerTopic: 1, cardsStay: true, costCeiling: 2.5,
                                          longChatAfter: 1200, defaultCardModel: EngineConfig.defaultShortChatCardModel)
 
     /// Set by the Mac app's `--profile` flag (tests run the phone's settings on the Mac's audio path).

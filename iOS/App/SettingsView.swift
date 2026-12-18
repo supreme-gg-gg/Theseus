@@ -64,7 +64,7 @@ struct SettingsView: View {
                 if let last = app.library.first(where: { $0.costUSD != nil }), let cost = last.costUSD {
                     Section("Cost") {
                         LabeledContent("Last chat", value: String(format: "$%.2f", cost))
-                        Text("Estimated from token and search counts. A chat stops making unprompted cards at $1.")
+                        Text("Estimated from token and search counts. A chat stops making unprompted cards at $2.50.")
                             .font(.footnote).foregroundStyle(.secondary)
                     }
                 }
