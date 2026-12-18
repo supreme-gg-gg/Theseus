@@ -108,11 +108,15 @@ struct LLMError: LocalizedError {
 
 /// The transcript plus the task, split so the older part can be cached.
 struct PromptInput {
-    var intro: String         // e.g. "Full transcript of the discussion so far:"
-    var stableLines: String   // older lines; changes only every 40 lines ("" if none)
-    var recentLines: String   // the rest
-    var task: String          // per-call instructions, after the transcript
-    var cache = true          // false for short windows that change every call: caching would only add write cost
+    var intro: String               // e.g. "Full transcript of the discussion so far:"
+    /// Older lines in full blocks of `Session.stableBlockLines`; a block never changes once full.
+    var stableBlocks: [String] = []
+    var recentLines: String         // the rest
+    var task: String                // per-call instructions, after the transcript
+    var cache = true                // false for short windows that change every call: caching would only add write cost
+
+    /// A task with no transcript.
+    static func task(_ text: String) -> PromptInput { PromptInput(intro: "", recentLines: "", task: text, cache: false) }
 }
 
 struct ResearchResult: Sendable {
@@ -142,8 +146,16 @@ enum Pricing {
         return Rate(input: 4, output: 20, cacheRead: 0.20, cacheWrite: 5)
     }
 
+    /// Haiku 5.5 prompts over 100K tokens are billed at $0.50 / $2.50 per million (input / output);
+    /// the cache rates scale with input.
+    static let longPromptTokens = 100_000
+
+    /// The price of one API response (the long-prompt rate depends on that response's prompt size).
     static func dollars(_ u: Usage, model: String) -> Double {
-        let r = rate(model)
+        var r = rate(model)
+        if model.contains("haiku-5-5"), u.input + u.cacheRead + u.cacheWrite > longPromptTokens {
+            r = Rate(input: 0.50, output: 2.50, cacheRead: 0.05, cacheWrite: 0.625)
+        }
         let tokens = Double(u.input) * r.input + Double(u.output) * r.output
             + Double(u.cacheRead) * r.cacheRead + Double(u.cacheWrite) * r.cacheWrite
         return tokens / 1_000_000 + Double(u.searches) * perSearch

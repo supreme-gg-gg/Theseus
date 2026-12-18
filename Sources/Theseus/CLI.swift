@@ -304,7 +304,7 @@ final class RunRecorder {
         }
         for (model, u) in session.usageByModel.sorted(by: { $0.key < $1.key }) {
             md += String(format: "  - %@: $%.3f (%d input, %d cache read, %d cache write, %d output tokens, %d searches)\n",
-                         model as NSString, Pricing.dollars(u, model: model), u.input, u.cacheRead, u.cacheWrite, u.output, u.searches)
+                         model as NSString, u.cost, u.input, u.cacheRead, u.cacheWrite, u.output, u.searches)
         }
         for kind in ["triage", "proactive", "ask", "map", "merge", "tidy"] {
             let ks = calls.filter { $0.kind == kind }

@@ -9,32 +9,41 @@ struct ClaudeClient: Sendable {
 
     var model: String
 
-    /// Transcript as content blocks, both marked for prompt caching: the older lines (stable for 40 lines),
-    /// and the whole transcript so far, so the next call only pays full price for the lines added since.
+    /// The input as content blocks. With caching, each full block of older lines is its own text block, so it
+    /// stays byte-identical from call to call. The cache breakpoint goes on the last of them (the system
+    /// prompt has the other), so a call reads the older transcript from the cache and pays full price only for
+    /// the newest lines and the task, which change every call and get no breakpoint. A breakpoint finds an
+    /// earlier cache entry at most 20 blocks back; past 18 blocks a second breakpoint, on a block that was
+    /// once the last one, keeps such an entry in reach. At most 3 breakpoints in all (the API allows 4).
     static func blocks(_ input: PromptInput) -> [[String: Any]] {
+        if input.intro.isEmpty && input.stableBlocks.isEmpty && input.recentLines.isEmpty {
+            return [["type": "text", "text": input.task]]
+        }
+        let header = "\(input.intro)\n<transcript>\n"
+        let footer = "</transcript>"
+        let recent = input.recentLines.isEmpty ? footer : input.recentLines + "\n" + footer
+        guard input.cache, !input.stableBlocks.isEmpty else {
+            let stable = input.stableBlocks.map { $0 + "\n" }.joined()
+            return [["type": "text", "text": header + stable + recent], ["type": "text", "text": input.task]]
+        }
         let cache: [String: Any] = ["type": "ephemeral"]
-        guard input.cache else {
-            if input.intro.isEmpty && input.stableLines.isEmpty && input.recentLines.isEmpty {
-                return [["type": "text", "text": input.task]]
-            }
-            return [["type": "text", "text": "\(input.intro)\n<transcript>\n\(input.stableLines)\(input.stableLines.isEmpty ? "" : "\n")\(input.recentLines)\n</transcript>"],
-                    ["type": "text", "text": input.task]]
+        let n = input.stableBlocks.count
+        var marked: Set<Int> = [n - 1]
+        if n > 18 { marked.insert((n - 1) / 16 * 16 - 1) }
+        var out: [[String: Any]] = input.stableBlocks.enumerated().map { i, text in
+            var block: [String: Any] = ["type": "text", "text": (i == 0 ? header : "") + text + "\n"]
+            if marked.contains(i) { block["cache_control"] = cache }
+            return block
         }
-        var out: [[String: Any]]
-        if !input.stableLines.isEmpty {
-            out = [
-                ["type": "text", "text": "\(input.intro)\n<transcript>\n\(input.stableLines)", "cache_control": cache],
-                ["type": "text", "text": "\(input.recentLines.isEmpty ? "" : input.recentLines + "\n")</transcript>", "cache_control": cache],
-            ]
-        } else {
-            out = [["type": "text", "text": "\(input.intro)\n<transcript>\n\(input.recentLines)\n</transcript>", "cache_control": cache]]
-        }
+        out.append(["type": "text", "text": recent])
         out.append(["type": "text", "text": input.task])
         return out
     }
 
-    /// Server-side refusal fallback exists for Opus and Sonnet, not Haiku.
-    private var supportsFallbacks: Bool { !model.contains("haiku") }
+    /// Server-side refusal fallback exists for Opus and Sonnet, not Haiku, and not on accounts that rejected it.
+    private var supportsFallbacks: Bool { !model.contains("haiku") && !Self.fallbacksRejected.isSet }
+    /// Set once the account rejects the refusal-fallback beta, so later calls don't fail and retry first.
+    private static let fallbacksRejected = Flag()
 
     // MARK: Research (web search + show_cards)
 
@@ -55,9 +64,10 @@ struct ClaudeClient: Sendable {
             body["messages"] = messages
             if let container { body["container"] = container }
 
-            let response = try await send(body)
+            // No retry after a timeout: a research call that ran 5 minutes would only run again.
+            let response = try await send(body, retryTimeouts: false)
             served = answeringModel(response)
-            usage = usage + Self.usage(of: response)
+            usage = usage + self.usage(of: response)
             if let c = response["container"] as? [String: Any], let id = c["id"] as? String { container = id }
 
             let content = response["content"] as? [[String: Any]] ?? []
@@ -103,7 +113,7 @@ struct ClaudeClient: Sendable {
             .filter { ($0["type"] as? String) == "text" }
             .compactMap { $0["text"] as? String }
             .joined()
-        return (Data(text.utf8), Self.usage(of: response), answeringModel(response))
+        return (Data(text.utf8), usage(of: response), answeringModel(response))
     }
 
     // MARK: Plumbing
@@ -122,13 +132,13 @@ struct ClaudeClient: Sendable {
         return body
     }
 
-    private func send(_ body: [String: Any]) async throws -> [String: Any] {
+    private func send(_ body: [String: Any], retryTimeouts: Bool = true) async throws -> [String: Any] {
         guard let cred = await Credentials.shared.current() else {
             throw ClaudeError(kind: .noCredentials, message: "No Claude API key. Add one in Settings (⌘,) or set ANTHROPIC_API_KEY.")
         }
         var request = URLRequest(url: URL(string: "https://api.anthropic.com/v1/messages")!)
         request.httpMethod = "POST"
-        request.timeoutInterval = 120
+        request.timeoutInterval = 300   // research with several searches can take minutes
         request.setValue("application/json", forHTTPHeaderField: "content-type")
         request.setValue("2026-10-21", forHTTPHeaderField: "anthropic-version")
         if body["fallbacks"] != nil {
@@ -150,8 +160,10 @@ struct ClaudeClient: Sendable {
                 data = d
                 http = r as! HTTPURLResponse
             } catch {
-                if attempt < 3 { try await Task.sleep(nanoseconds: 2_000_000_000); continue }
-                throw ClaudeError(kind: .network, message: "Can't reach the Claude API: \(error.localizedDescription)")
+                let timedOut = (error as? URLError)?.code == .timedOut
+                if attempt < 3 && (retryTimeouts || !timedOut) { try await Task.sleep(nanoseconds: 2_000_000_000); continue }
+                throw ClaudeError(kind: .network, message: timedOut ? "The Claude API didn't answer in time."
+                                                                    : "Can't reach the Claude API: \(error.localizedDescription)")
             }
             let json = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] ?? [:]
             if (200..<300).contains(http.statusCode) {
@@ -169,12 +181,13 @@ struct ClaudeClient: Sendable {
             }
 
             let message = ((json["error"] as? [String: Any])?["message"] as? String) ?? "HTTP \(http.statusCode)"
-            // If this account or model doesn't accept the refusal-fallback beta, drop it and retry once.
+            // If this account or model doesn't accept the refusal-fallback beta, drop it for good and retry.
             if http.statusCode == 400, message.lowercased().contains("fallback"), body["fallbacks"] != nil {
+                Self.fallbacksRejected.set()
                 var stripped = body
                 stripped.removeValue(forKey: "fallbacks")
                 NSLog("[Theseus] Retrying without server-side fallbacks: %@", message)
-                return try await send(stripped)
+                return try await send(stripped, retryTimeouts: retryTimeouts)
             }
             let retryable = [408, 429, 500, 502, 503, 504, 529].contains(http.statusCode)
             if retryable && attempt < 3 {
@@ -190,14 +203,17 @@ struct ClaudeClient: Sendable {
         }
     }
 
-    private static func usage(of response: [String: Any]) -> Usage {
+    /// One response's tokens, searches and price (priced per response: long prompts cost more on some models).
+    private func usage(of response: [String: Any]) -> Usage {
         let u = response["usage"] as? [String: Any] ?? [:]
         let server = u["server_tool_use"] as? [String: Any] ?? [:]
-        return Usage(input: u["input_tokens"] as? Int ?? 0,
-                     cacheRead: u["cache_read_input_tokens"] as? Int ?? 0,
-                     cacheWrite: u["cache_creation_input_tokens"] as? Int ?? 0,
-                     output: u["output_tokens"] as? Int ?? 0,
-                     searches: server["web_search_requests"] as? Int ?? 0)
+        var out = Usage(input: u["input_tokens"] as? Int ?? 0,
+                        cacheRead: u["cache_read_input_tokens"] as? Int ?? 0,
+                        cacheWrite: u["cache_creation_input_tokens"] as? Int ?? 0,
+                        output: u["output_tokens"] as? Int ?? 0,
+                        searches: server["web_search_requests"] as? Int ?? 0)
+        out.cost = Pricing.dollars(out, model: answeringModel(response))
+        return out
     }
 
     private static func collectSearchResults(_ content: [[String: Any]], into map: inout [String: String]) {
@@ -269,4 +285,12 @@ actor Credentials {
         return token.isEmpty ? nil : token
     }
     #endif
+}
+
+/// A thread-safe boolean that only ever turns on.
+final class Flag: @unchecked Sendable {
+    private let lock = NSLock()
+    private var value = false
+    var isSet: Bool { lock.withLock { value } }
+    func set() { lock.withLock { value = true } }
 }

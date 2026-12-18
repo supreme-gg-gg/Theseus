@@ -91,7 +91,7 @@ struct SettingsView: View {
         do {
             _ = try await ClaudeClient(model: EngineConfig.defaultMapModel).structured(
                 system: "Reply with {\"ok\": true}.",
-                input: PromptInput(intro: "", stableLines: "", recentLines: "", task: "Is this working?", cache: false),
+                input: .task("Is this working?"),
                 schema: schema, effort: .low)
             testState = .ok
         } catch {

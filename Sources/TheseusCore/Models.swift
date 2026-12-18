@@ -169,9 +169,11 @@ enum WorkState: Equatable { case idle, working, error }
 
 struct Usage: Sendable, Codable {
     var input = 0, cacheRead = 0, cacheWrite = 0, output = 0, searches = 0
+    /// US$, priced per response as it came in (`Pricing.dollars`).
+    var cost = 0.0
     static func + (a: Usage, b: Usage) -> Usage {
         Usage(input: a.input + b.input, cacheRead: a.cacheRead + b.cacheRead, cacheWrite: a.cacheWrite + b.cacheWrite,
-              output: a.output + b.output, searches: a.searches + b.searches)
+              output: a.output + b.output, searches: a.searches + b.searches, cost: a.cost + b.cost)
     }
 }
 

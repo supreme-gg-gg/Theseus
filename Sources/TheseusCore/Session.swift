@@ -58,6 +58,8 @@ final class Session: ObservableObject {
     private var proactiveCardLifetime: Double { config.proactiveCardLifetime }
     /// CLI --no-map: research cards only.
     var disableMap = false
+    /// The session is ending: the scheduler starts no new unprompted checks or map steps.
+    private var winding = false
     /// Opened from a past run: cards don't fade, so the run shows as it ended.
     private(set) var isReview = false
 
@@ -91,6 +93,7 @@ final class Session: ObservableObject {
         self.dir = dir ?? Self.root.appendingPathComponent(meta.id, isDirectory: true)
         self.clock = clock
         self.fixedConfig = config
+        self.lastTidyAt = meta.createdAt
         try? FileManager.default.createDirectory(at: self.dir, withIntermediateDirectories: true)
         if let tickInterval {
             timer = Timer.scheduledTimer(withTimeInterval: tickInterval, repeats: true) { [weak self] _ in
@@ -218,7 +221,7 @@ final class Session: ObservableObject {
         let now = clock.now()
         if !isReview && !profile.cardsStay { expireOldCards(now) }
         if let until = askArmedUntil, now >= until { askArmedUntil = nil }
-        guard now >= backoffUntil else { return }
+        guard now >= backoffUntil, !winding else { return }
 
         if let pacing = meta.proactivity.pacing, !researchInFlight, !overCostCeiling {
             let cooldown = profile.cardCooldown.map { max($0, pacing.cooldown) } ?? pacing.cooldown
@@ -266,6 +269,10 @@ final class Session: ObservableObject {
         await updateMap()
     }
 
+    /// The session is ending: start no more unprompted checks or map steps. Calls already running finish,
+    /// and asked questions are still answered.
+    func stopStartingWork() { winding = true }
+
     /// End of a session: bring the map up to date and, in short chats, run the final global pass
     /// (the recap reads the regrouped topics and the central question).
     func finishMap() async {
@@ -280,12 +287,16 @@ final class Session: ObservableObject {
 
     // MARK: Model calls
 
-    /// Transcript plus task. Older lines change only every 40 lines, so providers can cache them.
+    /// Older lines go to the model in blocks of this many, each cached once full (`ClaudeClient.blocks`).
+    static let stableBlockLines = 40
+
+    /// The whole transcript plus the task, with the older lines in fixed blocks so they can be cached.
     private func promptInput(_ intro: String, task: String) -> PromptInput {
-        let cut = (lines.count / 40) * 40
+        if lines.isEmpty { return PromptInput(intro: intro, recentLines: "(nothing said yet)", task: task) }
+        let n = Self.stableBlockLines
+        let cut = (lines.count / n) * n
         let fmt: (ArraySlice<TranscriptLine>) -> String = { slice in slice.map { self.format($0) }.joined(separator: "\n") }
-        if lines.isEmpty { return PromptInput(intro: intro, stableLines: "", recentLines: "(nothing said yet)", task: task) }
-        return PromptInput(intro: intro, stableLines: cut > 0 ? fmt(lines[0..<cut]) : "",
+        return PromptInput(intro: intro, stableBlocks: stride(from: 0, to: cut, by: n).map { fmt(lines[$0..<($0 + n)]) },
                            recentLines: cut < lines.count ? fmt(lines[cut...]) : "", task: task)
     }
 
@@ -301,7 +312,7 @@ final class Session: ObservableObject {
     /// whole discussion (triage, research, map edits). Cost per call stays flat however long the talk runs.
     /// Lines before `markFrom` are labelled as context already handled.
     private func windowInput(_ intro: String, task: String, words: Int = 1800, markFrom: Int? = nil) -> PromptInput {
-        if lines.isEmpty { return PromptInput(intro: intro, stableLines: "", recentLines: "(nothing said yet)", task: task, cache: false) }
+        if lines.isEmpty { return PromptInput(intro: intro, recentLines: "(nothing said yet)", task: task, cache: false) }
         var start = lines.count
         var count = 0
         while start > 0 && count < words { start -= 1; count += lines[start].text.wordCount }
@@ -312,7 +323,7 @@ final class Session: ObservableObject {
             return f
         }.joined(separator: "\n")
         let note = start > 0 ? "(earlier lines omitted)\n" : ""
-        return PromptInput(intro: intro, stableLines: "", recentLines: note + text, task: task, cache: false)
+        return PromptInput(intro: intro, recentLines: note + text, task: task, cache: false)
     }
 
     /// Wraps a model call with timing and events.
@@ -357,16 +368,20 @@ final class Session: ObservableObject {
     private func proactive() async {
         defer { researchInFlight = false }
         guard meta.proactivity != .off else { return }
+        let now = clock.now()
+        lastResearchAt = now
+        // Card budget: no more unprompted cards in this 10-minute window, so don't spend on looking. The new
+        // lines stay unread until the budget allows a check.
+        let recent = cards.filter { $0.origin == .proactive && now.timeIntervalSince($0.createdAt) < 600 }.count
+        guard recent < meta.proactivity.cardsPer10Min else { pendingHedge = nil; return }
         let hedge = pendingHedge
         pendingHedge = nil
-        let from = lastResearchLine
+        // Only the last ~2 minutes are worth checking: after a long wait, older claims are stale.
+        let fresh = lines.firstIndex { now.timeIntervalSince($0.at) <= 120 } ?? lines.count
+        let from = max(lastResearchLine, fresh)
         lastResearchLine = lines.count
-        let heardAt = lines.last?.at ?? clock.now()
+        let heardAt = lines.last?.at ?? now
         let heardLine = lines.count
-        lastResearchAt = clock.now()
-        // Card budget: no more unprompted cards in this 10-minute window, so don't spend on looking.
-        let recent = cards.filter { $0.origin == .proactive && clock.now().timeIntervalSince($0.createdAt) < 600 }.count
-        guard recent < meta.proactivity.cardsPer10Min else { return }
         researchState = .working
 
         let newLines = lines.count > from ? lines[from...].map { format($0) }.joined(separator: "\n") : "(nothing new)"
@@ -417,19 +432,31 @@ final class Session: ObservableObject {
         }
     }
 
+    /// At most this many questions are researched at once; later ones wait their turn.
+    static let maxAsksInFlight = 2
+    private var asksRunning = 0
+    private var askQueue: [(question: String, line: Int?, askedAt: Date)] = []
+
     /// A direct question (typed, hotkey, or "Hey Theseus …"). Runs alongside proactive work.
     /// `line`: the transcript line it was asked on.
     func ask(_ question: String, line: Int? = nil) {
-        let askedAt = clock.now()
         pendingQuestions.append(question)
         answerState = .working
+        let item = (question: question, line: line, askedAt: clock.now())
+        if asksRunning < Self.maxAsksInFlight { answer(item) } else { askQueue.append(item) }
+    }
+
+    private func answer(_ item: (question: String, line: Int?, askedAt: Date)) {
+        asksRunning += 1
         Task {
             defer {
-                if let i = pendingQuestions.firstIndex(of: question) { pendingQuestions.remove(at: i) }
+                asksRunning -= 1
+                if let i = pendingQuestions.firstIndex(of: item.question) { pendingQuestions.remove(at: i) }
+                if !askQueue.isEmpty { answer(askQueue.removeFirst()) }
             }
             let model = config.research()
             do {
-                let task = Prompts.directTask(question: question, cards: cards, map: map)
+                let task = Prompts.directTask(question: item.question, cards: cards, map: map)
                 let res = try await timed("ask") {
                     try await model.research(
                         system: Prompts.researchSystem(outline: meta.outline),
@@ -437,14 +464,14 @@ final class Session: ObservableObject {
                         maxSearches: config.profile.askSearches, effort: .medium)
                 }
                 record(res.usage, model: res.model)
-                var made = Self.cards(from: res, origin: .direct, question: question, at: clock.now()).cards.prefix(2).map { $0 }
+                var made = Self.cards(from: res, origin: .direct, question: item.question, at: clock.now()).cards.prefix(2).map { $0 }
                 if made.isEmpty {
-                    made = [Self.noAnswerCard(question: question, finished: res.finished, searched: res.usage.searches > 0,
+                    made = [Self.noAnswerCard(question: item.question, finished: res.finished, searched: res.usage.searches > 0,
                                               at: clock.now())]
                 }
                 for var card in made {
-                    card.latency = clock.now().timeIntervalSince(askedAt)
-                    card.line = line
+                    card.latency = clock.now().timeIntervalSince(item.askedAt)
+                    card.line = item.line
                     add(card)
                 }
                 succeeded { answerState = pendingQuestions.count > 1 ? .working : .idle }
@@ -490,7 +517,7 @@ final class Session: ObservableObject {
             }
             map = map.applyingStep(dto, upTo: upTo)
             lastMapLine = upTo
-            if let t = map.activeTopic { topicLines[t, default: []].append(contentsOf: (from + 1)...max(from + 1, upTo)) }
+            if upTo > from, let t = map.activeTopic { topicLines[t, default: []].append(contentsOf: (from + 1)...upTo) }
             commitMap(before, source: "live", route: dto.route)
 
             // The talk left a topic: tidy the one it left. Or the active topic has grown for ten minutes.
@@ -536,8 +563,7 @@ final class Session: ObservableObject {
         let (data, u, answeredBy) = try await timed("merge") {
             try await model.structured(
                 system: Prompts.mapMergeSystem(outline: meta.outline),
-                input: PromptInput(intro: "", stableLines: "", recentLines: "",
-                                   task: Prompts.mapMergeTask(map: map, topic: topic, lines: said), cache: false),
+                input: .task(Prompts.mapMergeTask(map: map, topic: topic, lines: said)),
                 schema: Prompts.mapMergeSchema, effort: .medium)
         }
         record(u, model: answeredBy)
@@ -599,8 +625,9 @@ final class Session: ObservableObject {
         map = m
     }
 
-    private var lastTidyAt = Date.distantPast
-    private var topicsAtLastTidy = 0
+    /// The 10-minute global-pass clock starts when the session does.
+    private var lastTidyAt: Date
+    private var tidiedOnce = false
     /// When each topic last changed parent (split, grouped or moved). The global pass leaves a
     /// topic where it is for 10 minutes after that, so the map doesn't keep re-nesting.
     private var settledAt: [String: Date] = [:]
@@ -613,9 +640,11 @@ final class Session: ObservableObject {
         // Not before there is something to organise: a fresh map keeps its first question for a while.
         guard lines.count >= 12 else { return false }
         // Short chats: set the central question once the small talk is over (~3 minutes in).
-        if let first = profile.firstQuestionAfter, lastTidyAt == .distantPast,
+        if let first = profile.firstQuestionAfter, !tidiedOnce,
            clock.now().timeIntervalSince(meta.createdAt) > first,
            map.centralQuestion.isEmpty || map.centralQuestion == "Discussion" { return true }
+        // Short chats regroup at the end (tidyAtEnd), until they run long.
+        guard profile.periodicMerge || isLongChat else { return false }
         if topics > ArgumentMap.maxTopics && since > 120 { return true }
         // Every ~10 minutes: keeps the central question covering the whole discussion, not just its opening.
         return since > 600 && topics > 1
@@ -624,12 +653,13 @@ final class Session: ObservableObject {
     /// The global pass: sees only the topic outline. Regroups topics and fixes the central question.
     private func tidyMap() async throws {
         lastTidyAt = clock.now()
+        tidiedOnce = true
         let before = map
         let model = config.map()
         let (data, u, answeredBy) = try await timed("tidy") {
             try await model.structured(
                 system: Prompts.mapTidySystem(outline: meta.outline),
-                input: PromptInput(intro: "", stableLines: "", recentLines: "", task: Prompts.mapTidyTask(map: map), cache: false),
+                input: .task(Prompts.mapTidyTask(map: map)),
                 schema: Prompts.mapTidySchema, effort: .medium)
         }
         record(u, model: answeredBy)
@@ -641,7 +671,6 @@ final class Session: ObservableObject {
         map = map.applying(dto, frozen: frozen)
         if map.centralQuestion != before.centralQuestion { questionChangedAt = clock.now() }
         if let t = map.activeTopic, map.topLevel(of: t) != t { map.activeTopic = map.topLevel(of: t) }
-        topicsAtLastTidy = map.topics.count
         commitMap(before, source: "global", route: nil)
     }
 
@@ -756,7 +785,7 @@ final class Session: ObservableObject {
     }
 
     /// Estimated spend so far, in US$.
-    var estimatedCost: Double { usageByModel.reduce(0) { $0 + Pricing.dollars($1.value, model: $1.key) } }
+    var estimatedCost: Double { usageByModel.values.reduce(0) { $0 + $1.cost } }
 
     func saveMeta() { Files.writeJSON(meta, to: dir.appendingPathComponent("meta.json")); saveSummary() }
     private func saveCards() { Files.writeJSON(cards, to: dir.appendingPathComponent("cards.json")); saveSummary() }

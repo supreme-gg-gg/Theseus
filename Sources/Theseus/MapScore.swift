@@ -87,7 +87,7 @@ Return:
         """
         let (data, usage, _) = try await judge.structured(
             system: judgeSystem,
-            input: PromptInput(intro: "", stableLines: "", recentLines: "", task: task, cache: false),
+            input: .task(task),
             schema: scoreSchema, effort: .medium)
         try data.write(to: dir.appendingPathComponent("score.json"))
         guard let j = try JSONSerialization.jsonObject(with: data) as? [String: Any] else { return 1 }
@@ -113,7 +113,7 @@ Return:
         let topLevel = map.nodes.filter { $0.parent == map.rootId }.count
 
         var md = "# Map score: \(dir.lastPathComponent)\n\n"
-        md += "Reference: `\(refPath)` · judge `\(judge.model)` · judging cost $\(String(format: "%.2f", Pricing.dollars(usage, model: judge.model)))\n\n"
+        md += "Reference: `\(refPath)` · judge `\(judge.model)` · judging cost $\(String(format: "%.2f", usage.cost))\n\n"
         md += "| Measure | Value |\n|---|---|\n"
         md += "| Reference topics covered | \(pct(topicCov)) |\n"
         md += "| Reference points covered | \(pct(pointCov)) |\n"

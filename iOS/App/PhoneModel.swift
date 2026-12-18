@@ -192,8 +192,11 @@ final class PhoneModel: ObservableObject {
         transcriber.stop()
         PhoneAudio.deactivate()
         UIApplication.shared.isIdleTimerDisabled = false
+        session.stopStartingWork()
         Task {
-            while session.isBusy { try? await Task.sleep(for: .milliseconds(200)) }
+            // Let running calls land (an answer, a card being checked), but don't keep the recap waiting long.
+            let deadline = Date().addingTimeInterval(20)
+            while session.isBusy && Date() < deadline { try? await Task.sleep(for: .milliseconds(200)) }
             await session.finishMap()
             session.close()
             liveCancellables = []
