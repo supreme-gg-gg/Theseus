@@ -1,6 +1,6 @@
 // swift-tools-version:5.9
 // Theseus: live on-device transcription -> Claude -> evidence-backed research cards and a live
-// argument map, in a native SwiftUI Mac app. FluidAudio provides on-device speaker diarization.
+// argument map, in native SwiftUI Mac and iPhone apps (the iPhone project is iOS/Theseus.xcodeproj). FluidAudio provides on-device speaker diarization.
 import PackageDescription
 
 let package = Package(

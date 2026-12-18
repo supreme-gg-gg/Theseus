@@ -14,6 +14,7 @@ Everything goes through `make`. Run `make` alone to list the targets.
 | `make replay FILE=<file> [OUT=<dir>] [ARGS="…"]` | Replay a transcript or recording (below). |
 | `make score RUN=<dir> REF=<reference.md>` | Score a run's map against a reference tree (below). |
 | `make ios` | Build the iPhone app for the Simulator (below). |
+| `make test-ios` / `make test-live-phone` | iPhone tests (see Testing). |
 | `make icon` | Rebuild `Resources/AppIcon.icns` from `Resources/Icon/AppIcon-1024.png`. |
 | `make clean` | Remove build outputs. Keeps `runs/`. |
 
@@ -53,17 +54,27 @@ The command line reads `ANTHROPIC_API_KEY` from `./.env` (or `--env-file`) or th
 
 ## Testing
 
-Testing has four tiers. Run them in order: each one is slower and costs more than the one before, and the next is only worth running once the previous passes. Every tier writes one `REPORT.md` with the numbers and a PASS / FAIL table against the release targets. For a coding agent, the `test-theseus` skill (`.claude/skills/test-theseus/SKILL.md`) runs the tiers and summarises the report.
+Testing has four tiers, plus iPhone checks that reuse them. Run them in order: each one is slower and costs more than the one before, and the next is only worth running once the previous passes. Every tier writes one `REPORT.md` with the numbers and a PASS / FAIL table against the release targets. For a coding agent, the `test-theseus` skill (`.claude/skills/test-theseus/SKILL.md`) runs the tiers and summarises the report.
 
 | Tier | Command | What it covers | Time, cost |
 |---|---|---|---|
 | 1. Replay | `make test-replay` | The engine on two transcripts, headless: cards, map, cost, failed calls. `FULL=1` adds the two long benchmarks and scores their maps against the reference trees. | ~5 min, ~$0.30 (`FULL=1`: ~45 min, ~$5) |
 | 2. Short live | `make test-live` | 6 minutes of a real debate at 1.5x through the app's microphone path, with a screen recording: speech recognition, speaker labels, line length, card latency, focus mode, the map in the window. | ~6 min, ~$0.20 |
 | 3. Long live | `make test-live-long` | The same over 60 minutes of talk (40 at 1.5x): cost per hour, central-question stability, map size over time. Before a release only. | ~42 min, ~$1.50 |
-| 1b. iPhone replay | `make test-ios` | The same engine with the short-chat profile, through the iPhone app in the Simulator: live screen, recap, map, cards and transcript tabs, as screenshots. | ~3 min, ~$0.20 |
 | 4. Human | The checklist at the end of every report | Two people record a real conversation with the Mac's own mic and note what to fix next. After tiers 1–3 pass. | 30 min |
 
-**Release targets** (checked in the report; set in `TARGETS` at the top of `tools/test-report.py`): at most $2 per hour of talk; no failed model calls; live median card latency at most 45 s; live median line at most 60 words; the central question changes at most once per 10 minutes of talk; no low-confidence unprompted cards. The map score from `FULL=1` (coverage, wrong nodes, wordiness) has no hard target yet: compare it with the previous version in the progress tracker.
+**iPhone.** The engine is shared, so the Mac tiers already test most of the phone. These cover what differs:
+
+| Tier | Command | What it covers | Time, cost |
+|---|---|---|---|
+| 1b. iPhone replay | `make test-ios` | The engine with the short-chat profile, through the iPhone app in the Simulator: live screen, recap, map, cards and transcript tabs, as screenshots. | ~3 min, ~$0.20 |
+| 2p. Phone settings, live | `make test-live-phone` | Tier 2 with the phone's profile (`--profile short`): the shared speech, speaker-label and line-splitting code with the phone's pacing, on the Mac's audio path. | ~6 min, ~$0.25 |
+| 4p. On the phone | By hand, on your iPhone | First-run download, a 5-minute two-person chat, a minute with the screen locked, a call partway through, then the recap. The Simulator can't do any of this. | 15 min |
+| Card check | `python3 tools/judge-cards.py runs/<run> …` | Opus with web search re-checks every card in one or more runs and counts wrong ones. Use it when comparing card models or prompts. | ~$0.08 a card |
+
+`replay --profile short` runs the CLI with the phone's settings, and `--card-model M` swaps the unprompted-card model. `THESEUS_LOG_USAGE=<file>` logs each call's token use, to see where the cost goes.
+
+**Release targets** (checked in the report; set in `TARGETS` at the top of `tools/test-report.py`): at most $2 per hour of talk on the Mac (on the iPhone, under $0.80 per 20-minute chat); no failed model calls; live median card latency at most 45 s; live median line at most 60 words; the central question changes at most once per 10 minutes of talk; no low-confidence unprompted cards. The map score from `FULL=1` (coverage, wrong nodes, wordiness) has no hard target yet: compare it with the previous version in the progress tracker.
 
 **Setup, once:**
 
@@ -137,7 +148,7 @@ Mic ─► SpeechAnalyzer (on-device) ─────────► utterance o
                                         Opus + web search → card
 ```
 
-- **Claude API:** called directly over HTTPS in `ClaudeClient.swift` (there is no official Swift SDK). Research uses the server-side web search tool, capped at 2 searches per proactive card and 3 per direct question, plus a strict client tool, `show_cards`, so cards always come back in one shape. The map uses structured outputs. The refusal fallback beta is on; if the account rejects it, the client drops it and retries.
+- **Claude API:** called directly over HTTPS in `ClaudeClient.swift` (there is no official Swift SDK). Research uses the server-side web search tool, capped at 2 searches per proactive card and 3 per direct question (1 and 2 on the phone), plus a strict client tool, `show_cards`, so cards always come back in one shape. The map uses structured outputs. The refusal fallback beta is on; if the account rejects it, the client drops it and retries.
 - **Memory:** every call gets the session transcript, the cards already shown and the relevant part of the map. The older transcript is marked for prompt caching.
 - **Sources are checked:** each card's URLs are compared with what web search actually returned in that turn. A card with no searched source is forced to low confidence.
 - **Recovery:** each transcript line is appended to disk as it arrives, and cards, map and `summary.json` are saved after every change. API failures never stop listening; rate limits and auth errors back off for 30 or 60 s.

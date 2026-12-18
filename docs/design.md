@@ -1,6 +1,6 @@
 # Theseus design notes
 
-How the app behaves and why. For building and testing see [DEVELOPER.md](../DEVELOPER.md). For results, open issues and next steps see the plan, [Theseus: where we are and what's next](https://claude.ai/artifact/Sft2okkET4Tnq3xKUtpShF).
+How the apps behave and why. The Mac and iPhone apps share one engine; where the phone differs, it says so under "On the iPhone". For building and testing see [DEVELOPER.md](../DEVELOPER.md). For results and next steps see the [Mac tracker](https://claude.ai/artifact/Sft2okkET4Tnq3xKUtpShF) and the [iPhone tracker](https://claude.ai/artifact/453mmTjp68K56svAt63Nn7).
 
 ## Argument map
 
@@ -33,15 +33,31 @@ A standard argument-mapping structure, adapted for live speech:
 | Research depth | 2 web searches per proactive card, 3 per direct question. | `Session.swift` |
 | Wake phrase | *hey / hi / ok* + *Theseus* (and mishearings like "thesis"). With fewer than 3 words after it, Theseus waits 12 s for the question. **⌃⌥Space** is the reliable path. | `wake` regex in `Session.swift` |
 
+## On the iPhone
+
+The phone runs the same engine with the short-chat profile (`EngineProfile.shortChat`), tuned for 5–30 minute chats where people glance at the phone now and then:
+
+| | Mac | iPhone |
+|---|---|---|
+| Layout | Map beside the cards | Portrait: current topic, cards, then a topic list with each side's points; the full map is in the chat's detail |
+| Map step | about every 40 s | about every 20 s |
+| Unprompted cards | Balanced: every 30 s at most, 2 searches | Normal: every 45 s at most, 1 search; cards stay until the chat ends |
+| Card model | Opus | Opus (Sonnet made a wrong card in the Dec 17 test) |
+| Regrouping | Topic merger every ~10 min, global tidy every ~10 min | First central question after 3 min, one global tidy at End; Mac cadence after 20 min |
+| Gaps per topic | 2 | 1 |
+| Cost ceiling | none | Unprompted cards stop at $2.50 per chat |
+
+Other phone behaviour: a "Checking…" placeholder shows while a claim is researched (the card itself only appears once its sources are checked); a haptic and, with the screen locked, a notification announce each card; calls and Siri pause listening and it resumes when iOS allows, or on **Resume**; the first Listen downloads the speech and speaker models with a progress bar.
+
 ## Speakers and live lines
 
-Settings → Microphones picks the input and the setup: **one shared microphone** (the default, for a Mac's built-in mic) with optional on-device speaker labels, or **a microphone for each person** on a multi-channel interface. Labels are prefixed to each line in prompts (`L12 [0:04:10] Ben: …`), so the map and cards can say who holds which position. In continuous speech a line is cut at the last sentence end once it passes about 30 words, so cards and the map don't wait for a pause.
+On the Mac, Settings → Microphones picks the input and the setup: **one shared microphone** (the default, for a Mac's built-in mic) with optional on-device speaker labels, or **a microphone for each person** on a multi-channel interface. Labels are prefixed to each line in prompts (`L12 [0:04:10] Ben: …`), so the map and cards can say who holds which position. The iPhone always uses its one mic (or a Bluetooth headset) with on-device speaker labels. In continuous speech a line is cut at the last sentence end once it passes about 30 words, so cards and the map don't wait for a pause.
 
 ## Past sessions and recap
 
 Every session saves itself as it goes, including a small `summary.json` index entry (title, date, length, card count, central question, topic names, plus the estimated cost and median card latency for tuning). The sidebar reads only those, so it stays fast with many sessions. Reopening a session restores it as it ended; pressing Listen continues it.
 
-The recap is built from the map and cards with no model call: central question, each topic with its summary and its agreed / contested / unresolved / unexplored points, outline topics never discussed, and every checked claim with its verdict and source. `Recap.swift` has no AppKit in it so the iOS app can share it.
+The recap is built from the map and cards with no model call: central question, each topic with its summary and its agreed / contested / unresolved / unexplored points, outline topics never discussed, and every checked claim with its verdict and source. `Recap.swift` is shared by both apps. On the iPhone the recap is the first tab of each chat, next to Map, Cards and Transcript.
 
 ## Known limitations
 
@@ -50,4 +66,5 @@ The recap is built from the map and cards with no model call: central question, 
 3. **Evidence quality.** URLs are checked against the search results, but not whether the page supports the card. "Supported" or "disputed" is the model's judgement, and contested science often comes back "mixed".
 4. **Latency.** A proactive card lands roughly 10 to 40 s after the claim.
 5. **Central question drift** on long talks is limited by the rules above but not yet tested on a 60-minute talk.
-6. **English only, one window.** iOS is a separate design.
+6. **English only.** The Mac app has one window; the iPhone app is portrait only.
+7. **iPhone needs iOS 27** (the speech framework it uses), and live listening can only be tested on a real phone: the Simulator has no speech recognition.

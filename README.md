@@ -3,16 +3,16 @@
 </p>
 <h1 align="center">Theseus</h1>
 
-A Mac app that listens to a live discussion and works backstage. It never speaks. It does two things:
+A Mac and iPhone app that listens to a live discussion and works backstage. It never speaks. It does two things:
 
 - **Evidence cards:** short research cards that check claims, give the real numbers and say what the research shows. Every card links its sources, and low-confidence findings are marked.
 - **Argument map:** a live tree rooted at the central question. It shows the topics, each side's main points, what is agreed, contested or still open, and where the talk drifted.
 
-Past sessions are saved automatically, and each has a one-screen recap.
+Past sessions are saved automatically, and each has a one-screen recap. The Mac app is built for long debates and podcasts with the map on screen; the iPhone app is for short chats on the go, with cards first and a topic list (the full map is in each chat's recap). Both run the same engine.
 
 ![Theseus](docs/redesign/v0.3-screenshot.png)
 
-## Get started
+## Get started on the Mac
 
 You need macOS 27, Xcode 27 (or its Command Line Tools: `xcode-select --install`) and a Claude API key.
 
@@ -28,7 +28,15 @@ This builds `build/Theseus.app` and opens it. Then:
 
 To try it without talking, open **Developer → Replay Transcript File…** and pick `samples/sample-discussion.txt`.
 
-## Using it
+## Get started on the iPhone
+
+You need an iPhone on iOS 27, a Mac with Xcode 27, and a Claude API key. The app isn't on the App Store: you build it onto your own phone.
+
+1. Open `iOS/Theseus.xcodeproj` in Xcode, pick your team under **Signing & Capabilities**, choose your iPhone and press Run. The first time, turn on **Developer Mode** on the phone (Settings → Privacy & Security).
+2. On the phone, open **Settings** in the app, paste your key and tap **Save**. It stays in the phone's Keychain.
+3. Tap **Listen**. The first time, the app downloads Apple's speech model and the speaker-label model (a progress bar shows), and iOS asks for the microphone. Listening keeps going with the screen locked, and cards arrive as notifications.
+
+## Using it on the Mac
 
 |                    |                                                                                                                                                             |
 | ------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -40,11 +48,28 @@ To try it without talking, open **Developer → Replay Transcript File…** and 
 
 Sessions are stored in `~/Documents/Theseus Sessions/`.
 
-**Cost:** about $0.60 to $2.30 per hour of talk with the map on, depending on how many claims get checked. Research on Claude Opus 5.5 is most of it. The map and triage on Claude Haiku 5.5 cost a few cents an hour.
+## Using it on the iPhone
+
+|                    |                                                                                                              |
+| ------------------ | ------------------------------------------------------------------------------------------------------------ |
+| **Live screen**    | The current topic on top, cards newest first, then the topic list with each side's points. **End** finishes the chat. |
+| **Ask**            | Hold the Ask button and speak, or tap it to type.                                                            |
+| **Card frequency** | Settings: Off, Quiet or Normal.                                                                              |
+| **Past chats**     | Home lists them by day, with search. Each opens on its recap, with Map, Cards and Transcript tabs; tap a speaker to rename them. |
+| **Interruptions**  | A call or Siri pauses listening; it resumes by itself, or tap **Resume**.                                   |
+
+Chats are stored in the app's Documents folder (visible in the Files app).
+
+## Cost
+
+Research on Claude Opus 5.5 is most of the bill: about $0.06–0.07 per checked claim, mostly the web search results it reads. The map and triage on Claude Haiku 5.5 cost a few cents an hour.
+
+- **Mac:** about $0.60 to $2.30 per hour of talk with the map on, depending on how many claims get checked.
+- **iPhone:** about $0.40 to $0.80 per 20-minute chat. Unprompted cards stop at $2.50 in one chat; Ask still works.
 
 ## More
 
-- [DEVELOPER.md](DEVELOPER.md): building, command-line testing, scoring, how it works, code layout.
+- [DEVELOPER.md](DEVELOPER.md): building both apps, testing, scoring, how it works, code layout.
 - [docs/design.md](docs/design.md): argument map design, card behaviour defaults, known limitations.
 - [AGENTS.md](AGENTS.md): rules and workflow for coding agents.
-- Plan and next steps: [Theseus: where we are and what's next](https://claude.ai/artifact/Sft2okkET4Tnq3xKUtpShF). Product brief: [docs/redesign/product-brief.md](docs/redesign/product-brief.md).
+- Plans and progress: [Mac (v0 tracker)](https://claude.ai/artifact/Sft2okkET4Tnq3xKUtpShF), [iPhone design](https://claude.ai/artifact/DQ3ZbUTvYS28LQQ1aMsiQq) and [iPhone tracker](https://claude.ai/artifact/453mmTjp68K56svAt63Nn7). Product brief: [docs/redesign/product-brief.md](docs/redesign/product-brief.md).

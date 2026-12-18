@@ -1,11 +1,13 @@
 ---
 name: test-theseus
-description: Test a Theseus version end to end and write one results report. Use after a batch of changes, before opening or merging a version PR, or when asked to "test", "verify" or "benchmark" Theseus. Runs the replay, short-live and long-live tiers from DEVELOPER.md ("Testing"), checks the release targets, looks at the recording, and ends with the human test checklist.
+description: Test a Theseus version, Mac app, iPhone app or both, end to end and write one results report. Use after a batch of changes, before opening or merging a version PR, or when asked to "test", "verify" or "benchmark" Theseus. Runs the replay, live and iPhone tiers from DEVELOPER.md ("Testing"), checks the release targets, looks at the recording or screenshots, judges the cards, and ends with the human (and on-phone) test checklist.
 ---
 
 # Test Theseus
 
 The tiers, targets and setup are in `DEVELOPER.md`, section "Testing". This skill is the procedure.
+Both apps run the same engine (`Sources/TheseusCore`), so the Mac tiers cover most of the iPhone too; the
+iPhone tiers (1b, 2p, 4p) add its screens, its short-chat settings and what only a real phone can show.
 Work from the repo root. Every tier calls the Claude API and costs money.
 
 ## 0. Decide what to run
@@ -18,7 +20,10 @@ Pick the tiers from the request:
 | A map or prompt change worth benchmarking | Tier 1 with `FULL=1` (~45 min, ~$5): ask first |
 | A release candidate | Tiers 1 (`FULL=1`), 2 and 3 (`make test-live-long`, ~42 min, ~$1.50): ask first |
 | Only the live path (audio, UI, speakers) | Tier 2 |
-| A change to the iPhone app, or to the engine it shares | Tier 1, then tier 1b (`make test-ios`): look at the screenshots in `runs/test-ios-<stamp>/` |
+| A change to the iPhone app's screens | Tier 1b (`make test-ios`): look at the screenshots in `runs/test-ios-<stamp>/` |
+| A change to the engine, or to the short-chat profile | Tier 1, tier 1b, then tier 2p (`make test-live-phone`) |
+| A change to card prompts or the card model | Replay the four Hard Fork clips (`samples/external/hf/*.txt`) with `--profile short`, then `tools/judge-cards.py` on the runs (~$4): ask first |
+| An iPhone release candidate | Tiers 1, 1b, 2p, then the on-phone checklist (4p) for the user |
 
 Ask the user before anything over about $1 or 15 minutes, unless they already asked for that tier.
 Don't run two tiers at once: they compete for CPU and the live app starts slowly under load.
@@ -46,7 +51,13 @@ make test-replay            # FULL=1 for the scored benchmarks
 make test-live              # SPEED=1.5 by default
 make test-live-long         # release candidates only
 make test-ios               # iPhone app in the Simulator: FILE=<transcript> to replay another one
+make test-live-phone        # tier 2 with the phone's settings
+python3 tools/judge-cards.py runs/<run> [runs/<run> …]   # Opus re-checks every card (~$0.08 each)
 ```
+
+The Simulator has no speech recognition: never report live listening or speaker labels on the iPhone as
+tested from the Simulator. A rebuilt Mac app may need the microphone allowed again (System Settings →
+Privacy & Security → Microphone); if a live run stays on "Starting…", ask the user to allow it.
 
 Outputs: `runs/test-<stamp>/REPORT.md` (tier 1) and `runs/test-live-<stamp>/REPORT.md`,
 `video.mp4`, `frames/` (tiers 2–3). `runs/` is gitignored.
@@ -65,7 +76,12 @@ The checks can't judge everything. For each live run, open 4–6 frames spread o
 - The status pill and Listen button look right. (Known capture artifacts, not bugs: the Listen
   button can render blank and the selected sidebar row black in recorded frames.)
 
-For every card in the reports, judge whether it is correct given its sources. **A wrong card is a
+For iPhone screenshots (`runs/test-ios-<stamp>/`), check: the live screen's topic panel, the
+"Checking…" placeholder and cards; the topic list shows Agreed / Contested / Unresolved; the recap, Map
+(root visible), Cards and Transcript tabs; nothing clipped in portrait.
+
+For every card in the reports, judge whether it is correct given its sources (or run
+`tools/judge-cards.py`). **A wrong card is a
 release blocker even if every check passes.** For speaker labels, read 5–10 transcript lines from
 `library/<session>/transcript.jsonl` and check the speaker changes match the turns.
 
@@ -78,9 +94,12 @@ Write a short summary for the user, in this order:
    hour, card count and latency, line length, central-question changes, map score.
 3. Anything wrong you saw in the frames or cards, with the frame or card.
 4. The video (`video.mp4`) and the `REPORT.md` files attached.
-5. The human test checklist (end of the report) when tiers 1–3 pass, as the next step.
+5. The human test checklist (end of the report) when tiers 1–3 pass, as the next step. For the iPhone,
+   the on-phone checklist (DEVELOPER.md, tier 4p): first-run download, a 5-minute two-person chat,
+   a minute locked, a call partway through, then the recap.
 
-Then add the version's results to the progress tracker if the user keeps one, and keep the run
+Then add the version's results to the progress tracker if the user keeps one (Mac and iPhone have
+separate trackers), and keep the run
 folders until the user has looked.
 
 ## Changing the targets
