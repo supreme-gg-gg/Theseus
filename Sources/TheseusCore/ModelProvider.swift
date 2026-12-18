@@ -6,8 +6,9 @@ import Foundation
 struct EngineConfig {
     static let defaultResearchModel = "claude-opus-5-5"
     static let defaultMapModel = "claude-haiku-5-5"
-    /// Unprompted cards in the short-chat profile (phase 5's Opus vs Sonnet test decides this).
-    static let defaultShortChatCardModel = "claude-sonnet-5-5"
+    /// Unprompted cards in the short-chat profile. The Opus vs Sonnet test (Dec 17, 4 clips) chose Opus:
+    /// Sonnet made half as many cards and one of its 13 was wrong; Opus had none wrong in 25.
+    static let defaultShortChatCardModel = "claude-opus-5-5"
 
     var researchModel: String = EngineConfig.defaultResearchModel
     var mapModel: String = EngineConfig.defaultMapModel
