@@ -119,7 +119,7 @@ struct LiveTopBar: View {
                     .tint(.red)
                     .disabled(app.ending)
             }
-            Text("Theseus is listening. Only text is kept, never audio.")
+            Text("Theseus is listening\(PhoneAudio.inputName.map { " with \($0)" } ?? ""). Only text is kept, never audio.")
                 .font(.caption2)
                 .foregroundStyle(.secondary)
         }

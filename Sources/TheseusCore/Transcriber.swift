@@ -47,6 +47,11 @@ final class Transcriber: ObservableObject {
     /// Who spoke when, on a shared mic (nil with separate mics or when speaker labels are off).
     private(set) var speakers: SpeakerTracker?
     private var replayTask: Task<Void, Never>?
+    private var fileFeed: Task<Void, Never>?
+
+    /// Testing: feed this audio file into the live path (recognizer, speaker labels, line splitting) in place
+    /// of the mic, paced at `speed`× real time. No playback, no mic permission. Set by test launch flags.
+    nonisolated(unsafe) static var fileInput: (url: URL, speed: Double)?
     private var timer: Timer?
 
     nonisolated static let locale = Locale(identifier: "en-US")
@@ -200,9 +205,18 @@ final class Transcriber: ObservableObject {
     func startMic() async {
         guard state == .off || isError else { return }
         state = .starting
-        if let problem = await Self.requestMicPermission() { state = .error(problem); return }
+        let file: AVAudioFile?
+        if let f = Self.fileInput {
+            do { file = try AVAudioFile(forReading: f.url) } catch {
+                state = .error("Couldn't open the test audio file: \(error.localizedDescription)")
+                return
+            }
+        } else {
+            file = nil
+            if let problem = await Self.requestMicPermission() { state = .error(problem); return }
+        }
         do {
-            try Self.prepareAudioSession?()
+            if file == nil { try Self.prepareAudioSession?() }
             let engine = AVAudioEngine()
             let input = engine.inputNode
             #if os(macOS)
@@ -216,7 +230,10 @@ final class Transcriber: ObservableObject {
                 try input.auAudioUnit.setDeviceID(id)
             }
             #endif
-            let micFormat = input.outputFormat(forBus: 0)
+            let micFormat = file?.processingFormat ?? input.outputFormat(forBus: 0)
+            #if DEBUG
+            NSLog("[Theseus] input format %@", micFormat.description)
+            #endif
             guard micFormat.sampleRate > 0, micFormat.channelCount > 0 else {
                 state = .error("No microphone input found.")
                 return
@@ -260,14 +277,17 @@ final class Transcriber: ObservableObject {
             let onLevels: @Sendable ([Float]) -> Void = { [weak self] lv in
                 Task { @MainActor [weak self] in self?.levels(lv) }
             }
-            try input.__installTap(onBus: 0, bufferSize: 2048, format: micFormat, error: (),
-                                   block: Self.makeTap(from: micFormat, to: format, split: setup == .separate,
-                                                       continuations: lanes.map(\.continuation),
-                                                       speakers: speakers, onLevels: onLevels))
-            engine.prepare()
-            try engine.start()
-
-            self.engine = engine
+            let tap = Self.makeTap(from: micFormat, to: format, split: setup == .separate,
+                                   continuations: lanes.map(\.continuation),
+                                   speakers: speakers, onLevels: onLevels)
+            if let file {
+                fileFeed = Self.feed(file, speed: Self.fileInput?.speed ?? 1, into: tap)
+            } else {
+                try input.__installTap(onBus: 0, bufferSize: 2048, format: micFormat, error: (), block: tap)
+                engine.prepare()
+                try engine.start()
+                self.engine = engine
+            }
             self.lanes = lanes
             for lane in lanes { listen(lane) }
             startTimer()
@@ -278,8 +298,15 @@ final class Transcriber: ObservableObject {
         }
     }
 
+    private var levelLogAt = Date.distantPast
     private func levels(_ lv: [Float]) {
         level = lv.max() ?? 0
+        #if DEBUG
+        if Date().timeIntervalSince(levelLogAt) > 5 {
+            levelLogAt = Date()
+            NSLog("[Theseus] input level %.4f, lanes partial: %@", level, partial)
+        }
+        #endif
         for lane in lanes where !(lane.finalized.isEmpty && lane.volatile.isEmpty) {
             if lane.levelSums.count != lv.count { lane.levelSums = Array(repeating: 0, count: lv.count) }
             for i in lv.indices { lane.levelSums[i] += lv[i] }
@@ -323,9 +350,30 @@ final class Transcriber: ObservableObject {
             .filter { !$0.isEmpty }.joined(separator: " / ")
     }
 
+    /// Reads the file in mic-sized buffers and hands them to the tap at `speed`× real time.
+    nonisolated private static func feed(_ file: AVAudioFile, speed: Double, into tap: @escaping AVAudioNodeTapBlock) -> Task<Void, Never> {
+        Task.detached(priority: .userInitiated) {
+            let format = file.processingFormat
+            let frames: AVAudioFrameCount = 2048
+            let started = Date()
+            var position: AVAudioFramePosition = 0
+            while !Task.isCancelled {
+                guard let buffer = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: frames),
+                      (try? file.read(into: buffer, frameCount: frames)) != nil, buffer.frameLength > 0 else { return }
+                tap(buffer, AVAudioTime(sampleTime: position, atRate: format.sampleRate))
+                position += AVAudioFramePosition(buffer.frameLength)
+                let due = Double(position) / format.sampleRate / max(speed, 0.1)
+                let wait = due - Date().timeIntervalSince(started)
+                if wait > 0 { try? await Task.sleep(nanoseconds: UInt64(wait * 1_000_000_000)) }
+            }
+        }
+    }
+
     func stop() {
         replayTask?.cancel()
         replayTask = nil
+        fileFeed?.cancel()
+        fileFeed = nil
         timer?.invalidate()
         timer = nil
         engine?.inputNode.removeTap(onBus: 0)

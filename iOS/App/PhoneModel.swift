@@ -79,7 +79,13 @@ final class PhoneModel: ObservableObject {
                 self?.startListening(replayFile: URL(fileURLWithPath: path))
             }
         }
-        // On-device tests: `-listen` starts listening on launch; `-endAfter <seconds>` ends the chat then.
+        // On-device tests: `-audioFile <path in Documents>` feeds a recording into the live speech path instead of
+        // the mic (`-audioSpeed N`); `-listen` starts listening on launch; `-endAfter <seconds>` ends the chat then.
+        if let name = Self.argument("-audioFile"), !name.isEmpty {
+            let docs = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
+            let url = name.hasPrefix("/") ? URL(fileURLWithPath: name) : docs.appendingPathComponent(name)
+            Transcriber.fileInput = (url, Self.argument("-audioSpeed").flatMap(Double.init) ?? 1)
+        }
         if Self.argument("-listen") != nil {
             Task { @MainActor [weak self] in
                 try? await Task.sleep(for: .seconds(1))
@@ -321,7 +327,21 @@ enum PhoneAudio {
         let s = AVAudioSession.sharedInstance()
         try s.setCategory(.playAndRecord, mode: .default, options: [.allowBluetoothHFP, .defaultToSpeaker, .mixWithOthers])
         try s.setActive(true)
+        // Listen with the phone's own mic even when AirPods are connected: a headset mic hears only its wearer
+        // (and Bluetooth's call mode lowers audio quality). Output can still go to the headset.
+        if let builtIn = s.availableInputs?.first(where: { $0.portType == .builtInMic }) {
+            try? s.setPreferredInput(builtIn)
+        }
+        #if DEBUG
+        NSLog("[Theseus] audio route in=%@ out=%@ rate=%.0f inputGain=%.2f",
+              s.currentRoute.inputs.map { "\($0.portType.rawValue):\($0.portName)" }.joined(separator: ","),
+              s.currentRoute.outputs.map { $0.portType.rawValue }.joined(separator: ","),
+              s.sampleRate, s.inputGain)
+        #endif
     }
+
+    /// The input iOS is using now, for the live screen ("iPhone Microphone", "AirPods Pro").
+    static var inputName: String? { AVAudioSession.sharedInstance().currentRoute.inputs.first?.portName }
 
     static func deactivate() {
         try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
