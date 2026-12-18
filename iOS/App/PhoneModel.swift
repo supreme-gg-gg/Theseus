@@ -79,6 +79,19 @@ final class PhoneModel: ObservableObject {
                 self?.startListening(replayFile: URL(fileURLWithPath: path))
             }
         }
+        // On-device tests: `-listen` starts listening on launch; `-endAfter <seconds>` ends the chat then.
+        if Self.argument("-listen") != nil {
+            Task { @MainActor [weak self] in
+                try? await Task.sleep(for: .seconds(1))
+                self?.startListening()
+            }
+        }
+        if let secs = Self.argument("-endAfter").flatMap(Double.init) {
+            Task { @MainActor [weak self] in
+                try? await Task.sleep(for: .seconds(secs))
+                self?.end()
+            }
+        }
         #endif
     }
 
@@ -178,7 +191,7 @@ final class PhoneModel: ObservableObject {
             else { try? FileManager.default.removeItem(at: session.dir); refreshLibrary() }
             #if DEBUG
             // tools/ios-sim.sh waits for this marker.
-            if Self.argument("-endAfterReplay") != nil {
+            if Self.argument("-endAfterReplay") != nil || Self.argument("-endAfter") != nil {
                 let docs = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
                 try? Data().write(to: docs.appendingPathComponent("test/ended"))
             }
@@ -211,7 +224,7 @@ final class PhoneModel: ObservableObject {
                 let seconds = max(1.0, Double(line.text.wordCount) / 2.5) / max(speed, 0.25)
                 try? await Task.sleep(for: .seconds(seconds))
             }
-            if Self.argument("-endAfterReplay") != nil { self?.end() }
+            if Self.argument("-endAfterReplay") != nil || Self.argument("-endAfter") != nil { self?.end() }
             self?.replayTask = nil
         }
     }
