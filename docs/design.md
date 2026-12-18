@@ -44,7 +44,7 @@ The phone runs the same engine with the short-chat profile (`EngineProfile.short
 | Map step | about every 40 s | about every 20 s |
 | Unprompted cards | Balanced: every 30 s at most, 2 searches | Normal: every 45 s at most, 1 search; cards stay until the chat ends |
 | Card model | Opus | Opus (Sonnet made a wrong card in the Dec 17 test) |
-| Regrouping | Topic merger every ~10 min, global tidy every ~10 min | First central question after 3 min, one global tidy at End; Mac cadence after 20 min |
+| Regrouping | Topic merger every ~10 min, global tidy every ~10 min and once when the session is left (New Session or opening another) | First central question after 3 min, one global tidy at End; Mac cadence after 20 min |
 | Gaps per topic | 2 | 1 |
 | Cost ceiling | none | Unprompted cards stop at $2.50 per chat |
 

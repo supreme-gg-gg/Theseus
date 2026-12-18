@@ -66,6 +66,11 @@ final class Session: ObservableObject {
     private var dismissedBeforeReview: Set<String> = []
     /// Made by `create()` in this process: an empty one is removed on close.
     private var createdHere = false
+    /// Lines heard since this session was made or opened: a session only browsed needs no final pass.
+    private(set) var linesAddedHere = 0
+    /// Listening is paused: the scheduler starts no unprompted checks or map steps, so nothing is spent.
+    /// Asked questions are still answered.
+    var paused = false
     private var writeFailureReported = false
 
     // "Hey Theseus" plus common speech-recognition mishearings. The mishearings ("thesis", "these us") are
@@ -229,6 +234,7 @@ final class Session: ObservableObject {
         if isReview { continueLive() }
         let line = TranscriptLine(n: lines.count + 1, at: clock.now(), text: text, source: source, ask: isAsk, speaker: speaker)
         lines.append(line)
+        linesAddedHere += 1
         saved(Files.appendLine(line, to: dir.appendingPathComponent("transcript.jsonl")), "the transcript")
         onEvent?(.line(line))
 
@@ -249,7 +255,7 @@ final class Session: ObservableObject {
         let now = clock.now()
         if !isReview && !profile.cardsStay { expireOldCards(now) }
         if let until = askArmedUntil, now >= until { askArmedUntil = nil }
-        guard now >= backoffUntil, !winding else { return }
+        guard now >= backoffUntil, !winding, !paused else { return }
 
         if let pacing = meta.proactivity.pacing, !researchInFlight, !overCostCeiling {
             let cooldown = profile.cardCooldown.map { max($0, pacing.cooldown) } ?? pacing.cooldown
@@ -301,8 +307,8 @@ final class Session: ObservableObject {
     /// and asked questions are still answered.
     func stopStartingWork() { winding = true }
 
-    /// End of a session: bring the map up to date and, in short chats, run the final global pass
-    /// (the recap reads the regrouped topics and the central question).
+    /// End of a session: bring the map up to date and run the final global pass, so the recap reads
+    /// regrouped topics and a central question even when the session was too short for a periodic one.
     func finishMap() async {
         guard !disableMap else { return }
         await flushMap()

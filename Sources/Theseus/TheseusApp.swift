@@ -157,11 +157,19 @@ final class AppModel: ObservableObject {
     func newSession() { switchTo(Session.create()) }
 
     /// Replaces the open session: stops listening and replay, and starts speaker labels afresh.
+    /// A session that heard anything is finished in the background: the map catches up and gets its
+    /// final global pass (`finishMap`), as the phone does at End.
     private func switchTo(_ next: Session) {
         stopReplay()
         transcriber.stop()
         transcriber.resetSpeakers()
-        session.close()
+        let old = session
+        if old.linesAddedHere > 0 {
+            old.stopStartingWork()
+            Task { await old.finishMap(); old.close() }
+        } else {
+            old.close()
+        }
         session = next
         refreshLibrary()
     }

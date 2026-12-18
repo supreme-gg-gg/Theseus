@@ -68,7 +68,7 @@ struct EngineProfile: Sendable, Equatable {
 
     static let mac = EngineProfile(name: "mac", mapMinInterval: 40, mapMinNewWords: 15, cardCooldown: nil, cardMinWords: nil,
                                    proactiveSearches: 2, askSearches: 3, periodicMerge: true, firstQuestionAfter: nil,
-                                   tidyAtEnd: false, gapsPerTopic: 2, cardsStay: false, costCeiling: nil,
+                                   tidyAtEnd: true, gapsPerTopic: 2, cardsStay: false, costCeiling: nil,
                                    longChatAfter: nil, defaultCardModel: nil)
 
     static let shortChat = EngineProfile(name: "short", mapMinInterval: 20, mapMinNewWords: 15, cardCooldown: 45, cardMinWords: 20,
