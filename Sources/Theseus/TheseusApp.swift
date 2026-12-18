@@ -97,6 +97,9 @@ final class AppModel: ObservableObject {
             APIKeys.loadDotEnv(URL(fileURLWithPath: CommandLine.arguments[i + 1]))
             Credentials.useKeychain = false
         }
+        if let i = CommandLine.arguments.firstIndex(of: "--profile"), i + 1 < CommandLine.arguments.count {
+            EngineProfile.override = EngineProfile.named(CommandLine.arguments[i + 1])
+        }
         if let i = CommandLine.arguments.firstIndex(of: "--library"), i + 1 < CommandLine.arguments.count {
             Session.libraryOverride = URL(fileURLWithPath: CommandLine.arguments[i + 1]).standardizedFileURL
         }

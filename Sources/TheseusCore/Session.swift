@@ -281,6 +281,14 @@ final class Session: ObservableObject {
                            recentLines: cut < lines.count ? fmt(lines[cut...]) : "", task: task)
     }
 
+    /// Unprompted research input: a recent window on profiles that set one, else the whole transcript.
+    private func researchInput(task: String) -> PromptInput {
+        if let w = config.profile.researchWindowWords {
+            return windowInput("Latest part of the discussion:", task: task, words: w)
+        }
+        return promptInput("Full transcript of the discussion so far:", task: task)
+    }
+
     /// Only the latest part of the transcript, uncached: for calls that need recent context, not the
     /// whole discussion (triage, research, map edits). Cost per call stays flat however long the talk runs.
     /// Lines before `markFrom` are labelled as context already handled.
@@ -377,8 +385,7 @@ final class Session: ObservableObject {
             let res = try await timed("proactive") {
                 try await model.research(
                     system: Prompts.researchSystem(outline: meta.outline),
-                    input: promptInput("Full transcript of the discussion so far:",
-                                       task: Prompts.proactiveTask(claim: claim, cards: cards, map: map)),
+                    input: researchInput(task: Prompts.proactiveTask(claim: claim, cards: cards, map: map)),
                     maxSearches: cfg.profile.proactiveSearches, effort: .low)   // capped: each search adds a round of results to the input; keeps Balanced under $2/hour
             }
             record(res.usage, model: model.model)

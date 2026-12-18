@@ -37,7 +37,7 @@ CLIPSECS=$(sox --i -D "$OUT/clip.wav")
 echo "Clip: $(printf %.0f "$CLIPSECS") s at ${SPEED}x; app keeps running ${TAIL} s after it"
 
 open -n "$APP" --args --env-file "$WORK/.env" --library "$WORK/library" \
-    --input-device "$DEVICE" --listen --record-frames "$WORK/frames"
+    --input-device "$DEVICE" --listen --record-frames "$WORK/frames" ${PROFILE:+--profile "$PROFILE"}
 # The frames folder is unique to this run, so it identifies the process we started.
 PID=""
 for _ in $(seq 1 30); do PID=$(pgrep -f -- "--record-frames $WORK/frames" || true); [ -n "$PID" ] && break; sleep 1; done

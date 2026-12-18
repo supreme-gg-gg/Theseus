@@ -64,6 +64,10 @@ struct EngineProfile: Sendable, Equatable {
     /// After this long, use the Mac's merger and global-pass cadence.
     var longChatAfter: TimeInterval?
     var defaultCardModel: String?
+    /// Unprompted research reads only about this many recent words, uncached (nil: the whole transcript, cached).
+    /// Tried on the phone (1,200 words, Dec 18): same cost, since web search results, not the transcript, are most
+    /// of each research call; and one wrong card in 25 against none with the full transcript. Off.
+    var researchWindowWords: Int? = nil
 
     static let mac = EngineProfile(name: "mac", mapMinInterval: 40, mapMinNewWords: 15, cardCooldown: nil, cardMinWords: nil,
                                    proactiveSearches: 2, askSearches: 3, periodicMerge: true, firstQuestionAfter: nil,
@@ -75,7 +79,11 @@ struct EngineProfile: Sendable, Equatable {
                                          tidyAtEnd: true, gapsPerTopic: 1, cardsStay: true, costCeiling: 1.0,
                                          longChatAfter: 1200, defaultCardModel: EngineConfig.defaultShortChatCardModel)
 
+    /// Set by the Mac app's `--profile` flag (tests run the phone's settings on the Mac's audio path).
+    nonisolated(unsafe) static var override: EngineProfile?
+
     static var platformDefault: EngineProfile {
+        if let o = override { return o }
         #if os(iOS)
         return .shortChat
         #else

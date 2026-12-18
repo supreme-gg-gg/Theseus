@@ -14,7 +14,7 @@ ARGS   ?=
 ENVARG := $(if $(wildcard .env),--env-file "$(abspath .env)")
 
 .DEFAULT_GOAL := help
-.PHONY: help build app release run open library replay score test-replay test-live test-live-long test-report icon clean
+.PHONY: help build app release run open library replay score test-replay test-live test-live-phone test-live-long test-report icon clean
 
 help: ## List the targets
 	@grep -E '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*## "} {printf "  make %-15s %s\n", $$1, $$2}'
@@ -79,6 +79,10 @@ endif
 test-live: app ## Tier 2: 6-min clip at 1.5x through the mic path, recorded (~6 min, ~$0.20; needs BlackHole, sox)
 	tools/fetch-clip.sh shapiro-6min 01:08:30 360
 	tools/live-test.sh samples/external/audio/shapiro-6min.wav runs/test-live-$(STAMP) $(SPEED) 60
+
+test-live-phone: app ## Tier 2 with the iPhone's settings (short-chat profile) on the Mac's audio path (~6 min, ~$0.25)
+	tools/fetch-clip.sh shapiro-6min 01:08:30 360
+	PROFILE=short tools/live-test.sh samples/external/audio/shapiro-6min.wav runs/test-live-phone-$(STAMP) $(SPEED) 60
 
 test-live-long: app ## Tier 3: 60-min clip at 1.5x through the mic path (~42 min, ~$1.50); before a release only
 	tools/fetch-clip.sh shapiro-60min 00:20:00 3600
