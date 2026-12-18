@@ -1,0 +1,126 @@
+# How Theseus works
+
+A short tour of the moving parts, one diagram each. For why things behave as they do, see the [design notes](design.md). For file-by-file detail, see [DEVELOPER.md](../DEVELOPER.md#code-layout).
+
+## The pieces
+
+```mermaid
+flowchart LR
+    subgraph Apps
+        Mac["Mac app + CLI<br/>Sources/Theseus"]
+        Phone["iPhone app<br/>iOS/App"]
+    end
+    subgraph Shared["Shared code"]
+        UI["SharedUI<br/>map canvas"]
+        Core["TheseusCore<br/>the engine"]
+    end
+    Mac --> UI
+    Mac --> Core
+    Phone --> Core
+    Core --> Speech["Apple SpeechAnalyzer<br/>on device"]
+    Core --> Diar["FluidAudio Sortformer<br/>speaker labels, on device"]
+    Core --> API["Claude API<br/>Opus 5.5: cards<br/>Haiku 5.5: map and triage"]
+    Core --> Disk[("Session folder<br/>on disk")]
+```
+
+- **TheseusCore** is the engine. It has no AppKit or UIKit, so both apps compile it as is. The apps differ only in their screens and in their `EngineProfile` (`.mac` or `.shortChat`): how often things run, how many searches, and the phone's cost ceiling.
+- **Audio never leaves the device.** Speech-to-text and speaker labels run locally. Only text goes to the Claude API.
+
+## From a spoken line to the screen
+
+```mermaid
+flowchart TD
+    Mic["Mic, audio file or replay"] --> T["Transcriber<br/>a line on each ~1.3 s pause,<br/>or at a sentence end past ~30 words"]
+    T --> S["Session.addUtterance"]
+    S --> W{"Wake phrase, hotkey,<br/>held Ask or typed?"}
+    W -- yes --> Ask["Direct question"]
+    W -- no --> Line["Ordinary line, saved to transcript.jsonl"]
+    Line --> Tick["Scheduler tick, every 2 s"]
+    Tick --> P["Proactive check<br/>(paced and budgeted)"]
+    Tick --> M["Map step<br/>(every ~40 s Mac, ~20 s phone)"]
+    Ask --> Cards["Cards"]
+    P --> Cards
+    M --> Map["Argument map"]
+```
+
+Every line goes into the transcript. A line that starts with "Hey Theseus", or comes after the hotkey (⌃⌥Space) or a held Ask button, is a question. Everything else feeds the scheduler. The scheduler never blocks listening: if an API call fails, the app keeps transcribing and tries again later.
+
+## How a card is made
+
+```mermaid
+sequenceDiagram
+    participant S as Session
+    participant H as Haiku (triage)
+    participant O as Opus + web search
+    participant R as Card rules
+    S->>H: new lines, cards shown, map
+    H-->>S: one checkable claim, or none
+    alt a claim worth checking
+        S->>O: transcript + claim (1–2 searches)
+        O-->>S: show_cards(...) + the URLs search returned
+        S->>R: check the card
+        R-->>S: keep or drop
+    end
+```
+
+The card rules in `Session.cards(from:…)` are the accuracy gate:
+
+- A source is kept only if that turn's web search returned it. A card left with no source is marked low confidence.
+- An unprompted card is dropped if it is low confidence, has no detail, or says "disputed" without high confidence. One written by a fallback model is dropped too.
+- An answer to a direct question always shows, marked "Couldn't verify: treat with care" when confidence is low. If the search ran out before an answer, it shows "Couldn't finish this one".
+
+Asked questions skip triage and use more searches (3 on the Mac, 2 on the phone). At most 2 run at once; the rest wait their turn.
+
+## How the map keeps up
+
+```mermaid
+flowchart LR
+    L["New lines"] --> R["Router<br/>same topic? earlier one?<br/>new topic? tangent?"]
+    R --> E["Live edit<br/>only the active topic,<br/>at most 2 new nodes"]
+    E --> G["Topic merger<br/>folds detail, sets status,<br/>adds gaps, splits"]
+    G --> T["Global tidy<br/>groups topics,<br/>fixes the central question"]
+    T --> End["Final pass at End<br/>finishMap"]
+```
+
+All map calls are Haiku with structured outputs, so each reply is JSON in a fixed shape. The live edit sees the last ~400 words in full and other topics as one-line summaries, so the prompt stays small however long the talk runs. Every change is logged with the node before and after in `map-edits.jsonl`.
+
+The final pass runs when a chat ends: **End** on the phone, and on the Mac when you leave a session that heard something (New Session, or opening another).
+
+## The phone's live chat
+
+```mermaid
+stateDiagram-v2
+    [*] --> Listening: Listen
+    Listening --> Paused: Pause
+    Paused --> Listening: Resume
+    Listening --> Interrupted: a call or Siri
+    Interrupted --> Listening: iOS allows, back in the app, or Resume
+    Listening --> Ending: End
+    Paused --> Ending: End
+    Interrupted --> Ending: End
+    Ending --> Recap: map finished, saved
+    Recap --> [*]
+```
+
+While paused, the mic is off and the engine starts no checks or map steps, so nothing is spent. A question already asked is still answered. At End, running calls get up to 20 s to land, then the map gets its final pass and the recap opens.
+
+## What a session saves
+
+Each session is a folder: `~/Documents/Theseus Sessions/<id>/` on the Mac, and the app's Documents folder on the phone. Every file is written as the session goes, so a crash loses at most the line being spoken.
+
+| File | What's in it |
+|---|---|
+| `meta.json` | Title, start time, outline, card frequency, speaker names |
+| `transcript.jsonl` | One line per utterance: time, text, speaker, and whether it was a question |
+| `cards.json` | Every card, with its verdict, confidence, sources and the line it came from |
+| `map.json` | The argument map, including folded nodes and aliases |
+| `map-edits.jsonl` | Every map change, with the node before and after |
+| `usage.json` | Tokens and cost per model |
+| `summary.json` | The small entry the session list reads: title, length, card count, topics, cost |
+
+The recap is built from these files with no model call. A file that can't be read is renamed `*.bad` and reported, never overwritten. CLI runs (`make replay`) also write `events.jsonl` and `summary.md` for tests.
+
+## Cost and credentials
+
+- **Cost** is priced per response from the token counts and saved in `usage.json`. Most of the transcript is read from the prompt cache: older lines go out in fixed 40-line blocks that only change when a new block fills.
+- **The API key** is kept in the Keychain on both apps (Settings). The CLI reads `ANTHROPIC_API_KEY` from `./.env` or the environment and never touches the Keychain.

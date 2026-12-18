@@ -77,6 +77,7 @@ Research on Claude Opus 5.5 is most of the bill: about $0.06–0.07 per checked 
 
 ## More
 
+- [docs/](docs/README.md): start here to onboard. It covers [how it works, with diagrams](docs/architecture.md) and the [v0.5 release notes](docs/release-v0.5.md).
 - [DEVELOPER.md](DEVELOPER.md): building both apps, testing, scoring, how it works, code layout.
 - [docs/design.md](docs/design.md): argument map design, card behaviour defaults, known limitations.
 - [AGENTS.md](AGENTS.md): rules and workflow for coding agents.
