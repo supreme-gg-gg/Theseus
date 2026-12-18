@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="docs/redesign/app-icon.png" alt="Theseus logo" width="128">
+  <img src="docs/images/app-icon.png" alt="Theseus logo" width="128">
 </p>
 <h1 align="center">Theseus</h1>
 
@@ -10,7 +10,13 @@ A Mac and iPhone app that listens to a live discussion and works backstage. It n
 
 Past sessions are saved automatically, and each has a one-screen recap. The Mac app is built for long debates and podcasts with the map on screen; the iPhone app is for short chats on the go, with cards first and a topic list (the full map is in each chat's recap). Both run the same engine.
 
-![Theseus](docs/redesign/v0.3-screenshot.png)
+**On the Mac:** evidence cards on the left, the live argument map on the right.
+
+![Theseus on the Mac](docs/images/mac.jpg)
+
+**On the iPhone:** home, a live chat, and a saved chat's recap, map and cards.
+
+![Theseus on the iPhone](docs/images/iphone.png)
 
 ## Get started on the Mac
 
@@ -72,4 +78,4 @@ Research on Claude Opus 5.5 is most of the bill: about $0.06–0.07 per checked 
 - [DEVELOPER.md](DEVELOPER.md): building both apps, testing, scoring, how it works, code layout.
 - [docs/design.md](docs/design.md): argument map design, card behaviour defaults, known limitations.
 - [AGENTS.md](AGENTS.md): rules and workflow for coding agents.
-- Plans and progress: [Mac (v0 tracker)](https://claude.ai/artifact/Sft2okkET4Tnq3xKUtpShF), [iPhone design](https://claude.ai/artifact/DQ3ZbUTvYS28LQQ1aMsiQq) and [iPhone tracker](https://claude.ai/artifact/453mmTjp68K56svAt63Nn7). Product brief: [docs/redesign/product-brief.md](docs/redesign/product-brief.md).
+- Plans and progress: [Mac (v0 tracker)](https://claude.ai/artifact/Sft2okkET4Tnq3xKUtpShF), [iPhone design](https://claude.ai/artifact/DQ3ZbUTvYS28LQQ1aMsiQq) and [iPhone tracker](https://claude.ai/artifact/453mmTjp68K56svAt63Nn7). Product brief: [docs/product-brief.md](docs/product-brief.md).
