@@ -53,8 +53,10 @@ struct LiveView: View {
     @ViewBuilder private var cardsSection: some View {
         let cards = visibleCards
         VStack(alignment: .leading, spacing: 8) {
-            SectionLabel(text: "Cards", trailing: session.researchState == .working || session.answerState == .working ? "Checking…" : nil)
-            if cards.isEmpty {
+            SectionLabel(text: "Cards", trailing: nil)
+            ForEach(session.pendingQuestions, id: \.self) { q in PendingCardView(title: "Answering", text: q) }
+            if let claim = session.checkingClaim { PendingCardView(title: "Checking", text: claim) }
+            if cards.isEmpty && session.pendingQuestions.isEmpty && session.checkingClaim == nil {
                 Text(session.meta.proactivity == .off
                      ? "Cards are off. Hold Ask to ask a question."
                      : "Cards appear here when something said is worth checking.")
@@ -257,17 +259,17 @@ struct TopicRow: View {
 
     private var statusWord: String {
         if topic.drift == .tangent { return "Tangent" }
-        switch topic.status {
+        switch map.topicStatus(topic.id) {
         case "agreed": return "Agreed"
         case "contested": return "Contested"
-        case "open": return "Open"
+        case "open": return "Unresolved"
         default: return "Discussed"
         }
     }
 
     private var statusColor: Color {
         if topic.drift == .tangent { return .gray }
-        switch topic.status {
+        switch map.topicStatus(topic.id) {
         case "agreed": return .green
         case "contested": return .orange
         case "open": return .blue

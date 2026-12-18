@@ -22,6 +22,9 @@ final class Session: ObservableObject {
     @Published private(set) var usageByModel: [String: Usage] = [:]
     @Published private(set) var askArmedUntil: Date?
     @Published private(set) var pendingQuestions: [String] = []
+    /// The claim being researched for an unprompted card, from triage, until the card lands or is dropped.
+    /// The phone shows it as a placeholder so the stack reacts within seconds (never as a card: it isn't checked yet).
+    @Published private(set) var checkingClaim: String?
 
     let dir: URL
     let clock: SessionClock
@@ -368,6 +371,8 @@ final class Session: ObservableObject {
                 return
             }
             // 2. Research on the card model (Opus on the Mac), with web search.
+            checkingClaim = claim
+            defer { checkingClaim = nil }
             let model = cfg.cards()
             let res = try await timed("proactive") {
                 try await model.research(

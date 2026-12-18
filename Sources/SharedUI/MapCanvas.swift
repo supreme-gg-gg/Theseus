@@ -103,6 +103,8 @@ struct MapCanvas: View {
     @Binding var zoom: CGFloat
     let fitRequest: Int
     let toggle: (String, Bool) -> Void
+    /// Live map: the camera follows the talk. A finished session's map (the phone's Map tab) stays where the user puts it.
+    var follow = true
 
     @State private var position = ScrollPosition()
     @State private var offset: CGPoint = .zero
@@ -169,11 +171,11 @@ struct MapCanvas: View {
                 viewport = s
                 if !didFit, s.width > 100 { fit(layout) }   // the first size can be a placeholder
                 // The panel grew or shrank (focus mode, a panel opened): re-frame the active topic.
-                else if let t = map.activeTopic, Date().timeIntervalSince(lastInteraction) > 15 { frameTopic(t, layout) }
+                else if follow, let t = map.activeTopic, Date().timeIntervalSince(lastInteraction) > 15 { frameTopic(t, layout) }
             }
             .onChange(of: fitRequest) { fit(layout) }
-            .onChange(of: map.currentNodeId) { _, new in keepVisible(new, layout) }
-            .onChange(of: map.activeTopic) { _, new in scheduleTopicMove(new) }
+            .onChange(of: map.currentNodeId) { _, new in if follow { keepVisible(new, layout) } }
+            .onChange(of: map.activeTopic) { _, new in if follow { scheduleTopicMove(new) } }
             .onChange(of: layout.size) { _, _ in layoutChanged(layout) }
             .onChange(of: selected) { _, new in if let new { center(new, layout) } }
         }
@@ -186,7 +188,7 @@ struct MapCanvas: View {
 
     /// Folding and unfolding changes the layout: keep the active topic in view.
     private func layoutChanged(_ layout: MapLayout) {
-        guard let t = map.activeTopic, Date().timeIntervalSince(lastInteraction) > 15 else { return }
+        guard follow, let t = map.activeTopic, Date().timeIntervalSince(lastInteraction) > 15 else { return }
         frameTopic(t, layout)
     }
 

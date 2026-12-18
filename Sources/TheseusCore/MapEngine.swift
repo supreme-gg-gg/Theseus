@@ -235,3 +235,27 @@ extension ArgumentMap {
         return out
     }
 }
+
+extension ArgumentMap {
+    /// Where a topic stands: the status the map gave it, else what its claims add up to
+    /// (any contested claim → contested; every claim agreed → agreed; open claims or questions → open).
+    func topicStatus(_ id: String) -> String? {
+        if let s = node(id)?.status, ["agreed", "contested", "open"].contains(s) { return s }
+        var agreed = 0, contested = 0, open = 0
+        for n in subtree(id) where n != id {
+            guard let m = node(n) else { continue }
+            if m.type == .claim {
+                switch m.status {
+                case "agreed": agreed += 1
+                case "contested": contested += 1
+                case "open": open += 1
+                default: break
+                }
+            } else if m.type == .question { open += 1 }
+        }
+        if contested > 0 { return "contested" }
+        if agreed > 0 && open == 0 { return "agreed" }
+        if open > 0 { return "open" }
+        return nil
+    }
+}

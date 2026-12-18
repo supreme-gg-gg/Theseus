@@ -166,10 +166,11 @@ struct ReadOnlyMapView: View {
                                    description: Text("This chat was too short to map."))
         } else {
             ZStack(alignment: .bottom) {
-                MapCanvas(map: map, collapsed: collapsed, selected: $selected, zoom: $zoom, fitRequest: 0) { id, wasCollapsed in
-                    if wasCollapsed { collapsedByUser.remove(id); expanded.insert(id) }
-                    else { expanded.remove(id); collapsedByUser.insert(id) }
-                }
+                MapCanvas(map: map, collapsed: collapsed, selected: $selected, zoom: $zoom, fitRequest: 0,
+                          toggle: { id, wasCollapsed in
+                              if wasCollapsed { collapsedByUser.remove(id); expanded.insert(id) }
+                              else { expanded.remove(id); collapsedByUser.insert(id) }
+                          }, follow: false)
                 if let id = selected, let n = map.node(id) {
                     VStack(alignment: .leading, spacing: 4) {
                         Text(n.label).font(.headline)
