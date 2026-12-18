@@ -44,6 +44,17 @@ enum CardKind: String, Codable, CaseIterable {
 
 enum Verdict: String, Codable, CaseIterable {
     case supported, disputed, mixed, unclear, na = "n/a"
+
+    /// The word shown on a card; "" for n/a (definitions, plain data, news).
+    var label: String {
+        switch self {
+        case .supported: return "Supported"
+        case .disputed: return "Disputed"
+        case .mixed: return "Mixed"
+        case .unclear: return "Unclear"
+        case .na: return ""
+        }
+    }
 }
 
 enum Confidence: String, Codable, CaseIterable { case high, medium, low }
@@ -73,10 +84,19 @@ struct Card: Codable, Identifiable, Hashable {
     var dismissed: Bool = false
     /// Seconds from the newest line the check had heard (or from the question) to this card.
     var latency: Double? = nil
+    /// The transcript line it answers: the newest line triage saw, or the question's line.
+    var line: Int? = nil
+
+    /// The card's header word on both apps: "You asked" for an answer, otherwise its kind.
+    var originLabel: String { origin == .direct ? "You asked" : kind.title }
+    /// Shown on low-confidence cards (only answers to questions can be low confidence).
+    static let unverifiedNote = "Couldn't verify: treat with care"
 }
 
 // MARK: - Argument map
 
+/// `evidence` nodes are no longer made (evidence is a badge on the claim), but maps saved by earlier versions can
+/// contain them, so the case stays for decoding.
 enum NodeType: String, Codable, CaseIterable { case root, thread, claim, pro, con, evidence, question, gap }
 enum Drift: String, Codable, CaseIterable { case onTrack = "on_track", tangent, offTrack = "off_track" }
 enum EvidenceStatus: String, Codable, CaseIterable { case none, unverified, supported, disputed, mixed }
@@ -151,9 +171,11 @@ enum WorkState: Equatable { case idle, working, error }
 
 struct Usage: Sendable, Codable {
     var input = 0, cacheRead = 0, cacheWrite = 0, output = 0, searches = 0
+    /// US$, priced per response as it came in (`Pricing.dollars`).
+    var cost = 0.0
     static func + (a: Usage, b: Usage) -> Usage {
         Usage(input: a.input + b.input, cacheRead: a.cacheRead + b.cacheRead, cacheWrite: a.cacheWrite + b.cacheWrite,
-              output: a.output + b.output, searches: a.searches + b.searches)
+              output: a.output + b.output, searches: a.searches + b.searches, cost: a.cost + b.cost)
     }
 }
 
@@ -229,7 +251,6 @@ struct MapTidyDTO: Decodable {
 struct TriageDTO: Decodable {
     var check: Bool?
     var claim: String?
-    var map_node_id: String?
 }
 
 extension ArgumentMap {

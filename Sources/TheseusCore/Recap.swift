@@ -27,9 +27,11 @@ struct SessionSummary: Codable, Identifiable, Hashable {
     }
 
     /// The meta title unless it is the automatic "Discussion <date>", then the central question.
-    var displayTitle: String {
-        if SessionSummary.isAutoTitle(title), !centralQuestion.isEmpty { return centralQuestion }
-        return title
+    var displayTitle: String { Self.displayTitle(title: title, centralQuestion: centralQuestion) }
+
+    /// The title both apps show: the one you gave it, else the central question once there is one.
+    static func displayTitle(title: String, centralQuestion: String) -> String {
+        isAutoTitle(title) && !centralQuestion.isEmpty && centralQuestion != "Discussion" ? centralQuestion : title
     }
 
     static func isAutoTitle(_ t: String) -> Bool { t.isEmpty || t.hasPrefix("Discussion 20") }
@@ -69,10 +71,10 @@ struct SessionSummary: Codable, Identifiable, Hashable {
         return s
     }
 
-    /// Every session under a library folder, newest first.
+    /// Every session under a library folder that has something in it, newest first.
     static func all(in root: URL) -> [SessionSummary] {
         let dirs = (try? FileManager.default.contentsOfDirectory(at: root, includingPropertiesForKeys: nil)) ?? []
-        return dirs.compactMap { load(dir: $0) }.sorted { $0.createdAt > $1.createdAt }
+        return dirs.compactMap { load(dir: $0) }.filter { $0.lines > 0 }.sorted { $0.createdAt > $1.createdAt }
     }
 
     func matches(_ query: String) -> Bool {
@@ -115,9 +117,25 @@ struct Recap {
 
     var unsettledCount: Int { topics.reduce(0) { $0 + $1.contested.count + $1.open.count } }
 
+    /// The header line under the title on both apps: "12 min · 3 topics · 4 checked".
+    var stats: String {
+        let n = topics.count
+        return "\(max(1, Int(minutes.rounded()))) min · \(n) topic\(n == 1 ? "" : "s") · \(checked.count) checked"
+    }
+
+    /// What is left to pick up next time, or nil when everything was settled and explored.
+    var followUp: String? {
+        let gaps = topics.reduce(0) { $0 + $1.gaps.count }
+        var parts: [String] = []
+        if unsettledCount > 0 { parts.append(unsettledCount == 1 ? "1 point is still unsettled" : "\(unsettledCount) points are still unsettled") }
+        if gaps > 0 { parts.append(gaps == 1 ? "1 question nobody explored" : "\(gaps) questions nobody explored") }
+        return parts.isEmpty ? nil : parts.joined(separator: ", ") + ": worth picking up next time."
+    }
+
     static func make(meta: SessionMeta, lines: [TranscriptLine], cards: [Card], map: ArgumentMap) -> Recap {
         let summary = SessionSummary.make(meta: meta, lines: lines, cards: cards, map: map, dir: URL(fileURLWithPath: "/"))
         var topics: [Topic] = []
+        // Cards saved before they recorded their line: the last line said before the card appeared.
         let lineOfCard: [String: Int] = Dictionary(cards.compactMap { c in
             lines.last(where: { $0.at <= c.createdAt }).map { (c.id, $0.n) } }, uniquingKeysWith: { a, _ in a })
         for t in map.topics.sorted(by: { rank($0) < rank($1) }) where t.firstLine > 0 {
@@ -145,7 +163,7 @@ struct Recap {
         let checked = cards.filter { $0.origin == .proactive || $0.kind == .factCheck }
             .sorted { $0.createdAt < $1.createdAt }
             .map { Checked(id: $0.id, about: $0.about, headline: $0.headline, verdict: $0.verdict,
-                           line: lineOfCard[$0.id], url: $0.sources.first?.url) }
+                           line: $0.line ?? lineOfCard[$0.id], url: $0.sources.first?.url) }
         return Recap(title: summary.displayTitle, date: meta.createdAt, minutes: summary.minutes,
                      centralQuestion: map.centralQuestion, topics: topics,
                      notDiscussed: map.topics.filter { $0.firstLine == 0 }.map(\.label), checked: checked)

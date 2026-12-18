@@ -18,10 +18,11 @@ A standard argument-mapping structure, adapted for live speech:
 
 - **Live step (Haiku, about every 40 s):** first *routes* the new lines (continue the active topic, switch back to an earlier one, start a new one, or a tangent; a distinct subject held for a while counts as new). Then it edits **only the active topic**, seeing the last ~400 words, that topic's subtree, and every other topic as one line with a rolling summary. At most 2 new nodes per step, 6 top-level topics.
 - **Topic merger (Haiku):** when the talk leaves a topic, every ~10 minutes on a long one, or sooner once a topic is over ~14 nodes, it tidies that topic using only what was said on it. It folds minor detail and duplicates into a parent (kept in an archive with an alias, shown under "N related points folded in" when you click the node), moves misplaced nodes, shortens labels, sets status, adds up to 2 gaps, and can **split** a topic that holds two subjects. Its budget is about 10 visible nodes per topic.
-- **Global tidy:** every ~10 minutes, or sooner with many topics (never in the first 12 lines). It sees only the one-line topic outline and groups or reorders topics. It is the only pass that changes the central question, at most every 10 minutes and only when 2 or more topics fall outside it. A topic that was split, grouped or moved stays put for 10 minutes, and a group named like one of its members is refused, so topics don't get re-nested.
+- **Global tidy:** every ~10 minutes from the start of the session, or sooner with many topics (never in the first 12 lines). It sees only the one-line topic outline and groups or reorders topics. It is the only pass that changes the central question, at most every 10 minutes and only when 2 or more topics fall outside it. A topic that was split, grouped or moved stays put for 10 minutes, and a group named like one of its members is refused, so topics don't get re-nested.
 - **Edit log:** every change goes to `map-edits.jsonl` with the node before and after.
 - **View:** the active topic is open. Other topics fold to their glance form: status, open gaps and a one-line summary, with `+N` to expand the claims. The camera frames the whole active topic (or the whole map when it fits at a readable size), between 0.85x and 1.15x zoom. It follows topic changes with about 20 s of hold, so a one-line aside doesn't move it, and it never moves within 15 s of you touching the map.
 - **Focus mode:** pressing Listen hides the session sidebar and the transcript so the map gets the room; Pause brings them back. Opening the transcript while listening keeps it open.
+- **End (⇧⌘E):** stops listening, lets running calls land (at most 20 s), brings the map up to date with its final global tidy, and shows the recap. The session stays open as it ended, and Listen continues it like any past session.
 
 ## Cards
 
@@ -31,7 +32,8 @@ A standard argument-mapping structure, adapted for live speech:
 | How proactive | A cheap Haiku check looks for one claim worth a card, then Opus researches it. **Balanced:** a check at most every 30 s, after 25+ new words. **Quiet:** 75 s / 50 words. **Eager:** 20 s / 15 words. **Off:** direct questions only. A hedge like "don't quote me" triggers a check within ~10 s. | Toolbar picker; `Proactivity.pacing` in `Models.swift` |
 | Card budget | At most 2 (Quiet), 4 (Balanced) or 7 (Eager) unprompted cards per 10 minutes. | `Proactivity` in `Models.swift` |
 | Research depth | 2 web searches per proactive card, 3 per direct question. | `Session.swift` |
-| Wake phrase | *hey / hi / ok* + *Theseus* (and mishearings like "thesis"). With fewer than 3 words after it, Theseus waits 12 s for the question. **⌃⌥Space** is the reliable path. | `wake` regex in `Session.swift` |
+| Wake phrase | *hey / hi / ok* + *Theseus*; after *hey*, also mishearings like "thesis" or "these us" (alone they are ordinary words). With fewer than 3 words after it, Theseus waits 12 s for the question. **⌃⌥Space** is the reliable path: whatever was being said when it is pressed is kept as an ordinary line, and the next line is the question. On the iPhone, hold Ask and speak; after letting go, Theseus waits about 3 s for the line. At most 2 questions are researched at once; more wait their turn. | `wake` regex in `Session.swift` |
+| Accuracy | A card shows only sources that this turn's web search returned. An unprompted card needs at least one, medium or high confidence, and high confidence to say "disputed"; when a dispute would hinge on a number or name speech recognition may have misheard, it shows the figure as a plain data card instead. Answers to questions always show, with "Couldn't verify: treat with care" on both apps when confidence is low. | `Session.cards(from:…)`, `PromptText.swift` |
 
 ## On the iPhone
 
@@ -39,23 +41,25 @@ The phone runs the same engine with the short-chat profile (`EngineProfile.short
 
 | | Mac | iPhone |
 |---|---|---|
-| Layout | Map beside the cards | Portrait: current topic, cards, then a topic list with each side's points; the full map is in the chat's detail |
+| Layout | Map beside the cards | Portrait: the current topic with its latest 4 points (All points opens its outline), cards, then up to 3 earlier topics (Show all for the rest); the full map is in the chat's detail |
 | Map step | about every 40 s | about every 20 s |
-| Unprompted cards | Balanced: every 30 s at most, 2 searches | Normal: every 45 s at most, 1 search; cards stay until the chat ends |
+| Unprompted cards | Balanced: every 30 s at most, 2 searches | Balanced: every 45 s at most, 1 search; cards stay until the chat ends |
 | Card model | Opus | Opus (Sonnet made a wrong card in the Dec 17 test) |
-| Regrouping | Topic merger every ~10 min, global tidy every ~10 min | First central question after 3 min, one global tidy at End; Mac cadence after 20 min |
+| Regrouping | Topic merger every ~10 min, global tidy every ~10 min and once at **End** (or when a session is left without End) | First central question after 3 min, one global tidy at End; Mac cadence after 20 min |
 | Gaps per topic | 2 | 1 |
 | Cost ceiling | none | Unprompted cards stop at $2.50 per chat |
 
-Other phone behaviour: a "Checking…" placeholder shows while a claim is researched (the card itself only appears once its sources are checked); a haptic and, with the screen locked, a notification announce each card; calls and Siri pause listening and it resumes when iOS allows, or on **Resume**; the first Listen downloads the speech and speaker models with a progress bar.
+The search counts differ on purpose for now (1 per unprompted card and 2 per question on the phone, against 2 and 3 on the Mac): matching them needs a new cost target for the phone and a benchmark rerun first. Everything you see is otherwise the same on both apps: the card header and colours, the "Re:" line, tinted answers, "Hide", the Checking placeholder, claim-status colours (agreed green, contested orange, unresolved blue, not explored yellow), speaker colours and the recap's sections come from shared code in `Sources/SharedUI/Style.swift` and `Recap.swift`.
+
+Other phone behaviour: **Pause** stops the mic and the engine (no calls, nothing spent; a question already asked is still answered) until **Resume**, and **End** works from either state; a "Checking…" placeholder shows while a claim is researched (the card itself only appears once its sources are checked); a haptic and, while another app is in front, a notification announce each card; calls and Siri pause listening and it resumes when iOS allows, when you come back to the app, or on **Resume** (which also retries after a microphone error); a new headset or a change of input restarts the microphone without ending the chat; the first Listen downloads the speech and speaker models with a progress bar.
 
 ## Speakers and live lines
 
-On the Mac, Settings → Microphones picks the input and the setup: **one shared microphone** (the default, for a Mac's built-in mic) with optional on-device speaker labels, or **a microphone for each person** on a multi-channel interface. Labels are prefixed to each line in prompts (`L12 [0:04:10] Ben: …`), so the map and cards can say who holds which position. The iPhone always uses its one mic (or a Bluetooth headset) with on-device speaker labels. In continuous speech a line is cut at the last sentence end once it passes about 30 words, so cards and the map don't wait for a pause.
+On the Mac, Settings → Microphones picks the input and the setup: **one shared microphone** (the default, for a Mac's built-in mic) with optional on-device speaker labels, or **a microphone for each person** on a multi-channel interface. Labels are prefixed to each line in prompts (`L12 [0:04:10] Ben: …`), so the map and cards can say who holds which position. The iPhone always listens with its own mic (even with AirPods connected, since a headset mic hears only its wearer) with on-device speaker labels. Labels stay with their voices across a pause or a microphone restart within a session, and start again from Speaker 1 in a new one. In continuous speech a line is cut at the last sentence end once it passes about 30 words, so cards and the map don't wait for a pause. When the audio input changes while listening (a headset plugged in, the default mic switched), the microphone restarts by itself; if it keeps changing, listening stops with an error.
 
 ## Past sessions and recap
 
-Every session saves itself as it goes, including a small `summary.json` index entry (title, date, length, card count, central question, topic names, plus the estimated cost and median card latency for tuning). The sidebar reads only those, so it stays fast with many sessions. Reopening a session restores it as it ended; pressing Listen continues it.
+Every session saves itself as it goes, including a small `summary.json` index entry (title, date, length, card count, central question, topic names, plus the estimated cost and median card latency for tuning) and `usage.json` (tokens and cost per model). The sidebar reads only the summaries, so it stays fast with many sessions; sessions with no lines aren't listed. Reopening a session restores it as it ended, with every card shown; pressing Listen continues it, and its cards fade as usual from then on. On launch the Mac carries on the newest session if its last line was under 30 minutes ago, and otherwise starts a new one.
 
 The recap is built from the map and cards with no model call: central question, each topic with its summary and its agreed / contested / unresolved / unexplored points, outline topics never discussed, and every checked claim with its verdict and source. `Recap.swift` is shared by both apps. On the iPhone the recap is the first tab of each chat, next to Map, Cards and Transcript.
 
@@ -68,3 +72,4 @@ The recap is built from the map and cards with no model call: central question, 
 5. **Central question drift** on long talks is limited by the rules above but not yet tested on a 60-minute talk.
 6. **English only.** The Mac app has one window; the iPhone app is portrait only.
 7. **iPhone needs iOS 27** (the speech framework it uses), and live listening can only be tested on a real phone: the Simulator has no speech recognition.
+8. **Cards and the map stop while the iPhone is locked.** The API key is stored so it can be read only while the phone is unlocked, so model calls fail until it is unlocked again; transcription carries on.

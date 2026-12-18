@@ -37,6 +37,9 @@ struct TheseusApp: App {
                     .keyboardShortcut("r", modifiers: [.command])
                 Button("Start / Pause Listening") { app.toggleListening() }
                     .keyboardShortcut("l", modifiers: [.command])
+                Button("End Session") { app.end() }
+                    .keyboardShortcut("e", modifiers: [.command, .shift])
+                    .disabled(!app.canEnd)
                 Button("Ask Theseus…") { app.focusAskRequest += 1 }
                     .keyboardShortcut("k", modifiers: [.command])
                 Button("Listen for a Question (⌃⌥Space)") { app.hotkeyPressed() }
@@ -81,6 +84,10 @@ final class AppModel: ObservableObject {
     @Published var focusAskRequest = 0
     @Published var showRecapRequest = 0
     @Published private(set) var replayingTranscript = false
+    /// End was pressed: running calls land, then the map gets its final pass.
+    @Published private(set) var ending = false
+    /// `--playback`: a saved run is being shown as it happened (no API calls).
+    @Published private(set) var playingBack = false
     @Published var replaySpeed: Double = 2
 
     private var hotKey: GlobalHotKey?
@@ -114,8 +121,13 @@ final class AppModel: ObservableObject {
         if let i = args.firstIndex(of: "--open"), i + 1 < args.count,
            let s = Session.open(dir: URL(fileURLWithPath: args[i + 1]).standardizedFileURL, review: true) {
             session = s
+        } else if let last = SessionSummary.all(in: Session.root).first, Date().timeIntervalSince(last.updatedAt) < 30 * 60,
+                  let s = Session.open(dir: URL(fileURLWithPath: last.path)) {
+            // Relaunched in the middle of a conversation (after a quit or a crash): carry on with it.
+            session = s
         } else {
-            session = Session.list().first.flatMap { Session.open(id: $0.id) } ?? Session.create()
+            // Otherwise a fresh session; past ones are in the sidebar, and Listen continues one that is opened.
+            session = Session.create()
         }
         transcriber.onUtterance = { [weak self] text, source, speaker in
             self?.session.addUtterance(text, source: source, speaker: speaker)
@@ -130,6 +142,16 @@ final class AppModel: ObservableObject {
         // ffmpeg). An app may capture its own window without the Screen Recording permission.
         if let i = CommandLine.arguments.firstIndex(of: "--record-frames"), i + 1 < CommandLine.arguments.count {
             FrameRecorder.shared.start(dir: URL(fileURLWithPath: CommandLine.arguments[i + 1]))
+        }
+        // `--playback <run folder>` shows a saved run as it happened, for demo recordings with no API calls
+        // (`--playback-speed N`, default 2). Pair it with `--record-frames`.
+        if let i = args.firstIndex(of: "--playback"), i + 1 < args.count {
+            let speed = args.firstIndex(of: "--playback-speed").flatMap { j in j + 1 < args.count ? Double(args[j + 1]) : nil } ?? 2
+            let dir = URL(fileURLWithPath: args[i + 1]).standardizedFileURL
+            Task { @MainActor [weak self] in
+                try? await Task.sleep(for: .seconds(1))
+                self?.playback(dir, speed: speed)
+            }
         }
         // `--listen` starts the mic on launch (scripted live-audio tests).
         if CommandLine.arguments.contains("--listen") {
@@ -149,11 +171,55 @@ final class AppModel: ObservableObject {
 
     // MARK: Sessions
 
-    func newSession() {
+    func newSession() { switchTo(Session.create()) }
+
+    /// End: something was heard in this session since it was opened, and it isn't already ending.
+    var canEnd: Bool { !ending && session.linesAddedHere > 0 }
+
+    /// End the session, as on the phone: keep the line being said, stop listening, let running calls land
+    /// (at most 20 s), bring the map up to date with its final global pass, then show the recap. The session
+    /// stays open as it ended; Listen continues it, like any past session.
+    func end() {
+        guard canEnd else { return }
+        ending = true
+        if isListening { transcriber.flushPending() }
         stopReplay()
         transcriber.stop()
-        session.close()
-        session = Session.create()
+        let s = session
+        s.stopStartingWork()
+        Task {
+            let deadline = Date().addingTimeInterval(20)
+            while s.isBusy && Date() < deadline { try? await Task.sleep(for: .milliseconds(200)) }
+            await s.finishMap()
+            s.close()
+            ending = false
+            // Reopened fresh: it has heard nothing new, so leaving it won't run the final pass again.
+            if session === s, let finished = Session.open(dir: s.dir, review: true) {
+                session = finished
+                transcriber.resetSpeakers()
+                showRecapRequest += 1
+            }
+            refreshLibrary()
+        }
+    }
+
+    /// Replaces the open session: stops listening and replay, and starts speaker labels afresh.
+    /// A session left without End that heard anything is finished in the background: the map catches up
+    /// and gets its final global pass (`finishMap`), as End does.
+    private func switchTo(_ next: Session) {
+        stopReplay()
+        transcriber.stop()
+        transcriber.resetSpeakers()
+        let old = session
+        if old.winding {
+            // Being ended: End's task finishes and closes it.
+        } else if old.linesAddedHere > 0 {
+            old.stopStartingWork()
+            Task { await old.finishMap(); old.close() }
+        } else {
+            old.close()
+        }
+        session = next
         refreshLibrary()
     }
 
@@ -163,11 +229,7 @@ final class AppModel: ObservableObject {
     func open(_ s: SessionSummary) {
         guard s.path != SessionSummary.canonicalPath(session.dir),
               let next = Session.open(dir: URL(fileURLWithPath: s.path), review: true) else { return }
-        stopReplay()
-        transcriber.stop()
-        session.close()
-        session = next
-        refreshLibrary()
+        switchTo(next)
     }
 
     func rename(_ s: SessionSummary, to title: String) {
@@ -189,13 +251,6 @@ final class AppModel: ObservableObject {
         refreshLibrary()
     }
 
-    func open(_ id: String) {
-        guard id != session.meta.id, let s = Session.open(id: id) else { return }
-        stopReplay()
-        session.close()
-        session = s
-    }
-
     /// Show a past session or command-line run (a folder with meta.json, transcript.jsonl, cards.json, map.json).
     func pickRunFolder() {
         let panel = NSOpenPanel()
@@ -212,10 +267,7 @@ final class AppModel: ObservableObject {
             alert.runModal()
             return
         }
-        stopReplay()
-        transcriber.stop()
-        session.close()
-        session = s
+        switchTo(s)
     }
 
     // MARK: Listening
@@ -226,9 +278,59 @@ final class AppModel: ObservableObject {
 
     /// ⌃⌥Space: the next thing said is a question for Theseus. Starts the mic if needed.
     func hotkeyPressed() {
-        if !isListening { Task { await transcriber.startMic() } }
+        if isListening { transcriber.flushPending() } else { Task { await transcriber.startMic() } }
         session.armQuestion()
         NSSound(named: "Tink")?.play()
+    }
+
+    // MARK: Playback (demo recordings)
+
+    /// Replays a saved run's lines, cards and map edits at their recorded times (divided by `speed`) into a new
+    /// session, without calling the model. Developer use: README and demo recordings.
+    func playback(_ dir: URL, speed: Double) {
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .iso8601
+        let text = (try? String(contentsOf: dir.appendingPathComponent("transcript.jsonl"), encoding: .utf8)) ?? ""
+        let lines = text.split(separator: "\n").compactMap { try? decoder.decode(TranscriptLine.self, from: Data($0.utf8)) }
+        let cards = (try? decoder.decode([Card].self, from: Data(contentsOf: dir.appendingPathComponent("cards.json")))) ?? []
+        let finalMap = try? decoder.decode(ArgumentMap.self, from: Data(contentsOf: dir.appendingPathComponent("map.json")))
+        let editText = (try? String(contentsOf: dir.appendingPathComponent("map-edits.jsonl"), encoding: .utf8)) ?? ""
+        let edits: [(at: Date, changes: [[String: Any]], active: String?)] = editText.split(separator: "\n").compactMap { raw in
+            guard let o = try? JSONSerialization.jsonObject(with: Data(raw.utf8)) as? [String: Any],
+                  let at = (o["at"] as? String).flatMap({ ISO8601DateFormatter().date(from: $0) }) else { return nil }
+            return (at, o["changes"] as? [[String: Any]] ?? [], o["active_topic"] as? String)
+        }
+        guard let start = lines.first?.at else { return }
+        enum Step { case line(TranscriptLine), card(Card), map([[String: Any]], String?) }
+        var steps: [(Date, Step)] = lines.map { ($0.at, .line($0)) } + cards.map { ($0.createdAt, .card($0)) }
+            + edits.map { ($0.at, .map($0.changes, $0.active)) }
+        steps.sort { $0.0 < $1.0 }
+
+        let session = Session.create()
+        switchTo(session)
+        playingBack = true
+        transcriber.playbackState(true)
+        replayTask = Task { [weak self] in
+            var map = ArgumentMap()
+            var clock = start
+            for (at, step) in steps {
+                let wait = max(0, at.timeIntervalSince(clock)) / max(speed, 0.25)
+                clock = max(clock, at)
+                try? await Task.sleep(for: .seconds(min(wait, 20)))
+                guard let self, !Task.isCancelled, self.session === session else { return }
+                switch step {
+                case .line(let l): session.playbackLine(l); self.transcriber.playbackHeard()
+                case .card(let c): session.playbackCard(c)
+                case .map(let changes, let active):
+                    map = map.applying(changes: changes, activeTopic: active)
+                    session.playbackMap(map)
+                }
+            }
+            if let finalMap { session.playbackMap(finalMap) }
+            try? await Task.sleep(for: .seconds(3))
+            self?.transcriber.playbackState(false)
+            self?.playingBack = false
+        }
     }
 
     // MARK: Replay (test the pipeline on past material without talking)
@@ -271,6 +373,8 @@ final class AppModel: ObservableObject {
     func stopReplay() {
         replayTask?.cancel()
         replayTask = nil
+        if playingBack { transcriber.playbackState(false) }
+        playingBack = false
         replayingTranscript = false
         if transcriber.state == .replaying { transcriber.stop() }
     }
@@ -295,7 +399,17 @@ final class AppModel: ObservableObject {
               let view = window.contentView?.superview ?? window.contentView,
               let rep = view.bitmapImageRepForCachingDisplay(in: view.bounds) else { return }
         view.cacheDisplay(in: view.bounds, to: rep)
-        guard let png = rep.representation(using: .png, properties: [:]) else { return }
+        // Vibrant areas (sidebar, toolbar) come out see-through in a cached display; flatten onto white so
+        // every frame is opaque (a GIF made from them otherwise shows holes).
+        guard let cg = rep.cgImage,
+              let ctx = CGContext(data: nil, width: cg.width, height: cg.height, bitsPerComponent: 8, bytesPerRow: 0,
+                                  space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue)
+        else { return }
+        ctx.setFillColor(CGColor(gray: 1, alpha: 1))
+        ctx.fill(CGRect(x: 0, y: 0, width: cg.width, height: cg.height))
+        ctx.draw(cg, in: CGRect(x: 0, y: 0, width: cg.width, height: cg.height))
+        guard let flat = ctx.makeImage(),
+              let png = NSBitmapImageRep(cgImage: flat).representation(using: .png, properties: [:]) else { return }
         n += 1
         try? png.write(to: dir.appendingPathComponent(String(format: "f%05d.png", n)))
     }

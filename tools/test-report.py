@@ -101,6 +101,9 @@ def analyse(run: Path, live: bool, speed: float):
             if ch.get("change") == "question" and ch.get("before"):   # setting the first question isn't a change
                 q_changes.append((e.get("line"), ch.get("before"), ch.get("after")))
 
+    # Written by tools/judge-cards.py next to the session's cards.json; None when the judge wasn't run.
+    judged = read_json(s / "cards.judged.json")
+
     nodes = mp.get("nodes", [])
     topics = [n for n in nodes if n.get("parent") == "root" and n.get("type") == "thread"]
     score = ""
@@ -113,7 +116,7 @@ def analyse(run: Path, live: bool, speed: float):
     return dict(name=run.name, session=s, live=live, lines=lines, words=words, speakers=speakers,
                 cards=cards, lat=lat, minutes=minutes, cost=cost, per_hour=per_hour, errors=errors,
                 q_changes=q_changes, question=mp.get("centralQuestion") or summary.get("centralQuestion", ""),
-                nodes=len(nodes), topics=[t.get("label") for t in topics], score=score,
+                nodes=len(nodes), topics=[t.get("label") for t in topics], score=score, judged=judged,
                 video=(run / "video.mp4").exists())
 
 
@@ -139,8 +142,14 @@ def checks(r):
     allowed = max(1, r["minutes"] / 10 * TARGETS["question_changes_per_10min"])
     add("Central question stays steady", len(r["q_changes"]) <= allowed,
         f"{len(r['q_changes'])} changes in {fmt_min(r['minutes'])} of talk")
-    low = [c for c in r["cards"] if c.get("origin") == "proactive" and c.get("confidence") == "low"]
-    add("No low-confidence unprompted cards", not low, f"{len(low)} found")
+    judged = r["judged"]
+    if judged is None:
+        add("No wrong cards (card judge)", None, "judge not run: python3 tools/judge-cards.py " + str(r["session"]))
+    else:
+        wrong = [j for j in judged if j.get("verdict") == "wrong"]
+        unsure = sum(1 for j in judged if j.get("verdict") in ("unsure", "error"))
+        add("No wrong cards (card judge)", not wrong,
+            f"{len(wrong)} wrong of {len(judged)} judged" + (f", {unsure} unsure" if unsure else ""))
     return out
 
 

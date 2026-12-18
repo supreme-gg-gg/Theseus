@@ -377,18 +377,7 @@ struct MapNodeView: View {
         }
     }
 
-    private var tint: Color {
-        switch node.type {
-        case .root: return .accentColor
-        case .thread: return .blue
-        case .claim: return .primary.opacity(0.5)
-        case .pro: return .green
-        case .con: return .red
-        case .evidence: return .purple
-        case .question: return .teal
-        case .gap: return .yellow
-        }
-    }
+    private var tint: Color { node.type.tint }
 
     private var fill: Color {
         switch node.type {

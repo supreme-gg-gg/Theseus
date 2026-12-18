@@ -1,6 +1,6 @@
 # Notes for coding agents
 
-Theseus is a native SwiftUI Mac app (SwiftPM, macOS 27) and an iPhone app (`iOS/Theseus.xcodeproj`, iOS 27) that listen to a discussion and shows research cards and a live argument map. Read [README.md](README.md) for what it does, [DEVELOPER.md](DEVELOPER.md) for building, testing and the code layout, and [docs/design.md](docs/design.md) for the map and card design.
+Theseus is a native SwiftUI Mac app (SwiftPM, macOS 27) and an iPhone app (`iOS/Theseus.xcodeproj`, iOS 27) that listen to a discussion and shows research cards and a live argument map. Read [README.md](README.md) for what it does, [DEVELOPER.md](DEVELOPER.md) for building, testing and the code layout, [docs/design.md](docs/design.md) for the map and card design, and [docs/architecture.md](docs/architecture.md) for diagrams of how the pieces fit.
 
 ## Workflow
 

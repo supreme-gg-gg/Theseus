@@ -5,7 +5,9 @@ struct HomeView: View {
     @EnvironmentObject var app: PhoneModel
     @State private var query = ""
     @State private var path: [SessionSummary] = []
+    /// Lowercased transcripts for search, by session folder: loaded off the main thread on the first search.
     @State private var transcripts: [String: String] = [:]
+    @State private var deleting: SessionSummary?
 
     var body: some View {
         NavigationStack(path: $path) {
@@ -28,7 +30,7 @@ struct HomeView: View {
                         ForEach(group.items) { s in
                             NavigationLink(value: s) { SessionRow(summary: s) }
                                 .swipeActions {
-                                    Button(role: .destructive) { app.delete(s) } label: { Label("Delete", systemImage: "trash") }
+                                    Button(role: .destructive) { deleting = s } label: { Label("Delete", systemImage: "trash") }
                                 }
                         }
                     }
@@ -47,7 +49,25 @@ struct HomeView: View {
                 if let s { path = [s]; app.recapFor = nil }
             }
             .refreshable { app.refreshLibrary() }
+            // The same question as the chat's own Delete: it can't be undone on the phone.
+            .confirmationDialog("Delete this chat?", isPresented: Binding(get: { deleting != nil }, set: { if !$0 { deleting = nil } }),
+                                titleVisibility: .visible, presenting: deleting) { s in
+                Button("Delete", role: .destructive) { app.delete(s); deleting = nil }
+            } message: { _ in Text("Its recap, cards and transcript are removed from this phone.") }
+            .task(id: query.isEmpty ? [] : app.library.map(\.path)) { await loadTranscripts() }
         }
+    }
+
+    private func loadTranscripts() async {
+        let missing = app.library.map(\.path).filter { transcripts[$0] == nil }
+        guard !query.isEmpty, !missing.isEmpty else { return }
+        let loaded = await Task.detached(priority: .userInitiated) {
+            Dictionary(uniqueKeysWithValues: missing.map { path in
+                let url = URL(fileURLWithPath: path).appendingPathComponent("transcript.jsonl")
+                return (path, ((try? String(contentsOf: url, encoding: .utf8)) ?? "").lowercased())
+            })
+        }.value
+        transcripts.merge(loaded) { _, new in new }
     }
 
     private struct Group { var day: Date; var title: String; var items: [SessionSummary] }
@@ -55,15 +75,7 @@ struct HomeView: View {
     private var filtered: [SessionSummary] {
         let q = query.trimmingCharacters(in: .whitespaces).lowercased()
         guard !q.isEmpty else { return app.library }
-        return app.library.filter { $0.matches(q) || transcript($0).contains(q) }
-    }
-
-    private func transcript(_ s: SessionSummary) -> String {
-        if let t = transcripts[s.path] { return t }
-        let t = ((try? String(contentsOf: URL(fileURLWithPath: s.path).appendingPathComponent("transcript.jsonl"), encoding: .utf8)) ?? "")
-            .lowercased()
-        DispatchQueue.main.async { transcripts[s.path] = t }
-        return t
+        return app.library.filter { $0.matches(q) || (transcripts[$0.path]?.contains(q) ?? false) }
     }
 
     private var groups: [Group] {

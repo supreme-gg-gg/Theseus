@@ -58,15 +58,28 @@ final class Session: ObservableObject {
     private var proactiveCardLifetime: Double { config.proactiveCardLifetime }
     /// CLI --no-map: research cards only.
     var disableMap = false
-    /// Opened from a past run: cards don't fade, so the run shows as it ended.
+    /// The session is ending: the scheduler starts no new unprompted checks or map steps.
+    private(set) var winding = false
+    /// Opened from a past run: cards don't fade, so the run shows as it ended. Ends when a line is added.
     private(set) var isReview = false
+    /// Cards that were dismissed when the session was opened for review (review shows them all).
+    private var dismissedBeforeReview: Set<String> = []
+    /// Made by `create()` in this process: an empty one is removed on close.
+    private var createdHere = false
+    /// Lines heard since this session was made or opened: a session only browsed needs no final pass.
+    private(set) var linesAddedHere = 0
+    /// Listening is paused: the scheduler starts no unprompted checks or map steps, so nothing is spent.
+    /// Asked questions are still answered.
+    var paused = false
+    private var writeFailureReported = false
 
-    // "Hey Theseus" plus common speech-recognition mishearings.
-    private static let wake = try! NSRegularExpression(
-        pattern: #"\b(?:hey|hi|okay|ok)[\s,]+(?:theseus|thesis|theseas|thesus|theseous|the seus|these us|thesius)\b[\s,.:!?-]*(.*)$"#,
+    // "Hey Theseus" plus common speech-recognition mishearings. The mishearings ("thesis", "these us") are
+    // ordinary words, so they only count after "hey"; "hi" and "ok" need the exact name.
+    nonisolated static let wake = try! NSRegularExpression(
+        pattern: #"\b(?:hey[\s,]+(?:theseus|thesis|theseas|thesus|theseous|the seus|these us|thesius)|(?:hi|okay|ok)[\s,]+theseus)\b[\s,.:!?-]*(.*)$"#,
         options: [.caseInsensitive])
     // A speaker signalling they're unsure: triggers an immediate check.
-    private static let hedge = try! NSRegularExpression(
+    nonisolated static let hedge = try! NSRegularExpression(
         pattern: #"(don'?t quote me|not (?:a hundred|100) percent sure|i'?m not (?:sure|certain)|if i remember (?:right|correctly)|correct me if i'?m wrong|i think it was|i forget (?:what|the)|something like \d|was it \d|i could be wrong)"#,
         options: [.caseInsensitive])
 
@@ -90,6 +103,7 @@ final class Session: ObservableObject {
         self.dir = dir ?? Self.root.appendingPathComponent(meta.id, isDirectory: true)
         self.clock = clock
         self.fixedConfig = config
+        self.lastTidyAt = meta.createdAt
         try? FileManager.default.createDirectory(at: self.dir, withIntermediateDirectories: true)
         if let tickInterval {
             timer = Timer.scheduledTimer(withTimeInterval: tickInterval, repeats: true) { [weak self] _ in
@@ -103,16 +117,15 @@ final class Session: ObservableObject {
         let f = DateFormatter()
         f.locale = Locale(identifier: "en_US_POSIX")   // 24-hour ids even where the phone uses a 12-hour clock
         f.dateFormat = "yyyy-MM-dd HH.mm.ss"
-        let id = f.string(from: Date())
-        let s = Session(meta: SessionMeta(id: id, title: title.isEmpty ? "Discussion \(id)" : title,
+        let stamp = f.string(from: Date())
+        // The suffix keeps two sessions started in the same second apart; ids still sort by time.
+        let id = stamp + "-" + UUID().uuidString.prefix(4).lowercased()
+        let s = Session(meta: SessionMeta(id: id, title: title.isEmpty ? "Discussion \(stamp)" : title,
                                           createdAt: clock.now(), outline: "", proactivity: .balanced),
                         dir: dir, clock: clock, config: config, tickInterval: tickInterval)
+        s.createdHere = true
         s.saveMeta()
         return s
-    }
-
-    static func open(id: String) -> Session? {
-        open(dir: root.appendingPathComponent(id, isDirectory: true))
     }
 
     /// Open a session folder anywhere, e.g. a command-line run in runs/<name>/.
@@ -127,25 +140,48 @@ final class Session: ObservableObject {
             // A half-written last line after a crash is simply skipped.
             s.lines = text.split(separator: "\n").compactMap { try? decoder.decode(TranscriptLine.self, from: Data($0.utf8)) }
         }
-        s.cards = Files.readJSON(dir.appendingPathComponent("cards.json"), as: [Card].self) ?? []
+        s.cards = s.loadSaved([Card].self, "cards.json") ?? []
         // Reviewing a past run: show every card it made, whether or not it had faded by the end.
-        if review { for i in s.cards.indices { s.cards[i].dismissed = false } }
-        s.map = Files.readJSON(dir.appendingPathComponent("map.json"), as: ArgumentMap.self) ?? ArgumentMap()
+        if review {
+            s.dismissedBeforeReview = Set(s.cards.filter(\.dismissed).map(\.id))
+            for i in s.cards.indices { s.cards[i].dismissed = false }
+        }
+        s.map = s.loadSaved(ArgumentMap.self, "map.json") ?? ArgumentMap()
+        s.usageByModel = s.loadSaved([String: Usage].self, "usage.json") ?? [:]
+        s.usage = s.usageByModel.values.reduce(Usage(), +)
         s.lastResearchLine = s.lines.count
         s.lastMapLine = s.lines.count
         return s
     }
 
-    static func list() -> [SessionMeta] {
-        let dirs = (try? FileManager.default.contentsOfDirectory(at: root, includingPropertiesForKeys: nil)) ?? []
-        return dirs.compactMap { Files.readJSON($0.appendingPathComponent("meta.json"), as: SessionMeta.self) }
-            .sorted { $0.createdAt > $1.createdAt }
+    /// A saved file that exists but can't be read is set aside as `<name>.bad`, so the next save doesn't
+    /// overwrite it, and reported in the status line.
+    private func loadSaved<T: Decodable>(_ type: T.Type, _ name: String) -> T? {
+        let url = dir.appendingPathComponent(name)
+        guard FileManager.default.fileExists(atPath: url.path) else { return nil }
+        if let value = Files.readJSON(url, as: type) { return value }
+        var bad = dir.appendingPathComponent(name + ".bad")
+        if FileManager.default.fileExists(atPath: bad.path) {
+            bad = dir.appendingPathComponent("\(name).\(Int(Date().timeIntervalSince1970)).bad")
+        }
+        try? FileManager.default.moveItem(at: url, to: bad)
+        reportError("\(name) couldn't be read, so the session opened without it. The file was kept as \(bad.lastPathComponent).")
+        return nil
     }
 
+    /// Stops the scheduler and saves the session list entry. An empty session this process created is removed.
     func close() {
-        if !lines.isEmpty { saveSummary() }
         timer?.invalidate()
         timer = nil
+        if !lines.isEmpty { saveSummary() }
+        else if createdHere { try? FileManager.default.removeItem(at: dir) }
+    }
+
+    /// A reviewed past session gets a new line: it is live again, so cards fade as usual.
+    private func continueLive() {
+        isReview = false
+        for i in cards.indices where dismissedBeforeReview.contains(cards[i].id) { cards[i].dismissed = true }
+        dismissedBeforeReview = []
     }
 
     // MARK: Inputs
@@ -161,9 +197,16 @@ final class Session: ObservableObject {
         saveMeta()
     }
 
-    /// Hotkey: the next utterance is a question for Theseus.
+    /// Hotkey, hold to ask or "Hey Theseus" alone: the next utterance is a question for Theseus.
     func armQuestion() {
         askArmedUntil = clock.now().addingTimeInterval(askWindow)
+    }
+
+    /// The phone's Ask button was let go: the question is being said or was just said, so wait only a few
+    /// seconds for its line instead of the full window (a later remark shouldn't become the question).
+    func releaseQuestion(after seconds: TimeInterval = 3) {
+        guard let until = askArmedUntil else { return }
+        askArmedUntil = min(until, clock.now().addingTimeInterval(seconds))
     }
 
     /// A finished utterance from speech recognition, a replay, or typing.
@@ -188,13 +231,15 @@ final class Session: ObservableObject {
             askArmedUntil = nil
         }
 
+        if isReview { continueLive() }
         let line = TranscriptLine(n: lines.count + 1, at: clock.now(), text: text, source: source, ask: isAsk, speaker: speaker)
         lines.append(line)
-        Files.appendLine(line, to: dir.appendingPathComponent("transcript.jsonl"))
+        linesAddedHere += 1
+        saved(Files.appendLine(line, to: dir.appendingPathComponent("transcript.jsonl")), "the transcript")
         onEvent?(.line(line))
 
         if let question {
-            ask(question)
+            ask(question, line: line.n)
         } else if !isAsk, Self.hedge.firstMatch(in: text, range: range) != nil {
             pendingHedge = text
         }
@@ -210,7 +255,7 @@ final class Session: ObservableObject {
         let now = clock.now()
         if !isReview && !profile.cardsStay { expireOldCards(now) }
         if let until = askArmedUntil, now >= until { askArmedUntil = nil }
-        guard now >= backoffUntil else { return }
+        guard now >= backoffUntil, !winding, !paused else { return }
 
         if let pacing = meta.proactivity.pacing, !researchInFlight, !overCostCeiling {
             let cooldown = profile.cardCooldown.map { max($0, pacing.cooldown) } ?? pacing.cooldown
@@ -258,8 +303,12 @@ final class Session: ObservableObject {
         await updateMap()
     }
 
-    /// End of a session: bring the map up to date and, in short chats, run the final global pass
-    /// (the recap reads the regrouped topics and the central question).
+    /// The session is ending: start no more unprompted checks or map steps. Calls already running finish,
+    /// and asked questions are still answered.
+    func stopStartingWork() { winding = true }
+
+    /// End of a session: bring the map up to date and run the final global pass, so the recap reads
+    /// regrouped topics and a central question even when the session was too short for a periodic one.
     func finishMap() async {
         guard !disableMap else { return }
         await flushMap()
@@ -272,28 +321,25 @@ final class Session: ObservableObject {
 
     // MARK: Model calls
 
-    /// Transcript plus task. Older lines change only every 40 lines, so providers can cache them.
+    /// Older lines go to the model in blocks of this many, each cached once full (`ClaudeClient.blocks`).
+    static let stableBlockLines = 40
+
+    /// The whole transcript plus the task, with the older lines in fixed blocks so they can be cached.
     private func promptInput(_ intro: String, task: String) -> PromptInput {
-        let cut = (lines.count / 40) * 40
+        if lines.isEmpty { return PromptInput(intro: intro, recentLines: "(nothing said yet)", task: task) }
+        let n = Self.stableBlockLines
+        let cut = (lines.count / n) * n
         let fmt: (ArraySlice<TranscriptLine>) -> String = { slice in slice.map { self.format($0) }.joined(separator: "\n") }
-        if lines.isEmpty { return PromptInput(intro: intro, stableLines: "", recentLines: "(nothing said yet)", task: task) }
-        return PromptInput(intro: intro, stableLines: cut > 0 ? fmt(lines[0..<cut]) : "",
+        return PromptInput(intro: intro, stableBlocks: stride(from: 0, to: cut, by: n).map { fmt(lines[$0..<($0 + n)]) },
                            recentLines: cut < lines.count ? fmt(lines[cut...]) : "", task: task)
     }
 
-    /// Unprompted research input: a recent window on profiles that set one, else the whole transcript.
-    private func researchInput(task: String) -> PromptInput {
-        if let w = config.profile.researchWindowWords {
-            return windowInput("Latest part of the discussion:", task: task, words: w)
-        }
-        return promptInput("Full transcript of the discussion so far:", task: task)
-    }
-
-    /// Only the latest part of the transcript, uncached: for calls that need recent context, not the
-    /// whole discussion (triage, research, map edits). Cost per call stays flat however long the talk runs.
-    /// Lines before `markFrom` are labelled as context already handled.
-    private func windowInput(_ intro: String, task: String, words: Int = 1800, markFrom: Int? = nil) -> PromptInput {
-        if lines.isEmpty { return PromptInput(intro: intro, stableLines: "", recentLines: "(nothing said yet)", task: task, cache: false) }
+    /// Only the latest part of the transcript, uncached, for the live map step: cost per call stays flat however
+    /// long the talk runs. Lines before `markFrom` are labelled as context already handled.
+    /// (Unprompted research on a recent window was tried on the phone, Dec 18: same cost, since search results
+    /// are most of a research call, and one wrong card in 25 against none with the whole transcript.)
+    private func windowInput(_ intro: String, task: String, words: Int, markFrom: Int? = nil) -> PromptInput {
+        if lines.isEmpty { return PromptInput(intro: intro, recentLines: "(nothing said yet)", task: task, cache: false) }
         var start = lines.count
         var count = 0
         while start > 0 && count < words { start -= 1; count += lines[start].text.wordCount }
@@ -304,7 +350,7 @@ final class Session: ObservableObject {
             return f
         }.joined(separator: "\n")
         let note = start > 0 ? "(earlier lines omitted)\n" : ""
-        return PromptInput(intro: intro, stableLines: "", recentLines: note + text, task: task, cache: false)
+        return PromptInput(intro: intro, recentLines: note + text, task: task, cache: false)
     }
 
     /// Wraps a model call with timing and events.
@@ -316,9 +362,15 @@ final class Session: ObservableObject {
             let r = try await body()
             onEvent?(.callFinished(kind: kind, atLine: atLine, seconds: Date().timeIntervalSince(started), error: nil))
             return r
+        } catch var e as LLMError {
+            // A refused or cut-off reply was still billed: count it.
+            if let u = e.usage, let m = e.model { record(u, model: m) }
+            if e.kind == .cutOff { e.message = "The \(kind) reply was cut off (max_tokens); it will try again." }
+            onEvent?(.callFinished(kind: kind, atLine: atLine, seconds: Date().timeIntervalSince(started), error: e.message))
+            throw e
         } catch {
             onEvent?(.callFinished(kind: kind, atLine: atLine, seconds: Date().timeIntervalSince(started),
-                                   error: (error as? LLMError)?.message ?? error.localizedDescription))
+                                   error: error.localizedDescription))
             throw error
         }
     }
@@ -349,30 +401,34 @@ final class Session: ObservableObject {
     private func proactive() async {
         defer { researchInFlight = false }
         guard meta.proactivity != .off else { return }
+        let now = clock.now()
+        lastResearchAt = now
+        // Card budget: no more unprompted cards in this 10-minute window, so don't spend on looking. The new
+        // lines stay unread until the budget allows a check.
+        let recent = cards.filter { $0.origin == .proactive && now.timeIntervalSince($0.createdAt) < 600 }.count
+        guard recent < meta.proactivity.cardsPer10Min else { pendingHedge = nil; return }
         let hedge = pendingHedge
         pendingHedge = nil
-        let from = lastResearchLine
+        // Only the last ~2 minutes are worth checking: after a long wait, older claims are stale.
+        let fresh = lines.firstIndex { now.timeIntervalSince($0.at) <= 120 } ?? lines.count
+        let from = max(lastResearchLine, fresh)
         lastResearchLine = lines.count
-        let heardAt = lines.last?.at ?? clock.now()
-        lastResearchAt = clock.now()
-        // Card budget: no more unprompted cards in this 10-minute window, so don't spend on looking.
-        let recent = cards.filter { $0.origin == .proactive && clock.now().timeIntervalSince($0.createdAt) < 600 }.count
-        guard recent < meta.proactivity.cardsPer10Min else { return }
+        let heardAt = lines.last?.at ?? now
+        let heardLine = lines.count
         researchState = .working
 
         let newLines = lines.count > from ? lines[from...].map { format($0) }.joined(separator: "\n") : "(nothing new)"
         let cfg = config
         do {
             // 1. Triage on the cheap model: is anything here worth a web search?
-            let triageModel = cfg.map()
-            let (data, tu) = try await timed("triage") {
-                try await triageModel.structured(
+            let (data, tu, triageModel) = try await timed("triage") {
+                try await cfg.map().structured(
                     system: Prompts.triageSystem(outline: meta.outline),
                     input: promptInput("Full transcript of the discussion so far:",
                                        task: Prompts.triageTask(newLines: newLines, cards: cards, map: map, hedge: hedge)),
                     schema: Prompts.triageSchema, effort: .low)
             }
-            record(tu, model: triageModel.model)
+            record(tu, model: triageModel)
             guard let t = try? JSONDecoder().decode(TriageDTO.self, from: data), t.check == true,
                   let claim = t.claim?.trimmingCharacters(in: .whitespacesAndNewlines), !claim.isEmpty else {
                 succeeded { researchState = .idle }
@@ -385,54 +441,91 @@ final class Session: ObservableObject {
             let res = try await timed("proactive") {
                 try await model.research(
                     system: Prompts.researchSystem(outline: meta.outline),
-                    input: researchInput(task: Prompts.proactiveTask(claim: claim, cards: cards, map: map)),
+                    input: promptInput("Full transcript of the discussion so far:",
+                                       task: Prompts.proactiveTask(claim: claim, cards: cards, map: map)),
                     maxSearches: cfg.profile.proactiveSearches, effort: .low)   // capped: each search adds a round of results to the input; keeps Balanced under $2/hour
             }
-            record(res.usage, model: model.model)
-            var made = makeCards(res, origin: .proactive, question: nil).prefix(1).map { $0 }
-            if let node = t.map_node_id, !node.isEmpty { for i in made.indices where made[i].mapNodeId == nil { made[i].mapNodeId = node } }
-            for i in made.indices { made[i].latency = clock.now().timeIntervalSince(heardAt) }
-            for card in made { add(card) }
+            record(res.usage, model: res.model)
+            // A card written by a fallback model is not the card model's judgement: drop it.
+            if res.model != model.model {
+                NSLog("[Theseus] Dropped an unprompted card written by a fallback model")
+                succeeded { researchState = .idle }
+                return
+            }
+            // The triage's map_node_id is a guess about the claim, not the card: only the card's own id badges the map.
+            let (made, dropped) = Self.cards(from: res, origin: .proactive, question: nil, at: clock.now())
+            if dropped > 0 { NSLog("[Theseus] Dropped %d unprompted card(s) that failed the accuracy rules", dropped) }
+            for var card in made.prefix(1) {
+                card.latency = clock.now().timeIntervalSince(heardAt)
+                card.line = heardLine
+                add(card)
+            }
             succeeded { researchState = .idle }
         } catch {
+            // A cut-off triage looked at nothing: let the next tick look at these lines again.
+            if (error as? LLMError)?.kind == .cutOff, lastResearchLine == heardLine { lastResearchLine = from }
             failed(error) { researchState = .error }
         }
     }
 
+    /// At most this many questions are researched at once; later ones wait their turn.
+    static let maxAsksInFlight = 2
+    private var asksRunning = 0
+    private var askQueue: [(question: String, line: Int?, askedAt: Date)] = []
+
     /// A direct question (typed, hotkey, or "Hey Theseus …"). Runs alongside proactive work.
-    func ask(_ question: String) {
-        let askedAt = clock.now()
+    /// `line`: the transcript line it was asked on.
+    func ask(_ question: String, line: Int? = nil) {
         pendingQuestions.append(question)
         answerState = .working
+        let item = (question: question, line: line, askedAt: clock.now())
+        if asksRunning < Self.maxAsksInFlight { answer(item) } else { askQueue.append(item) }
+    }
+
+    private func answer(_ item: (question: String, line: Int?, askedAt: Date)) {
+        asksRunning += 1
         Task {
             defer {
-                if let i = pendingQuestions.firstIndex(of: question) { pendingQuestions.remove(at: i) }
+                asksRunning -= 1
+                if let i = pendingQuestions.firstIndex(of: item.question) { pendingQuestions.remove(at: i) }
+                if !askQueue.isEmpty { answer(askQueue.removeFirst()) }
             }
             let model = config.research()
             do {
-                let task = Prompts.directTask(question: question, cards: cards, map: map)
+                let task = Prompts.directTask(question: item.question, cards: cards, map: map)
                 let res = try await timed("ask") {
                     try await model.research(
                         system: Prompts.researchSystem(outline: meta.outline),
                         input: promptInput("Full transcript of the discussion so far:", task: task),
                         maxSearches: config.profile.askSearches, effort: .medium)
                 }
-                record(res.usage, model: model.model)
-                let made = makeCards(res, origin: .direct, question: question).prefix(2)
-                    .map { c -> Card in var c = c; c.latency = clock.now().timeIntervalSince(askedAt); return c }
+                record(res.usage, model: res.model)
+                var made = Self.cards(from: res, origin: .direct, question: item.question, at: clock.now()).cards.prefix(2).map { $0 }
                 if made.isEmpty {
-                    add(Card(id: Self.newId(), createdAt: clock.now(), origin: .direct, question: question, kind: .answer,
-                             about: question, headline: "No reliable answer found",
-                             detail: "Theseus searched but couldn't find a trustworthy answer.",
-                             verdict: .unclear, confidence: .low, sources: []))
-                } else {
-                    made.forEach { add($0) }
+                    made = [Self.noAnswerCard(question: item.question, finished: res.finished, searched: res.usage.searches > 0,
+                                              at: clock.now())]
+                }
+                for var card in made {
+                    card.latency = clock.now().timeIntervalSince(item.askedAt)
+                    card.line = item.line
+                    add(card)
                 }
                 succeeded { answerState = pendingQuestions.count > 1 ? .working : .idle }
             } catch {
                 failed(error) { answerState = .error }
             }
         }
+    }
+
+    /// The answer card when research produced none: the model found nothing reliable, or the call
+    /// ended before it could answer (then asking again may work).
+    nonisolated static func noAnswerCard(question: String, finished: Bool, searched: Bool, at now: Date) -> Card {
+        let (headline, detail) = finished
+            ? ("No reliable answer found",
+               searched ? "Theseus searched but couldn't find a trustworthy answer." : "Theseus couldn't find a trustworthy answer.")
+            : ("Couldn't finish this one", "Ask again.")
+        return Card(id: newId(), createdAt: now, origin: .direct, question: question, kind: .answer, about: question,
+                    headline: headline, detail: detail, verdict: .unclear, confidence: .low, sources: [])
     }
 
     private func updateMap() async {
@@ -448,19 +541,19 @@ final class Session: ObservableObject {
             let before = map
             let previousTopic = map.activeTopic
             let task = Prompts.mapTask(previous: map, cards: cards, lastLine: upTo)
-            let (data, u) = try await timed("map") {
+            let (data, u, answeredBy) = try await timed("map") {
                 try await model.structured(
                     system: Prompts.mapSystem(outline: meta.outline),
                     input: windowInput("Latest part of the discussion:", task: task, words: 400, markFrom: lastMapLine),
                     schema: Prompts.mapEditSchema, effort: .low)
             }
-            record(u, model: model.model)
+            record(u, model: answeredBy)
             guard let dto = try? JSONDecoder().decode(MapEditDTO.self, from: data) else {
                 throw LLMError(kind: .format, message: "The argument map update came back as invalid JSON.")
             }
             map = map.applyingStep(dto, upTo: upTo)
             lastMapLine = upTo
-            if let t = map.activeTopic { topicLines[t, default: []].append(contentsOf: (from + 1)...max(from + 1, upTo)) }
+            if upTo > from, let t = map.activeTopic { topicLines[t, default: []].append(contentsOf: (from + 1)...upTo) }
             commitMap(before, source: "live", route: dto.route)
 
             // The talk left a topic: tidy the one it left. Or the active topic has grown for ten minutes.
@@ -503,14 +596,13 @@ final class Session: ObservableObject {
         }
         let said = picked.isEmpty ? "(not available)" : picked.map { format($0) }.joined(separator: "\n")
         let model = config.map()
-        let (data, u) = try await timed("merge") {
+        let (data, u, answeredBy) = try await timed("merge") {
             try await model.structured(
                 system: Prompts.mapMergeSystem(outline: meta.outline),
-                input: PromptInput(intro: "", stableLines: "", recentLines: "",
-                                   task: Prompts.mapMergeTask(map: map, topic: topic, lines: said), cache: false),
+                input: .task(Prompts.mapMergeTask(map: map, topic: topic, lines: said)),
                 schema: Prompts.mapMergeSchema, effort: .medium)
         }
-        record(u, model: model.model)
+        record(u, model: answeredBy)
         guard let dto = try? JSONDecoder().decode(MapMergeDTO.self, from: data) else { return }
         map = map.applyingMerge(dto, topic: topic, atLine: lines.count, maxGaps: profile.gapsPerTopic)
         // A split topic takes the lines said on it (from its first node on) with it.
@@ -535,11 +627,10 @@ final class Session: ObservableObject {
             if let route { entry["route"] = route; entry["active_topic"] = map.activeTopic ?? "" }
             if let data = try? JSONSerialization.data(withJSONObject: entry),
                let line = String(data: data, encoding: .utf8) {
-                Files.append(line + "\n", to: dir.appendingPathComponent("map-edits.jsonl"))
+                saved(Files.append(line + "\n", to: dir.appendingPathComponent("map-edits.jsonl")), "the map log")
             }
         }
-        Files.writeJSON(map, to: dir.appendingPathComponent("map.json"))
-        saveSummary()
+        saveMap()
         onEvent?(.map(map, upToLine: lines.count))
     }
 
@@ -569,8 +660,9 @@ final class Session: ObservableObject {
         map = m
     }
 
-    private var lastTidyAt = Date.distantPast
-    private var topicsAtLastTidy = 0
+    /// The 10-minute global-pass clock starts when the session does.
+    private var lastTidyAt: Date
+    private var tidiedOnce = false
     /// When each topic last changed parent (split, grouped or moved). The global pass leaves a
     /// topic where it is for 10 minutes after that, so the map doesn't keep re-nesting.
     private var settledAt: [String: Date] = [:]
@@ -583,9 +675,11 @@ final class Session: ObservableObject {
         // Not before there is something to organise: a fresh map keeps its first question for a while.
         guard lines.count >= 12 else { return false }
         // Short chats: set the central question once the small talk is over (~3 minutes in).
-        if let first = profile.firstQuestionAfter, lastTidyAt == .distantPast,
+        if let first = profile.firstQuestionAfter, !tidiedOnce,
            clock.now().timeIntervalSince(meta.createdAt) > first,
            map.centralQuestion.isEmpty || map.centralQuestion == "Discussion" { return true }
+        // Short chats regroup at the end (tidyAtEnd), until they run long.
+        guard profile.periodicMerge || isLongChat else { return false }
         if topics > ArgumentMap.maxTopics && since > 120 { return true }
         // Every ~10 minutes: keeps the central question covering the whole discussion, not just its opening.
         return since > 600 && topics > 1
@@ -594,15 +688,16 @@ final class Session: ObservableObject {
     /// The global pass: sees only the topic outline. Regroups topics and fixes the central question.
     private func tidyMap() async throws {
         lastTidyAt = clock.now()
+        tidiedOnce = true
         let before = map
         let model = config.map()
-        let (data, u) = try await timed("tidy") {
+        let (data, u, answeredBy) = try await timed("tidy") {
             try await model.structured(
                 system: Prompts.mapTidySystem(outline: meta.outline),
-                input: PromptInput(intro: "", stableLines: "", recentLines: "", task: Prompts.mapTidyTask(map: map), cache: false),
+                input: .task(Prompts.mapTidyTask(map: map)),
                 schema: Prompts.mapTidySchema, effort: .medium)
         }
-        record(u, model: model.model)
+        record(u, model: answeredBy)
         guard var dto = try? JSONDecoder().decode(MapTidyDTO.self, from: data) else { return }
         // A stable central question: change it at most every 10 minutes.
         if clock.now().timeIntervalSince(questionChangedAt) < 600 && !map.centralQuestion.isEmpty
@@ -611,41 +706,51 @@ final class Session: ObservableObject {
         map = map.applying(dto, frozen: frozen)
         if map.centralQuestion != before.centralQuestion { questionChangedAt = clock.now() }
         if let t = map.activeTopic, map.topLevel(of: t) != t { map.activeTopic = map.topLevel(of: t) }
-        topicsAtLastTidy = map.topics.count
         commitMap(before, source: "global", route: nil)
     }
 
     // MARK: Cards
 
-    private func makeCards(_ res: ResearchResult, origin: CardOrigin, question: String?) -> [Card] {
-        guard let data = res.cardsJSON, let dto = try? JSONDecoder().decode(CardsDTO.self, from: data) else { return [] }
-        return (dto.cards ?? []).compactMap { (c: CardsDTO.CardDTO) -> Card? in
+    /// The model's show_cards input as cards, with the accuracy rules applied. Returns the cards and how
+    /// many were dropped. Pure (no session state), so the rules can be unit tested.
+    nonisolated static func cards(from res: ResearchResult, origin: CardOrigin, question: String?,
+                                  at now: Date) -> (cards: [Card], dropped: Int) {
+        guard let data = res.cardsJSON, let dto = try? JSONDecoder().decode(CardsDTO.self, from: data) else { return ([], 0) }
+        var dropped = 0
+        let cards = (dto.cards ?? []).compactMap { (c: CardsDTO.CardDTO) -> Card? in
             guard let headline = c.headline?.trimmingCharacters(in: .whitespacesAndNewlines), !headline.isEmpty else { return nil }
+            // Only URLs this turn's web search returned: anything else may be made up.
             let sources: [CardSource] = (c.sources ?? []).compactMap { (s: CardsDTO.CardDTO.SourceDTO) -> CardSource? in
-                guard let url = s.url, url.hasPrefix("http") else { return nil }
+                guard let url = s.url, url.hasPrefix("http"), res.searchedURLs[HTTP.normalizeURL(url)] != nil else { return nil }
                 let title = (s.title ?? "").isEmpty ? hostName(url) : s.title!
-                return CardSource(title: title, url: url, fromSearch: res.searchedURLs[HTTP.normalizeURL(url)] != nil)
+                return CardSource(title: title, url: url, fromSearch: true)
             }.prefix(3).map { $0 }
             var confidence = Confidence(rawValue: c.confidence ?? "") ?? .low
             // A card with no source from a real search this turn can't be shown as confident.
-            if !sources.contains(where: \.fromSearch) { confidence = .low }
-            // No wrong cards: an unprompted card must be backed by a real search and not be a guess.
-            // (Answers to direct questions still show, marked low confidence, because someone asked.)
-            if origin == .proactive && (confidence == .low || (c.detail ?? "").trimmingCharacters(in: .whitespaces).isEmpty) {
-                NSLog("[Theseus] Dropped an unsourced or low-confidence card: %@", headline)
+            if sources.isEmpty { confidence = .low }
+            let verdict = Verdict(rawValue: c.verdict ?? "") ?? .unclear
+            // No wrong cards: an unprompted card must be backed by a real search and not be a guess, and telling
+            // people they are wrong takes strong evidence. (Answers to direct questions still show, marked
+            // low confidence, because someone asked.)
+            if origin == .proactive && (confidence == .low || (c.detail ?? "").trimmingCharacters(in: .whitespaces).isEmpty
+                                        || (verdict == .disputed && confidence != .high)) {
+                dropped += 1
                 return nil
             }
             let nodeId = (c.map_node_id ?? "").trimmingCharacters(in: .whitespaces)
-            return Card(id: Self.newId(), createdAt: clock.now(), origin: origin, question: question,
+            return Card(id: newId(), createdAt: now, origin: origin, question: question,
                         kind: CardKind(rawValue: c.kind ?? "") ?? (origin == .direct ? .answer : .factCheck),
                         about: c.about ?? "", headline: headline, detail: c.detail ?? "",
-                        verdict: Verdict(rawValue: c.verdict ?? "") ?? .unclear,
-                        confidence: confidence, sources: sources,
+                        verdict: verdict, confidence: confidence, sources: sources,
                         mapNodeId: nodeId.isEmpty ? nil : nodeId)
         }
+        return (cards, dropped)
     }
 
     private func add(_ card: Card) {
+        var card = card
+        // The research model may name a node the map has since folded into another: badge that one.
+        if let raw = card.mapNodeId { card.mapNodeId = map.aliases?[raw] ?? raw }
         cards.append(card)
         saveCards()
         onEvent?(.card(card, atLine: lines.count))
@@ -659,8 +764,7 @@ final class Session: ObservableObject {
             default: break
             }
             map.nodes[i].cardId = card.id
-            Files.writeJSON(map, to: dir.appendingPathComponent("map.json"))
-        saveSummary()
+            saveMap()
         }
         mapDirty = true
     }
@@ -695,12 +799,16 @@ final class Session: ObservableObject {
         lastOkAt = clock.now()
     }
 
+    private func reportError(_ message: String) {
+        lastError = message
+        lastErrorAt = clock.now()
+        NSLog("[Theseus] %@", message)
+    }
+
     private func failed(_ error: Error, _ update: () -> Void) {
         update()
         let e = error as? LLMError
-        lastError = e?.message ?? error.localizedDescription
-        lastErrorAt = clock.now()
-        NSLog("[Theseus] %@", lastError ?? "")
+        reportError(e?.message ?? error.localizedDescription)
         switch e?.kind {
         case .rateLimit: backoffUntil = clock.now().addingTimeInterval(30)
         case .auth, .noCredentials: backoffUntil = clock.now().addingTimeInterval(60)
@@ -711,18 +819,26 @@ final class Session: ObservableObject {
     private func record(_ u: Usage, model: String) {
         usage = usage + u
         usageByModel[model] = (usageByModel[model] ?? Usage()) + u
+        saved(Files.writeJSON(usageByModel, to: dir.appendingPathComponent("usage.json")), "the usage")
         saveSummary()   // keeps the cost in summary.json current
     }
 
     /// Estimated spend so far, in US$.
-    var estimatedCost: Double { usageByModel.reduce(0) { $0 + Pricing.dollars($1.value, model: $1.key) } }
+    var estimatedCost: Double { usageByModel.values.reduce(0) { $0 + $1.cost } }
 
-    func saveMeta() { Files.writeJSON(meta, to: dir.appendingPathComponent("meta.json")); saveSummary() }
-    private func saveCards() { Files.writeJSON(cards, to: dir.appendingPathComponent("cards.json")); saveSummary() }
+    /// Reports the first failed write of the session (a full disk, a folder that went away) in the status line.
+    private func saved(_ ok: Bool, _ what: String) {
+        guard !ok, !writeFailureReported else { return }
+        writeFailureReported = true
+        reportError("Couldn't save \(what) to \(dir.path). Check that the disk has space.")
+    }
+
+    func saveMeta() { saved(Files.writeJSON(meta, to: dir.appendingPathComponent("meta.json")), "the session"); saveSummary() }
+    private func saveCards() { saved(Files.writeJSON(cards, to: dir.appendingPathComponent("cards.json")), "the cards"); saveSummary() }
+    private func saveMap() { saved(Files.writeJSON(map, to: dir.appendingPathComponent("map.json")), "the map"); saveSummary() }
     /// The session list's entry (summary.json): title, length, topics, card count.
     private func saveSummary() {
-        Files.writeJSON(SessionSummary.make(meta: meta, lines: lines, cards: cards, map: map, dir: dir, cost: estimatedCost),
-                        to: dir.appendingPathComponent("summary.json"))
+        saved(Files.writeJSON(summary, to: dir.appendingPathComponent("summary.json")), "the session summary")
     }
     var summary: SessionSummary { SessionSummary.make(meta: meta, lines: lines, cards: cards, map: map, dir: dir, cost: estimatedCost) }
     var recap: Recap { Recap.make(meta: meta, lines: lines, cards: cards, map: map) }
@@ -733,7 +849,7 @@ final class Session: ObservableObject {
         meta.title = t
         saveMeta()
     }
-    private static func newId() -> String { "card-" + UUID().uuidString.prefix(8).lowercased() }
+    nonisolated private static func newId() -> String { "card-" + UUID().uuidString.prefix(8).lowercased() }
 }
 
 // MARK: - Clock and events
@@ -771,4 +887,54 @@ enum EngineEvent {
     case callFinished(kind: String, atLine: Int, seconds: Double, error: String?)
     case card(Card, atLine: Int)
     case map(ArgumentMap, upToLine: Int)
+}
+
+// MARK: - Playback (Developer: demo recordings without API calls)
+
+extension Session {
+    /// Shows a saved run as it happened, for demo recordings: its lines, cards and map states are put in
+    /// directly and the scheduler is wound down, so nothing is sent to the model.
+    func playbackLine(_ line: TranscriptLine) {
+        winding = true
+        var l = line
+        l.n = lines.count + 1
+        l.at = clock.now()
+        lines.append(l)
+    }
+
+    func playbackCard(_ card: Card) {
+        var c = card
+        c.createdAt = clock.now()   // fades from now, not from when the run was recorded
+        c.dismissed = false
+        cards.append(c)
+    }
+
+    func playbackMap(_ m: ArgumentMap) { map = m }
+}
+
+extension ArgumentMap {
+    /// Applies one `map-edits.jsonl` entry's changes (add, update, archive, question): playback of a saved run.
+    func applying(changes: [[String: Any]], activeTopic: String?) -> ArgumentMap {
+        var m = self
+        let decoder = JSONDecoder()
+        func node(_ any: Any?) -> MapNode? {
+            guard let any, let data = try? JSONSerialization.data(withJSONObject: any) else { return nil }
+            return try? decoder.decode(MapNode.self, from: data)
+        }
+        for c in changes {
+            switch c["change"] as? String {
+            case "add":
+                if let n = node(c["after"]) { m.nodes.removeAll { $0.id == n.id }; m.nodes.append(n) }
+            case "update":
+                if let n = node(c["after"]), let i = m.nodes.firstIndex(where: { $0.id == n.id }) { m.nodes[i] = n }
+            case "archive":
+                if let id = c["id"] as? String { m.nodes.removeAll { $0.id == id } }
+            case "question":
+                m.centralQuestion = c["after"] as? String ?? m.centralQuestion
+            default: break
+            }
+        }
+        if let activeTopic, !activeTopic.isEmpty { m.activeTopic = activeTopic }
+        return m
+    }
 }

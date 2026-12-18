@@ -55,9 +55,9 @@ struct SessionView: View {
         }
         .overlay(alignment: .top) { AskBanner(session: session) }
         .sheet(isPresented: $showOutline) { OutlineSheet(session: session) }
-        .sheet(isPresented: $showRecap) { RecapView(recap: session.recap) }
+        .sheet(isPresented: $showRecap) { RecapView(recap: session.recap, cost: session.estimatedCost) }
         .onChange(of: app.showRecapRequest) { showRecap = true }
-        .navigationTitle(session.meta.title)
+        .navigationTitle(SessionSummary.displayTitle(title: session.meta.title, centralQuestion: session.map.centralQuestion))
         .toolbar { toolbar }
         .onChange(of: app.focusAskRequest) { askFocused = true }
         .onChange(of: app.isListening) { _, listening in
@@ -91,7 +91,22 @@ struct SessionView: View {
             .buttonBorderShape(.capsule)
             .controlSize(.large)
             .tint(app.isListening ? .red : .accentColor)
+            .disabled(app.ending)
             .help("Start or pause listening (⌘L)")
+        }
+        ToolbarItem(placement: .navigation) {
+            Button { app.end() } label: {
+                if app.ending {
+                    HStack(spacing: 6) { ProgressView().controlSize(.small); Text("Finishing…") }
+                } else {
+                    Label("End", systemImage: "stop.fill").labelStyle(.titleAndIcon)
+                }
+            }
+            .buttonStyle(.bordered)
+            .buttonBorderShape(.capsule)
+            .controlSize(.large)
+            .disabled(!app.canEnd)
+            .help("End the session: stop listening, finish the map and show the recap (⇧⌘E)")
         }
         // Only shown while listening or when something is happening or wrong; when paused and idle
         // the Listen button already says so.

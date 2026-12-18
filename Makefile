@@ -14,7 +14,7 @@ ARGS   ?=
 ENVARG := $(if $(wildcard .env),--env-file "$(abspath .env)")
 
 .DEFAULT_GOAL := help
-.PHONY: help build app release run open library replay score test-replay test-live test-live-phone test-live-long test-report icon clean
+.PHONY: help build test app release run open library replay score test-replay test-live test-live-phone test-live-long test-report icon clean
 
 help: ## List the targets
 	@grep -E '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*## "} {printf "  make %-15s %s\n", $$1, $$2}'
@@ -24,6 +24,9 @@ help: ## List the targets
 
 build: ## Compile (debug) and show errors; the CLI is .build/debug/Theseus
 	swift build
+
+test: ## Tier 0: free offline unit tests of the engine's rules (no model calls)
+	swift test
 
 app: ## Build build/Theseus.app (CONFIG=debug by default)
 	swift build -c $(CONFIG)

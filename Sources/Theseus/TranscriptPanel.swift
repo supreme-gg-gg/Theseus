@@ -19,7 +19,7 @@ struct TranscriptPanel: View {
                     LazyVStack(alignment: .leading, spacing: 6) {
                         ForEach(session.lines) { line in
                             LineRow(line: line, start: session.meta.createdAt,
-                                    speaker: line.speaker.map { session.displayName($0) },
+                                    speaker: line.speaker.map { session.displayName($0) }, speakerID: line.speaker,
                                     rename: line.speaker.map { raw in { session.nameSpeaker(raw, as: $0) } })
                                 .id(line.n)
                         }
@@ -53,6 +53,8 @@ struct LineRow: View {
     let line: TranscriptLine
     let start: Date
     var speaker: String? = nil
+    /// The raw label ("Speaker 1"): picks the colour, so a renamed speaker keeps theirs.
+    var speakerID: String? = nil
     /// Renames this line's speaker everywhere in the session.
     var rename: ((String) -> Void)? = nil
     @State private var renaming = false
@@ -69,7 +71,7 @@ struct LineRow: View {
                     Button(speaker) { newName = speaker; renaming = true }
                         .buttonStyle(.plain)
                         .font(.caption.weight(.semibold))
-                        .foregroundStyle(Color.speaker(speaker))
+                        .foregroundStyle(Color.speaker(speakerID ?? speaker))
                         .help("Rename this speaker")
                         .popover(isPresented: $renaming) {
                             HStack {
@@ -90,20 +92,10 @@ struct LineRow: View {
     }
 
     private var meta: String {
-        let secs = max(0, Int(line.at.timeIntervalSince(start)))
-        var s = String(format: "%d:%02d:%02d", secs / 3600, (secs % 3600) / 60, secs % 60)
+        var s = line.elapsed(since: start)
         if line.source != .mic { s += " · \(line.source.rawValue)" }
         if line.ask { s += " · asked Theseus" }
         return s
-    }
-}
-
-extension Color {
-    /// A steady color per speaker name, so each voice reads the same through the transcript.
-    static func speaker(_ name: String) -> Color {
-        let palette: [Color] = [.blue, .orange, .green, .purple, .pink, .teal]
-        let h = name.unicodeScalars.reduce(0) { ($0 &* 31 &+ Int($1.value)) & 0xffff }
-        return palette[h % palette.count]
     }
 }
 
@@ -116,25 +108,38 @@ struct SettingsView: View {
     @AppStorage("model.research") private var researchModel = EngineConfig.defaultResearchModel
     @AppStorage("model.map") private var mapModel = EngineConfig.defaultMapModel
     @State private var apiKey = ""
-    @State private var saved = false
     @State private var source = "…"
+    /// Test key, as on the phone: nil before a test, "" while testing, "ok", or the error.
+    @State private var testResult: String?
 
     var body: some View {
         Form {
             Section("Claude API key") {
                 SecureField("sk-ant-…", text: $apiKey)
                 HStack {
-                    Button("Save to Keychain") {
+                    Button("Save and test") {
                         Keychain.saveKey(apiKey, account: Keychain.anthropicAccount)
                         apiKey = ""
-                        saved = true
+                        refresh()
+                        test()
+                    }
+                    .disabled(apiKey.trimmingCharacters(in: .whitespaces).isEmpty)
+                    Button("Test key") { test() }
+                    Button("Remove key", role: .destructive) {
+                        Keychain.saveKey("", account: Keychain.anthropicAccount)
+                        testResult = nil
                         refresh()
                     }
-                    if saved { Text("Saved").foregroundStyle(.green) }
                     Spacer()
                     Text("In use: \(source)").foregroundStyle(.secondary)
                 }
-                Text("Leave empty and save to remove the stored key. Without one, Theseus uses ANTHROPIC_API_KEY (when launched from Terminal) or an `ant auth login` sign-in.")
+                switch testResult {
+                case nil: EmptyView()
+                case "": HStack { ProgressView().controlSize(.small); Text("Testing…").foregroundStyle(.secondary) }
+                case "ok": Label("The key works.", systemImage: "checkmark.circle.fill").foregroundStyle(.green)
+                case let error?: Label(error, systemImage: "xmark.octagon.fill").foregroundStyle(.red).font(.caption)
+                }
+                Text("Without a saved key, Theseus uses ANTHROPIC_API_KEY (when launched from Terminal) or an `ant auth login` sign-in.")
                     .font(.caption).foregroundStyle(.secondary)
             }
             Section("Microphones") {
@@ -175,6 +180,11 @@ struct SettingsView: View {
         .frame(width: 500)
         .padding()
         .task { refresh() }
+    }
+
+    private func test() {
+        testResult = ""
+        Task { testResult = await ClaudeClient.testKey() ?? "ok" }
     }
 
     private func refresh() {

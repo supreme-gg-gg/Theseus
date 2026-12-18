@@ -1,13 +1,15 @@
 import SwiftUI
 
 /// Live: portrait, cards first. Top to bottom: status bar, the current topic, the cards (newest on top),
-/// the other topics as a short list, and the Ask button.
+/// earlier topics as a short list, and the Ask button.
 struct LiveView: View {
     @EnvironmentObject var app: PhoneModel
     @ObservedObject var session: Session
     @State private var openCard: Card?
     @State private var openTopic: MapNode?
     @State private var typing = false
+    @State private var showAllTopics = false
+    private static let topicsShown = 3
 
     var body: some View {
         VStack(spacing: 0) {
@@ -15,7 +17,7 @@ struct LiveView: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 14) {
                     if let banner { BannerView(text: banner.text, symbol: banner.symbol) }
-                    CurrentTopicPanel(map: session.map, lines: session.lines.count)
+                    CurrentTopicPanel(map: session.map, lines: session.lines.count) { openTopic = $0 }
                     cardsSection
                     topicsSection
                 }
@@ -67,6 +69,9 @@ struct LiveView: View {
             }
             ForEach(cards) { card in
                 PhoneCardView(card: card).onTapGesture { openCard = card }
+                    .contextMenu {
+                        Button { session.dismiss(card.id) } label: { Label("Hide", systemImage: "eye.slash") }
+                    }
                     .transition(.move(edge: .top).combined(with: .opacity))
             }
         }
@@ -74,10 +79,14 @@ struct LiveView: View {
     }
 
     @ViewBuilder private var topicsSection: some View {
-        let topics = session.map.topics.filter { $0.firstLine > 0 && $0.id != session.map.activeTopic }
-        if !topics.isEmpty {
+        // The current topic is in Now; this lists the others, most recent first, a few at a time.
+        let all = session.map.topics
+            .filter { $0.firstLine > 0 && $0.id != session.map.activeTopic }
+            .sorted { $0.firstLine > $1.firstLine }
+        let topics = showAllTopics ? all : Array(all.prefix(Self.topicsShown))
+        if !all.isEmpty {
             VStack(alignment: .leading, spacing: 8) {
-                SectionLabel(text: "Topics so far", trailing: nil)
+                SectionLabel(text: "Earlier topics", trailing: nil)
                 VStack(spacing: 0) {
                     ForEach(topics) { t in
                         Button { openTopic = t } label: { TopicRow(map: session.map, topic: t) }
@@ -86,6 +95,11 @@ struct LiveView: View {
                     }
                 }
                 .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 12))
+                if all.count > Self.topicsShown {
+                    Button(showAllTopics ? "Show fewer" : "Show all \(all.count)") { showAllTopics.toggle() }
+                        .font(.footnote.weight(.medium))
+                        .buttonStyle(.borderless)
+                }
             }
         }
     }
@@ -97,35 +111,43 @@ struct LiveTopBar: View {
 
     var body: some View {
         VStack(spacing: 4) {
-            HStack {
+            HStack(spacing: 10) {
                 TimelineView(.periodic(from: .now, by: 1)) { ctx in
                     Text(elapsed(ctx.date)).font(.headline.monospacedDigit())
                 }
-                Spacer()
-                if app.interrupted {
-                    Button("Resume") { app.resumeListening() }
-                        .buttonStyle(.bordered)
-                } else {
-                    HStack(spacing: 6) {
-                        Circle().fill(app.isListening ? Color.red : Color.secondary)
-                            .frame(width: 9, height: 9)
-                            .opacity(app.isListening ? 1 : 0.5)
-                        Text(app.isListening ? "Listening" : "Paused").font(.subheadline).foregroundStyle(.secondary)
-                    }
+                HStack(spacing: 6) {
+                    Circle().fill(app.isListening ? Color.red : Color.secondary)
+                        .frame(width: 9, height: 9)
+                        .opacity(app.isListening ? 1 : 0.5)
+                    Text(app.isListening ? "Listening" : "Paused").font(.subheadline).foregroundStyle(.secondary)
                 }
                 Spacer()
+                if app.canResume {
+                    Button { app.resumeListening() } label: { Label("Resume", systemImage: "play.fill") }
+                        .buttonStyle(.bordered)
+                } else {
+                    Button { app.pause() } label: { Label("Pause", systemImage: "pause.fill") }
+                        .buttonStyle(.bordered)
+                        .disabled(app.ending || !app.isListening)
+                }
                 Button("End") { app.end() }
                     .buttonStyle(.borderedProminent)
                     .tint(.red)
                     .disabled(app.ending)
             }
-            Text("Theseus is listening\(PhoneAudio.inputName.map { " with \($0)" } ?? ""). Only text is kept, never audio.")
+            .labelStyle(.titleAndIcon)
+            Text(caption)
                 .font(.caption2)
                 .foregroundStyle(.secondary)
         }
         .padding(.horizontal, 16)
         .padding(.vertical, 8)
         .background(.bar)
+    }
+
+    private var caption: String {
+        if app.paused { return "Paused: the mic is off and nothing is checked until you resume." }
+        return "Theseus is listening\(PhoneAudio.inputName.map { " with \($0)" } ?? ""). Only text is kept, never audio."
     }
 
     private func elapsed(_ now: Date) -> String {
@@ -165,28 +187,36 @@ struct BannerView: View {
 
 // MARK: Current topic
 
-/// The topic being discussed now: its summary, where the sides stand, and its open gap.
+/// The topic being discussed now: its summary and its latest few points. Tap for all of them.
 struct CurrentTopicPanel: View {
     var map: ArgumentMap
     var lines: Int
+    var openAll: (MapNode) -> Void
+    /// Enough to follow the topic without pushing the cards down the screen.
+    static let pointsShown = 4
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             SectionLabel(text: "Now", trailing: nil)
             if let id = map.activeTopic, let t = map.node(id) {
                 Text(t.label).font(.title3.weight(.semibold))
-                if !t.summary.isEmpty { Text(t.summary).font(.subheadline).foregroundStyle(.secondary) }
-                let parts = TopicParts(map: map, topic: id)
-                if !parts.contested.isEmpty || !parts.agreed.isEmpty {
-                    VStack(alignment: .leading, spacing: 4) {
-                        ForEach(parts.contested.prefix(2), id: \.self) { ClaimLine(text: $0, status: "contested") }
-                        ForEach(parts.agreed.prefix(1), id: \.self) { ClaimLine(text: $0, status: "agreed") }
-                    }
+                if !t.summary.isEmpty {
+                    Text(t.summary).font(.subheadline).foregroundStyle(.secondary).lineLimit(2)
                 }
-                if let gap = parts.gaps.first {
-                    Label(gap, systemImage: "questionmark.circle")
-                        .font(.footnote)
-                        .foregroundStyle(.secondary)
+                let points = map.points(in: id)
+                if !points.isEmpty {
+                    VStack(alignment: .leading, spacing: 6) {
+                        ForEach(points.suffix(Self.pointsShown), id: \.id) { PointRow(node: $0, compact: true) }
+                    }
+                    .padding(.top, 2)
+                    Button { openAll(t) } label: {
+                        HStack(spacing: 4) {
+                            Text(points.count > Self.pointsShown ? "All \(points.count) points" : "All points")
+                            Image(systemName: "chevron.right").font(.caption2.weight(.semibold))
+                        }
+                        .font(.footnote.weight(.medium))
+                    }
+                    .buttonStyle(.borderless)
                 }
             } else {
                 Text(lines == 0 ? "Waiting for the conversation…" : "Finding the topic…")
@@ -203,43 +233,56 @@ struct CurrentTopicPanel: View {
     }
 }
 
-struct ClaimLine: View {
-    var text: String
-    var status: String
-    var body: some View {
-        HStack(alignment: .firstTextBaseline, spacing: 6) {
-            Image(systemName: status == "agreed" ? "checkmark.circle.fill" : "arrow.left.arrow.right.circle")
-                .foregroundStyle(status == "agreed" ? Color.green : Color.orange)
-                .font(.caption)
-            Text(text).font(.footnote)
-        }
+extension ArgumentMap {
+    /// Every point under a topic (claims, for and against, questions, gaps), in the order they came up.
+    func points(in topic: String) -> [MapNode] {
+        subtree(topic).compactMap { node($0) }
+            .filter { $0.id != topic && $0.type != .thread && $0.type != .root }
+            .sorted { $0.firstLine < $1.firstLine }
     }
 }
 
-/// Claims and gaps under one topic, by status.
-struct TopicParts {
-    var agreed: [String] = []
-    var contested: [String] = []
-    var open: [String] = []
-    var gaps: [String] = []
+/// One point: its kind as a symbol, its text, and a claim's standing as a tag.
+struct PointRow: View {
+    var node: MapNode
+    var compact = false
 
-    init(map: ArgumentMap, topic: String) {
-        for id in map.subtree(topic) where id != topic {
-            guard let n = map.node(id) else { continue }
-            switch n.type {
-            case .claim:
-                switch n.status {
-                case "agreed": agreed.append(n.label)
-                case "contested": contested.append(n.label)
-                case "open": open.append(n.label)
-                default: break
-                }
-            case .question: open.append(n.label)
-            case .gap: gaps.append(n.label)
-            default: break
+    var body: some View {
+        HStack(alignment: .firstTextBaseline, spacing: 8) {
+            Image(systemName: symbol).foregroundStyle(color).font(.caption).frame(width: 16)
+            Text(node.label).font(compact ? .footnote : .subheadline).lineLimit(compact ? 2 : nil)
+            if let tag {
+                Spacer(minLength: 4)
+                Text(tag.text)
+                    .font(.caption2.weight(.medium))
+                    .padding(.horizontal, 6).padding(.vertical, 2)
+                    .background(tag.color.opacity(0.15), in: Capsule())
+                    .foregroundStyle(tag.color)
+                    .fixedSize()
             }
         }
     }
+
+    /// Claims carry where the sides stand; an unjudged claim and other kinds carry none.
+    private var tag: (text: String, color: Color)? {
+        guard node.type == .claim, let status = ClaimStatus(node.status) else { return nil }
+        return (status.title, status.color)
+    }
+
+    private var symbol: String {
+        switch node.type {
+        case .pro: return "plus.circle"
+        case .con: return "minus.circle"
+        case .evidence: return "doc.text.magnifyingglass"
+        case .question: return "questionmark.circle"
+        case .gap: return "circle.dashed"
+        case .thread: return "folder"
+        default: return "text.bubble"
+        }
+    }
+
+    /// The map's colour for the node's kind; a plain claim takes the accent so it reads on a white card.
+    private var color: Color { node.type == .claim ? .accentColor : node.type.tint }
 }
 
 // MARK: Topic list
@@ -263,24 +306,16 @@ struct TopicRow: View {
         .contentShape(Rectangle())
     }
 
+    private var status: ClaimStatus? { ClaimStatus(map.topicStatus(topic.id)) }
+
     private var statusWord: String {
         if topic.drift == .tangent { return "Tangent" }
-        switch map.topicStatus(topic.id) {
-        case "agreed": return "Agreed"
-        case "contested": return "Contested"
-        case "open": return "Unresolved"
-        default: return "Discussed"
-        }
+        return status?.title ?? "Discussed"
     }
 
     private var statusColor: Color {
         if topic.drift == .tangent { return .gray }
-        switch map.topicStatus(topic.id) {
-        case "agreed": return .green
-        case "contested": return .orange
-        case "open": return .blue
-        default: return .secondary
-        }
+        return status?.color ?? .secondary
     }
 
     private var subtitle: String {
@@ -306,16 +341,7 @@ struct TopicOutlineView: View {
                     let rows = flatten(topic.id, depth: 0)
                     if rows.isEmpty { Text("No points yet.").foregroundStyle(.secondary) }
                     ForEach(rows, id: \.node.id) { row in
-                        HStack(alignment: .firstTextBaseline, spacing: 8) {
-                            Image(systemName: symbol(row.node.type)).foregroundStyle(color(row.node.type)).font(.caption)
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text(row.node.label).font(.subheadline)
-                                if let s = row.node.status, row.node.type == .claim {
-                                    Text(s.capitalized).font(.caption2).foregroundStyle(.secondary)
-                                }
-                            }
-                        }
-                        .padding(.leading, CGFloat(row.depth) * 16)
+                        PointRow(node: row.node).padding(.leading, CGFloat(row.depth) * 16)
                     }
                 }
             }
@@ -328,27 +354,6 @@ struct TopicOutlineView: View {
 
     private func flatten(_ id: String, depth: Int) -> [(node: MapNode, depth: Int)] {
         map.children(of: id).sorted { $0.firstLine < $1.firstLine }.flatMap { c in [(c, depth)] + flatten(c.id, depth: depth + 1) }
-    }
-
-    private func symbol(_ t: NodeType) -> String {
-        switch t {
-        case .pro: return "plus.circle"
-        case .con: return "minus.circle"
-        case .evidence: return "doc.text.magnifyingglass"
-        case .question: return "questionmark.circle"
-        case .gap: return "circle.dashed"
-        case .thread: return "folder"
-        default: return "text.bubble"
-        }
-    }
-
-    private func color(_ t: NodeType) -> Color {
-        switch t {
-        case .pro: return .green
-        case .con: return .red
-        case .gap: return .secondary
-        default: return .accentColor
-        }
     }
 }
 
@@ -364,7 +369,7 @@ struct AskBar: View {
     var body: some View {
         let armed = session.askArmedUntil != nil
         HStack(spacing: 10) {
-            Label(armed || holding ? "Ask now… then let go" : "Hold to ask", systemImage: "mic.fill")
+            Label(holding ? "Ask now… then let go" : armed ? "Listening for your question…" : "Hold to ask", systemImage: "mic.fill")
                 .font(.body.weight(.semibold))
                 .frame(maxWidth: .infinity)
                 .padding(.vertical, 14)
@@ -377,8 +382,9 @@ struct AskBar: View {
                             if case .second(true, _) = value { state = true }
                         }
                         .onChanged { value in
-                            if case .second(true, _) = value, session.askArmedUntil == nil { session.armQuestion() }
+                            if case .second(true, _) = value, session.askArmedUntil == nil { app.armQuestion() }
                         }
+                        .onEnded { _ in app.releaseQuestion() }
                 )
                 .simultaneousGesture(TapGesture().onEnded { typing = true })
                 .accessibilityLabel("Ask")

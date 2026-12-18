@@ -12,7 +12,7 @@ Past sessions are saved automatically, and each has a one-screen recap. The Mac 
 
 **On the Mac:** evidence cards on the left, the live argument map on the right.
 
-![Theseus on the Mac](demo/theseus-mac-demo.gif)
+![Theseus on the Mac](docs/images/mac-demo.gif)
 
 **On the iPhone:** home, a live chat, and a saved chat's recap, map and cards.
 
@@ -40,7 +40,7 @@ You need an iPhone on iOS 27, a Mac with Xcode 27, and a Claude API key. The app
 
 1. Open `iOS/Theseus.xcodeproj` in Xcode, pick your team under **Signing & Capabilities**, choose your iPhone and press Run. The first time, turn on **Developer Mode** on the phone (Settings → Privacy & Security).
 2. On the phone, open **Settings** in the app, paste your key and tap **Save**. It stays in the phone's Keychain.
-3. Tap **Listen**. The first time, the app downloads Apple's speech model and the speaker-label model (a progress bar shows), and iOS asks for the microphone. Listening keeps going with the screen locked, and cards arrive as notifications.
+3. Tap **Listen**. The first time, the app downloads Apple's speech model and the speaker-label model (a progress bar shows), and iOS asks for the microphone. Keep the phone unlocked during a chat: with the screen locked it keeps transcribing, but cards and the map pause until you unlock it. If you switch to another app, cards arrive as notifications.
 
 ## Using it on the Mac
 
@@ -50,31 +50,35 @@ You need an iPhone on iOS 27, a Mac with Xcode 27, and a Claude API key. The app
 | **Card frequency** | The picker in the toolbar: Off, Quiet, Balanced or Eager.                                                                                                   |
 | **Map**            | Drag to pan, pinch to zoom, **Fit** to see it all. Other topics fold to `+N`; click to open. Click a node for its summary, line and card.                   |
 | **Past sessions**  | The sidebar lists them by day. Search, click to reopen, right-click to rename or delete.                                                                    |
+| **End (⇧⌘E)**      | Stops listening, finishes the map and shows the recap. Listen continues the session later.                                                                  |
 | **Recap (⌘R)**     | One screen per session: the central question, each topic with what was agreed, contested and open, and every checked claim. **Copy as Markdown** for notes. |
 
-Sessions are stored in `~/Documents/Theseus Sessions/`.
+Sessions are stored in `~/Documents/Theseus Sessions/`. Relaunching within 30 minutes of the last line carries on the same session; otherwise a new one starts, and pressing Listen on a past session continues it.
 
 ## Using it on the iPhone
 
 |                    |                                                                                                                                  |
 | ------------------ | -------------------------------------------------------------------------------------------------------------------------------- |
-| **Live screen**    | The current topic on top, cards newest first, then the topic list with each side's points. **End** finishes the chat.            |
+| **Live screen**    | The current topic on top with its latest points (**All points** opens the rest), cards newest first, then earlier topics. **Pause** stops the mic and the checking until **Resume**; **End** finishes the chat. |
 | **Ask**            | Hold the Ask button and speak, or tap it to type.                                                                                |
-| **Card frequency** | Settings: Off, Quiet or Normal.                                                                                                  |
+| **Card frequency** | Settings: Off, Quiet or Balanced.                                                                                                |
 | **Past chats**     | Home lists them by day, with search. Each opens on its recap, with Map, Cards and Transcript tabs; tap a speaker to rename them. |
 | **Interruptions**  | A call or Siri pauses listening; it resumes by itself, or tap **Resume**.                                                        |
 
 Chats are stored in the app's Documents folder (visible in the Files app).
 
+**Privacy:** audio is never stored, but transcripts are plain text files: on the iPhone they show in the Files app and go into device backups. A card's text shows in a notification when another app is in front. The transcript is sent to Claude with each request.
+
 ## Cost
 
 Research on Claude Opus 5.5 is most of the bill: about $0.06–0.07 per checked claim, mostly the web search results it reads. The map and triage on Claude Haiku 5.5 cost a few cents an hour.
 
-- **Mac:** about $0.60 to $2.30 per hour of talk with the map on, depending on how many claims get checked.
+- **Mac:** about $0.60 to $2 per hour of talk with the map on, depending on how many claims get checked. The target is at most $2 an hour on Balanced; a very claim-heavy talk can go a little over.
 - **iPhone:** about $0.40 to $0.80 per 20-minute chat. Unprompted cards stop at $2.50 in one chat; Ask still works.
 
 ## More
 
+- [docs/](docs/README.md): start here to onboard. It covers [how it works, with diagrams](docs/architecture.md) and the [v0.5 release notes](docs/release-v0.5.md).
 - [DEVELOPER.md](DEVELOPER.md): building both apps, testing, scoring, how it works, code layout.
 - [docs/design.md](docs/design.md): argument map design, card behaviour defaults, known limitations.
 - [AGENTS.md](AGENTS.md): rules and workflow for coding agents.

@@ -1,24 +1,23 @@
 import SwiftUI
 
 /// One research card: what kind, the headline, a short detail and the verdict. Tap for sources.
+/// Same content and wording as the Mac's card (`CardView`), laid out for the phone.
 struct PhoneCardView: View {
     var card: Card
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
-            HStack(spacing: 6) {
-                Image(systemName: card.kind.symbol).font(.caption)
-                Text(card.origin == .direct ? "Answer" : card.kind.title).font(.caption.weight(.semibold))
-                Spacer()
-                VerdictChip(verdict: card.verdict)
-            }
-            .foregroundStyle(.secondary)
+            CardKicker(card: card)
             if let q = card.question {
                 Text("“\(q)”").font(.caption).foregroundStyle(.secondary).lineLimit(2)
             }
             Text(card.headline).font(.body.weight(.semibold)).fixedSize(horizontal: false, vertical: true)
             if !card.detail.isEmpty {
                 Text(card.detail).font(.subheadline).foregroundStyle(.secondary).lineLimit(4)
+            }
+            if card.confidence == .low { UnverifiedLabel() }
+            if let about = card.reLine {
+                Text(about).font(.caption).foregroundStyle(.secondary).lineLimit(2)
             }
             if let s = card.sources.first {
                 Label(card.sources.count > 1 ? "\(s.title) +\(card.sources.count - 1)" : s.title, systemImage: "link")
@@ -29,7 +28,8 @@ struct PhoneCardView: View {
         }
         .padding(12)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 14))
+        .background(card.isAnswer ? AnyShapeStyle(Color.accentColor.opacity(0.10)) : AnyShapeStyle(Color(.secondarySystemGroupedBackground)),
+                    in: RoundedRectangle(cornerRadius: 14))
         .overlay(alignment: .leading) {
             RoundedRectangle(cornerRadius: 2).fill(card.verdict.color).frame(width: 3).padding(.vertical, 12)
         }
@@ -37,37 +37,26 @@ struct PhoneCardView: View {
     }
 }
 
-struct VerdictChip: View {
-    var verdict: Verdict
+/// The card's header, as on the Mac: the verdict's symbol and "Fact check · Supported" in its colour.
+struct CardKicker: View {
+    var card: Card
     var body: some View {
-        if verdict != .na {
-            Text(verdict.label)
-                .font(.caption2.weight(.semibold))
-                .padding(.horizontal, 7)
-                .padding(.vertical, 2)
-                .background(verdict.color.opacity(0.15), in: Capsule())
-                .foregroundStyle(verdict.color)
+        HStack(spacing: 6) {
+            Image(systemName: card.symbol)
+            Text(card.kicker)
+            Spacer(minLength: 0)
         }
+        .font(.caption.weight(.semibold))
+        .foregroundStyle(card.verdict.color)
     }
 }
 
-extension Verdict {
-    var label: String {
-        switch self {
-        case .supported: return "Supported"
-        case .disputed: return "Disputed"
-        case .mixed: return "Mixed"
-        case .unclear: return "Unclear"
-        case .na: return ""
-        }
-    }
-    var color: Color {
-        switch self {
-        case .supported: return .green
-        case .disputed: return .red
-        case .mixed: return .orange
-        case .unclear, .na: return .gray
-        }
+/// The Mac's low-confidence warning.
+struct UnverifiedLabel: View {
+    var body: some View {
+        Label(Card.unverifiedNote, systemImage: "exclamationmark.triangle.fill")
+            .font(.caption.weight(.semibold))
+            .foregroundStyle(.orange)
     }
 }
 
@@ -80,11 +69,15 @@ struct CardDetailView: View {
             List {
                 Section {
                     VStack(alignment: .leading, spacing: 8) {
-                        HStack { Text(card.kind.title).font(.caption.weight(.semibold)).foregroundStyle(.secondary); Spacer(); VerdictChip(verdict: card.verdict) }
+                        CardKicker(card: card)
+                        if let q = card.question {
+                            Text("“\(q)”").font(.subheadline).foregroundStyle(.secondary)
+                        }
                         Text(card.headline).font(.title3.weight(.semibold))
                         Text(card.detail).font(.body)
-                        if !card.about.isEmpty {
-                            Text("About: \(card.about)").font(.footnote).foregroundStyle(.secondary)
+                        if card.confidence == .low { UnverifiedLabel() }
+                        if let about = card.reLine {
+                            Text(about).font(.footnote).foregroundStyle(.secondary)
                         }
                     }
                     .padding(.vertical, 4)

@@ -52,36 +52,41 @@ enum Files {
         return try? d.decode(T.self, from: data)
     }
 
-    static func writeJSON<T: Encodable>(_ value: T, to url: URL) {
+    /// Writes atomically. Returns false if the value couldn't be encoded or written.
+    @discardableResult
+    static func writeJSON<T: Encodable>(_ value: T, to url: URL) -> Bool {
         let e = JSONEncoder()
         e.dateEncodingStrategy = .iso8601
         e.outputFormatting = [.prettyPrinted, .sortedKeys]
-        guard let data = try? e.encode(value) else { return }
-        try? data.write(to: url, options: .atomic)
+        guard let data = try? e.encode(value) else { return false }
+        return (try? data.write(to: url, options: .atomic)) != nil
     }
 
-    static func append(_ text: String, to url: URL) {
-        let data = Data(text.utf8)
-        if let h = try? FileHandle(forWritingTo: url) {
-            defer { try? h.close() }
-            _ = try? h.seekToEnd()
-            try? h.write(contentsOf: data)
-        } else {
-            try? data.write(to: url)
-        }
+    /// Appends to the file, creating it if needed. Returns false if the write failed.
+    @discardableResult
+    static func append(_ text: String, to url: URL) -> Bool {
+        append(Data(text.utf8), to: url)
     }
 
-    static func appendLine<T: Encodable>(_ value: T, to url: URL) {
+    /// Appends one JSON line. Returns false if the value couldn't be encoded or written.
+    @discardableResult
+    static func appendLine<T: Encodable>(_ value: T, to url: URL) -> Bool {
         let e = JSONEncoder()
         e.dateEncodingStrategy = .iso8601
-        guard var data = try? e.encode(value) else { return }
+        guard var data = try? e.encode(value) else { return false }
         data.append(0x0A)
-        if let h = try? FileHandle(forWritingTo: url) {
-            defer { try? h.close() }
-            _ = try? h.seekToEnd()
-            try? h.write(contentsOf: data)
-        } else {
-            try? data.write(to: url)
+        return append(data, to: url)
+    }
+
+    private static func append(_ data: Data, to url: URL) -> Bool {
+        guard let h = try? FileHandle(forWritingTo: url) else { return (try? data.write(to: url)) != nil }
+        defer { try? h.close() }
+        do {
+            _ = try h.seekToEnd()
+            try h.write(contentsOf: data)
+            return true
+        } catch {
+            return false
         }
     }
 }

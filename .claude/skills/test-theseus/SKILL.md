@@ -16,14 +16,15 @@ Pick the tiers from the request:
 
 | Request | Run |
 |---|---|
+| Any change, first | Tier 0 (`make test`, free and offline) |
 | A quick check after a change, or nothing said | Tier 1 (`make test-replay`), then tier 2 (`make test-live`) |
 | A map or prompt change worth benchmarking | Tier 1 with `FULL=1` (~45 min, ~$5): ask first |
-| A release candidate | Tiers 1 (`FULL=1`), 2 and 3 (`make test-live-long`, ~42 min, ~$1.50): ask first |
+| A release candidate | Tiers 1 (`FULL=1`), 2 and 3 (`make test-live-long`, ~42 min, ~$1.50), then the card judge on every run and `make test-report` again: ask first |
 | Only the live path (audio, UI, speakers) | Tier 2 |
 | A change to the iPhone app's screens | Tier 1b (`make test-ios`): look at the screenshots in `runs/test-ios-<stamp>/` |
 | A change to the engine, or to the short-chat profile | Tier 1, tier 1b, then tier 2p (`make test-live-phone`) |
 | A change to card prompts or the card model | Replay the four Hard Fork clips (`samples/external/hf/*.txt`) with `--profile short`, then `tools/judge-cards.py` on the runs (~$4): ask first |
-| An iPhone release candidate | Tiers 1, 1b, 2p, then the on-phone checklist (4p) for the user |
+| An iPhone release candidate | Tiers 1, 1b, 2p, the card judge on their runs, then the on-phone checklist (4p) for the user |
 
 Ask the user before anything over about $1 or 15 minutes, unless they already asked for that tier.
 Don't run two tiers at once: they compete for CPU and the live app starts slowly under load.
@@ -47,12 +48,14 @@ Don't run two tiers at once: they compete for CPU and the live app starts slowly
 Run each tier in the background and wait for it to finish; don't poll.
 
 ```bash
+make test                   # tier 0: offline unit tests, free
 make test-replay            # FULL=1 for the scored benchmarks
 make test-live              # SPEED=1.5 by default
 make test-live-long         # release candidates only
 make test-ios               # iPhone app in the Simulator: FILE=<transcript> to replay another one
 make test-live-phone        # tier 2 with the phone's settings
 python3 tools/judge-cards.py runs/<run> [runs/<run> …]   # Opus re-checks every card (~$0.08 each)
+make test-report RUN=runs/<test dir>                      # rebuild REPORT.md: it now fails on any card judged wrong
 ```
 
 The Simulator has no speech recognition: never report live listening or speaker labels on the iPhone as
@@ -76,13 +79,13 @@ The checks can't judge everything. For each live run, open 4–6 frames spread o
 - The status pill and Listen button look right. (Known capture artifacts, not bugs: the Listen
   button can render blank and the selected sidebar row black in recorded frames.)
 
-For iPhone screenshots (`runs/test-ios-<stamp>/`), check: the live screen's topic panel, the
-"Checking…" placeholder and cards; the topic list shows Agreed / Contested / Unresolved; the recap, Map
+For iPhone screenshots (`runs/test-ios-<stamp>/`), check: the live screen's Now panel (latest points, All points), the
+"Checking…" placeholder and cards; the earlier-topics list shows Agreed / Contested / Unresolved; the recap, Map
 (root visible), Cards and Transcript tabs; nothing clipped in portrait.
 
-For every card in the reports, judge whether it is correct given its sources (or run
-`tools/judge-cards.py`). **A wrong card is a
-release blocker even if every check passes.** For speaker labels, read 5–10 transcript lines from
+For every card in the reports, judge whether it is correct given its sources. For a release candidate,
+run `tools/judge-cards.py` on the runs and rebuild the reports: the "No wrong cards" check fails on any card
+it marks wrong. **A wrong card is a release blocker even if every other check passes.** For speaker labels, read 5–10 transcript lines from
 `library/<session>/transcript.jsonl` and check the speaker changes match the turns.
 
 ## 4. Report back
@@ -96,7 +99,8 @@ Write a short summary for the user, in this order:
 4. The video (`video.mp4`) and the `REPORT.md` files attached.
 5. The human test checklist (end of the report) when tiers 1–3 pass, as the next step. For the iPhone,
    the on-phone checklist (DEVELOPER.md, tier 4p): first-run download, a 5-minute two-person chat,
-   a minute locked, a call partway through, then the recap.
+   a minute locked (cards pause, by design), a call partway through, a headset connected partway
+   through, then the recap.
 
 Then add the version's results to the progress tracker if the user keeps one (Mac and iPhone have
 separate trackers), and keep the run

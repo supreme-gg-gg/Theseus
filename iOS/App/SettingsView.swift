@@ -4,7 +4,7 @@ import SwiftUI
 struct SettingsView: View {
     @EnvironmentObject var app: PhoneModel
     @Environment(\.dismiss) private var dismiss
-    @AppStorage("cardFrequency") private var frequency = CardFrequency.normal.rawValue
+    @AppStorage("cardFrequency") private var frequency = CardFrequency.balanced.rawValue
     @State private var key = ""
     @State private var testState: TestState = .idle
 
@@ -58,7 +58,7 @@ struct SettingsView: View {
                 } header: {
                     Text("Card frequency")
                 } footer: {
-                    Text("Normal: at most one card every 45 seconds. Quiet: fewer. Off: only answers to questions you ask.")
+                    Text("Balanced: at most one card every 45 seconds. Quiet: fewer. Off: only answers to questions you ask.")
                 }
 
                 if let last = app.library.first(where: { $0.costUSD != nil }), let cost = last.costUSD {
@@ -83,19 +83,8 @@ struct SettingsView: View {
         ProcessInfo.processInfo.environment["ANTHROPIC_API_KEY"]?.isEmpty == false ? "From the environment" : "Saved in Keychain"
     }
 
-    /// One tiny call on the cheap model.
     private func test() async {
         testState = .testing
-        let schema: [String: Any] = ["type": "object", "properties": ["ok": ["type": "boolean"]],
-                                     "required": ["ok"], "additionalProperties": false]
-        do {
-            _ = try await ClaudeClient(model: EngineConfig.defaultMapModel).structured(
-                system: "Reply with {\"ok\": true}.",
-                input: PromptInput(intro: "", stableLines: "", recentLines: "", task: "Is this working?", cache: false),
-                schema: schema, effort: .low)
-            testState = .ok
-        } catch {
-            testState = .failed(error.localizedDescription)
-        }
+        if let error = await ClaudeClient.testKey() { testState = .failed(error) } else { testState = .ok }
     }
 }

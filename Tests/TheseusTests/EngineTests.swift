@@ -1,0 +1,218 @@
+import Foundation
+import XCTest
+@testable import Theseus
+
+final class PatternTests: XCTestCase {
+    /// The question after the wake phrase, or nil when there is no wake phrase.
+    private func wake(_ text: String) -> String? {
+        let range = NSRange(text.startIndex..., in: text)
+        guard let m = Session.wake.firstMatch(in: text, range: range), let r = Range(m.range(at: 1), in: text) else { return nil }
+        return String(text[r])
+    }
+
+    private func hedges(_ text: String) -> Bool {
+        Session.hedge.firstMatch(in: text, range: NSRange(text.startIndex..., in: text)) != nil
+    }
+
+    func testWakePhrase() {
+        XCTAssertEqual(wake("Hey Theseus, what is the GDP of France?"), "what is the GDP of France?")
+        XCTAssertEqual(wake("ok theseus what year was that"), "what year was that")
+        XCTAssertEqual(wake("Hi Theseus"), "")
+        // Mishearings count after "hey" only.
+        XCTAssertEqual(wake("hey thesis how big is the army"), "how big is the army")
+        XCTAssertEqual(wake("Hey these us, who won?"), "who won?")
+    }
+
+    func testWakePhraseIgnoresOrdinaryWords() {
+        XCTAssertNil(wake("My thesis is that rents follow wages."))
+        XCTAssertNil(wake("Okay thesis number two is about housing."))
+        XCTAssertNil(wake("hi these us folks"))
+        XCTAssertNil(wake("They read Theseus in school."))
+    }
+
+    func testHedges() {
+        XCTAssertTrue(hedges("Don't quote me, but it was about 8 percent."))
+        XCTAssertTrue(hedges("I'm not sure, I think it was 2019."))
+        XCTAssertTrue(hedges("Correct me if I'm wrong"))
+        XCTAssertFalse(hedges("Rents went up last year."))
+    }
+}
+
+final class ReplayTextTests: XCTestCase {
+    func testLabelledTranscriptKeepsSpeakers() {
+        let u = ReplayText.utterances("Ben Shapiro: Hello there.\n\nDestiny: Hi.\nBen Shapiro: So, Israel.")
+        XCTAssertEqual(u.map(\.speaker), ["Ben Shapiro", "Destiny", "Ben Shapiro"])
+        XCTAssertEqual(u.first?.text, "Hello there.")
+    }
+
+    func testUnlabelledTranscriptKeepsLinesWhole() {
+        let u = ReplayText.utterances("Note: this is one line.\nAnd another line.\nA third, with a colon: here.")
+        XCTAssertEqual(u.count, 3)
+        XCTAssertTrue(u.allSatisfy { $0.speaker == nil })
+        XCTAssertEqual(u.first?.text, "Note: this is one line.")
+    }
+
+    func testLabelMustLookLikeAName() {
+        let u = ReplayText.utterances("Speaker 1: yes.\nSpeaker 2: no.\nwhat time is it: noon")
+        XCTAssertEqual(u.map(\.speaker), ["Speaker 1", "Speaker 2", nil])
+    }
+}
+
+final class MapTests: XCTestCase {
+    private func decode<T: Decodable>(_ type: T.Type, _ json: String) -> T {
+        try! JSONDecoder().decode(type, from: Data(json.utf8))
+    }
+
+    private func node(_ id: String, _ parent: String, _ type: NodeType, _ label: String, line: Int = 1) -> MapNode {
+        MapNode(id: id, parent: parent, type: type, label: label, summary: "", drift: .onTrack, evidence: .none,
+                cardId: "", branchedFrom: "", firstLine: line)
+    }
+
+    /// root > t-rent (rent control) > c-cap (claim) > p-supply (con)
+    private var rentMap: ArgumentMap {
+        var m = ArgumentMap()
+        m.nodes = [node("root", "", .root, "Should cities cap rents?", line: 0),
+                   node("t-rent", "root", .thread, "Rent control"),
+                   node("c-cap", "t-rent", .claim, "Caps protect tenants", line: 2),
+                   node("p-supply", "c-cap", .con, "Caps cut new supply", line: 3)]
+        m.centralQuestion = "Should cities cap rents?"
+        m.activeTopic = "t-rent"
+        return m
+    }
+
+    func testFirstStepCreatesRootTopicAndClaim() {
+        let dto = decode(MapEditDTO.self, """
+        {"route": "new", "new_topic_id": "t-rent", "new_topic_label": "Rent control", "central_question": "Should cities cap rents?",
+         "current_node_id": "c-cap", "topic_summary": "Whether caps help tenants.",
+         "ops": [{"op": "add", "id": "c-cap", "parent": "", "type": "claim", "label": "Caps protect tenants",
+                  "summary": "", "drift": "", "evidence": "none", "first_line": 2, "status": ""}]}
+        """)
+        let m = ArgumentMap().applyingStep(dto, upTo: 3)
+        XCTAssertEqual(m.rootId, "root")
+        XCTAssertEqual(m.centralQuestion, "Should cities cap rents?")
+        XCTAssertEqual(m.activeTopic, "t-rent")
+        XCTAssertEqual(m.node("c-cap")?.parent, "t-rent")
+        XCTAssertEqual(m.currentNodeId, "c-cap")
+    }
+
+    func testStepKeepsAtMostTwoNewNodes() {
+        let ops = (1...4).map { i in
+            #"{"op": "add", "id": "c-\#(i)", "parent": "t-rent", "type": "claim", "label": "Distinct claim number \#(i) here", "summary": "", "drift": "", "evidence": "none", "first_line": 4, "status": ""}"#
+        }.joined(separator: ",")
+        let dto = decode(MapEditDTO.self, #"{"route": "continue", "route_topic_id": "t-rent", "ops": [\#(ops)]}"#)
+        let m = rentMap.applyingStep(dto, upTo: 5)
+        XCTAssertEqual(m.nodes.count, rentMap.nodes.count + ArgumentMap.maxAddsPerUpdate)
+    }
+
+    func testStepEditsOnlyTheActiveTopic() {
+        var start = rentMap
+        start.nodes.append(node("t-tax", "root", .thread, "Property tax"))
+        start.nodes.append(node("c-tax", "t-tax", .claim, "Tax land not buildings"))
+        let dto = decode(MapEditDTO.self, """
+        {"route": "continue", "route_topic_id": "t-rent",
+         "ops": [{"op": "update", "id": "c-tax", "parent": "", "type": "", "label": "Changed label here", "summary": "", "drift": "", "evidence": "", "first_line": -1, "status": ""}]}
+        """)
+        let m = start.applyingStep(dto, upTo: 6)
+        XCTAssertEqual(m.node("c-tax")?.label, "Tax land not buildings")
+    }
+
+    func testMergeFoldsIntoTargetAndKeepsAnAlias() {
+        var start = rentMap
+        start.nodes.append(node("c-cap2", "t-rent", .claim, "Rent caps help renters", line: 5))
+        start.nodes.append(node("p-evict", "c-cap2", .pro, "Fewer evictions", line: 6))
+        let dto = decode(MapMergeDTO.self, """
+        {"topic_summary": "", "ops": [{"op": "merge", "id": "c-cap2", "target": "c-cap", "label": "", "status": ""}]}
+        """)
+        let m = start.applyingMerge(dto, topic: "t-rent", atLine: 7)
+        XCTAssertNil(m.node("c-cap2"))
+        XCTAssertEqual(m.aliases?["c-cap2"], "c-cap")
+        XCTAssertEqual(m.node("p-evict")?.parent, "c-cap")
+        XCTAssertEqual(m.folded(into: "c-cap").map(\.id), ["c-cap2"])
+    }
+
+    func testMergeLimitsGaps() {
+        let ops = (1...3).map { #"{"op": "gap", "id": "g-\#($0)", "target": "t-rent", "label": "Open question \#($0) here", "status": ""}"# }
+        let dto = decode(MapMergeDTO.self, #"{"topic_summary": "", "ops": [\#(ops.joined(separator: ","))]}"#)
+        let m = rentMap.applyingMerge(dto, topic: "t-rent", atLine: 7, maxGaps: 1)
+        XCTAssertEqual(m.nodes.filter { $0.type == .gap }.count, 1)
+    }
+
+    func testNormalizeFixesParentsAndLooseClaims() {
+        var m = rentMap
+        m.nodes.append(node("c-loose", "root", .claim, "A claim under the root"))
+        m.nodes.append(node("c-orphan", "nowhere", .claim, "A claim with no parent"))
+        m.nodes.append(node("p-deep", "p-supply", .con, "A con under a con under a con"))
+        m.nodes.append(node("p-deeper", "p-deep", .con, "Even deeper con"))
+        m.normalize()
+        XCTAssertEqual(m.node("c-loose")?.parent, "t-rent")
+        XCTAssertEqual(m.node("c-orphan")?.parent, "t-rent")
+        XCTAssertEqual(m.node("p-deeper")?.parent, "p-supply", "one rebuttal level at most")
+    }
+}
+
+final class PromptBlockTests: XCTestCase {
+    private func texts(_ blocks: [[String: Any]]) -> [String] { blocks.map { $0["text"] as? String ?? "" } }
+    private func cached(_ blocks: [[String: Any]]) -> [Int] {
+        blocks.indices.filter { blocks[$0]["cache_control"] != nil }
+    }
+
+    func testTaskOnly() {
+        let b = ClaudeClient.blocks(.task("Do it."))
+        XCTAssertEqual(texts(b), ["Do it."])
+    }
+
+    func testShortTranscriptIsNotCached() {
+        let b = ClaudeClient.blocks(PromptInput(intro: "Intro:", recentLines: "L1 hi", task: "Task"))
+        XCTAssertEqual(texts(b), ["Intro:\n<transcript>\nL1 hi\n</transcript>", "Task"])
+        XCTAssertEqual(cached(b), [])
+    }
+
+    func testStableBlocksAreSeparateAndOnlyTheLastIsCached() {
+        let input = PromptInput(intro: "Intro:", stableBlocks: ["A1\nA2", "B1\nB2"], recentLines: "C1", task: "Task")
+        let b = ClaudeClient.blocks(input)
+        XCTAssertEqual(texts(b), ["Intro:\n<transcript>\nA1\nA2\n", "B1\nB2\n", "C1\n</transcript>", "Task"])
+        XCTAssertEqual(cached(b), [1])
+        // The same transcript as one piece, so the model sees what it saw before.
+        XCTAssertEqual(texts(b).dropLast().joined(), "Intro:\n<transcript>\nA1\nA2\nB1\nB2\nC1\n</transcript>")
+    }
+
+    func testEarlierBlocksStayIdenticalAsTheTranscriptGrows() {
+        let before = texts(ClaudeClient.blocks(PromptInput(intro: "I", stableBlocks: ["A", "B"], recentLines: "C", task: "T")))
+        let after = texts(ClaudeClient.blocks(PromptInput(intro: "I", stableBlocks: ["A", "B", "C"], recentLines: "D", task: "T")))
+        XCTAssertEqual(Array(before.prefix(2)), Array(after.prefix(2)))
+    }
+
+    func testManyBlocksGetASecondBreakpoint() {
+        let blocks = (0..<20).map { "block \($0)" }
+        let b = ClaudeClient.blocks(PromptInput(intro: "I", stableBlocks: blocks, recentLines: "", task: "T"))
+        XCTAssertEqual(cached(b), [15, 19])
+        XCTAssertEqual(texts(b)[20], "</transcript>")
+    }
+
+    func testUncachedInputKeepsOneTranscriptBlock() {
+        let b = ClaudeClient.blocks(PromptInput(intro: "I", stableBlocks: ["A"], recentLines: "B", task: "T", cache: false))
+        XCTAssertEqual(texts(b), ["I\n<transcript>\nA\nB\n</transcript>", "T"])
+        XCTAssertEqual(cached(b), [])
+    }
+}
+
+final class PricingTests: XCTestCase {
+    func testOpusTokensAndSearches() {
+        let u = Usage(input: 1_000_000, cacheRead: 0, cacheWrite: 0, output: 100_000, searches: 2)
+        XCTAssertEqual(Pricing.dollars(u, model: "claude-opus-5-5"), 4 + 2 + 0.02, accuracy: 1e-9)
+    }
+
+    func testHaikuLongPromptRate() {
+        let short = Usage(input: 50_000, output: 1_000)
+        XCTAssertEqual(Pricing.dollars(short, model: "claude-haiku-5-5"), 0.005 + 0.0005, accuracy: 1e-9)
+        // Over 100K prompt tokens (input + cache), the whole call is billed at $0.50 / $2.50.
+        let long = Usage(input: 20_000, cacheRead: 90_000, output: 1_000)
+        XCTAssertEqual(Pricing.dollars(long, model: "claude-haiku-5-5"), 0.01 + 0.0045 + 0.0025, accuracy: 1e-9)
+    }
+
+    func testUsageAddsCost() {
+        let a = Usage(input: 1, cost: 0.25), b = Usage(output: 2, cost: 0.5)
+        XCTAssertEqual((a + b).cost, 0.75, accuracy: 1e-9)
+        XCTAssertEqual((a + b).output, 2)
+    }
+}
