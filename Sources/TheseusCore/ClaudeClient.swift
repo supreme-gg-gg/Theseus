@@ -107,8 +107,15 @@ struct ClaudeClient: Sendable {
 
         let response = try await send(body)
         let stop = response["stop_reason"] as? String
-        if stop == "refusal" { throw ClaudeError(kind: .refusal, message: "Claude declined this request.") }
-        if stop == "max_tokens" { throw ClaudeError(kind: .format, message: "The map was cut off (max_tokens).") }
+        if stop == "refusal" || stop == "max_tokens" {
+            let u = usage(of: response)
+            if stop == "max_tokens" {
+                NSLog("[Theseus] structured reply cut off after %d output tokens", u.output)
+            }
+            throw ClaudeError(kind: stop == "refusal" ? .refusal : .cutOff,
+                              message: stop == "refusal" ? "Claude declined this request." : "The reply was cut off (max_tokens).",
+                              usage: u, model: answeringModel(response))
+        }
         let text = (response["content"] as? [[String: Any]] ?? [])
             .filter { ($0["type"] as? String) == "text" }
             .compactMap { $0["text"] as? String }

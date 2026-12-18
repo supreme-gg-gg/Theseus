@@ -356,9 +356,15 @@ final class Session: ObservableObject {
             let r = try await body()
             onEvent?(.callFinished(kind: kind, atLine: atLine, seconds: Date().timeIntervalSince(started), error: nil))
             return r
+        } catch var e as LLMError {
+            // A refused or cut-off reply was still billed: count it.
+            if let u = e.usage, let m = e.model { record(u, model: m) }
+            if e.kind == .cutOff { e.message = "The \(kind) reply was cut off (max_tokens); it will try again." }
+            onEvent?(.callFinished(kind: kind, atLine: atLine, seconds: Date().timeIntervalSince(started), error: e.message))
+            throw e
         } catch {
             onEvent?(.callFinished(kind: kind, atLine: atLine, seconds: Date().timeIntervalSince(started),
-                                   error: (error as? LLMError)?.message ?? error.localizedDescription))
+                                   error: error.localizedDescription))
             throw error
         }
     }
@@ -450,6 +456,8 @@ final class Session: ObservableObject {
             }
             succeeded { researchState = .idle }
         } catch {
+            // A cut-off triage looked at nothing: let the next tick look at these lines again.
+            if (error as? LLMError)?.kind == .cutOff, lastResearchLine == heardLine { lastResearchLine = from }
             failed(error) { researchState = .error }
         }
     }
