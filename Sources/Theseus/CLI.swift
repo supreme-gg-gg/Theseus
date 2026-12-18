@@ -19,6 +19,8 @@ enum CLI {
           --out DIR             where to write the run (default: runs/<name>-<timestamp>)
           --model M             research model (default: claude-opus-5-5)
           --map-model M         argument map and triage model (default: claude-haiku-5-5)
+          --card-model M        unprompted-card model (default: the research model; claude-sonnet-5-5 with --profile short)
+          --profile P           mac (default: long sessions) | short (the iPhone's ~20-minute chat tuning)
           --proactivity P       off | quiet | balanced (default) | eager
           --outline FILE        outline / agenda text, as in the app
           --speed N             real-time mode at N× (calls take real time, so pacing and latency matter)
@@ -149,8 +151,13 @@ enum CLI {
         let quiet = o.switches.contains("quiet")
         let input = URL(fileURLWithPath: path)
 
+        guard let profile = EngineProfile.named(o.value("profile") ?? "mac") else {
+            print("Unknown --profile (use mac or short)"); return 2
+        }
         let config = EngineConfig(researchModel: o.value("model") ?? EngineConfig.defaultResearchModel,
-                                  mapModel: o.value("map-model") ?? EngineConfig.defaultMapModel)
+                                  mapModel: o.value("map-model") ?? EngineConfig.defaultMapModel,
+                                  cardModel: o.value("card-model") ?? profile.defaultCardModel,
+                                  profile: profile)
         let proactivity = Proactivity(rawValue: o.value("proactivity") ?? "balanced") ?? .balanced
         let speed = o.value("speed").flatMap(Double.init)
 
@@ -216,7 +223,7 @@ enum CLI {
         }
         // Let in-flight work finish, then bring the map up to date.
         while session.isBusy { try? await Task.sleep(nanoseconds: 100_000_000) }
-        if !noMap { await session.flushMap() }
+        if !noMap { await session.finishMap() }
 
         recorder.finish(session: session, config: config, wall: Date().timeIntervalSince(wallStart),
                         talk: items.last!.at - base, mode: speed.map { "\($0)× real time" } ?? "step")
@@ -287,7 +294,7 @@ final class RunRecorder {
     func finish(session: Session, config: EngineConfig, wall: Double, talk: Double, mode: String) {
         try? events?.close()
         var md = "# Theseus run: \(session.meta.title)\n\n"
-        md += "- Models: research `\(config.researchModel)`, map and triage `\(config.mapModel)`; proactivity \(session.meta.proactivity.rawValue), mode \(mode)\n"
+        md += "- Models: research `\(config.researchModel)`, cards `\(config.cardModel ?? config.researchModel)`, map and triage `\(config.mapModel)`; proactivity \(session.meta.proactivity.rawValue), profile \(config.profile.name), mode \(mode)\n"
         md += "- Talk replayed: \(CLI.fmtTime(talk)) in \(session.lines.count) lines; wall time \(CLI.fmtTime(wall))\n"
         let cost = session.estimatedCost
         md += String(format: "- **Estimated cost: $%.2f, about $%.2f per hour of talk**\n", cost, talk > 0 ? cost * 3600 / talk : 0)

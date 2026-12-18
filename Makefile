@@ -14,7 +14,7 @@ ARGS   ?=
 ENVARG := $(if $(wildcard .env),--env-file "$(abspath .env)")
 
 .DEFAULT_GOAL := help
-.PHONY: help build app release run open library replay score test-replay test-live test-live-long test-report icon clean
+.PHONY: help build app release run open library replay score test-replay test-live test-live-phone test-live-long test-report icon clean
 
 help: ## List the targets
 	@grep -E '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*## "} {printf "  make %-15s %s\n", $$1, $$2}'
@@ -61,6 +61,7 @@ score: build ## Score a run's map: make score RUN=runs/<dir> REF=samples/referen
 STAMP  := $(shell date +%Y%m%d-%H%M)
 SPEED  ?= 1.5
 FULL   ?=
+IOS_DEVICE ?= iPhone 18 Pro
 SHORT_CLIP := samples/external/shapiro-destiny-israel-to-ukraine.txt
 
 test-replay: build ## Tier 1: replay transcripts headless (~5 min, ~$0.30; FULL=1 adds scored benchmarks, ~45 min, ~$5)
@@ -79,9 +80,19 @@ test-live: app ## Tier 2: 6-min clip at 1.5x through the mic path, recorded (~6 
 	tools/fetch-clip.sh shapiro-6min 01:08:30 360
 	tools/live-test.sh samples/external/audio/shapiro-6min.wav runs/test-live-$(STAMP) $(SPEED) 60
 
+test-live-phone: app ## Tier 2 with the iPhone's settings (short-chat profile) on the Mac's audio path (~6 min, ~$0.25)
+	tools/fetch-clip.sh shapiro-6min 01:08:30 360
+	PROFILE=short tools/live-test.sh samples/external/audio/shapiro-6min.wav runs/test-live-phone-$(STAMP) $(SPEED) 60
+
 test-live-long: app ## Tier 3: 60-min clip at 1.5x through the mic path (~42 min, ~$1.50); before a release only
 	tools/fetch-clip.sh shapiro-60min 00:20:00 3600
 	tools/live-test.sh samples/external/audio/shapiro-60min.wav runs/test-live-long-$(STAMP) $(SPEED) 90
+
+ios: ## Build the iPhone app for the Simulator (iOS/Theseus.xcodeproj)
+	xcodebuild -project iOS/Theseus.xcodeproj -scheme Theseus -destination "platform=iOS Simulator,name=$(IOS_DEVICE)" -derivedDataPath build/ios-dd build -quiet
+
+test-ios: ## Tier 1b: replay a transcript through the iPhone app in the Simulator, with screenshots (~3 min, ~$0.20)
+	tools/ios-sim.sh $(or $(FILE),samples/sample-discussion.txt) runs/test-ios-$(STAMP) $(or $(IOS_SPEED),2)
 
 test-report: ## Rebuild a report: make test-report RUN=runs/<test dir>
 	@test -n "$(RUN)" || (echo "Usage: make test-report RUN=runs/<dir>"; exit 2)

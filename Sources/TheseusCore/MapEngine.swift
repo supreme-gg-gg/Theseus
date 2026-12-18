@@ -134,7 +134,7 @@ extension ArgumentMap {
         return (archive ?? []).filter { al[$0.id] == id }.sorted { $0.firstLine < $1.firstLine }
     }
 
-    func applyingMerge(_ dto: MapMergeDTO, topic: String, atLine: Int) -> ArgumentMap {
+    func applyingMerge(_ dto: MapMergeDTO, topic: String, atLine: Int, maxGaps: Int = 2) -> ArgumentMap {
         var m = self
         func clean(_ s: String?) -> String { (s ?? "").trimmingCharacters(in: .whitespacesAndNewlines) }
         let aliases = m.aliases ?? [:]
@@ -183,7 +183,7 @@ extension ArgumentMap {
                 for j in m.nodes.indices where members.contains(m.nodes[j].id) { m.nodes[j].parent = id }
                 if m.activeTopic == topic, m.subtree(id).contains(m.currentNodeId) { m.activeTopic = id }
             case "gap":
-                guard gaps < 2, clean(op.label).count >= 3, !id.isEmpty, m.node(id) == nil else { continue }
+                guard gaps < maxGaps, clean(op.label).count >= 3, !id.isEmpty, m.node(id) == nil else { continue }
                 let parent = scope.contains(target) ? target : topic
                 m.nodes.append(MapNode(id: id, parent: parent, type: .gap, label: clean(op.label), summary: "",
                                        drift: .onTrack, evidence: .none, cardId: "", branchedFrom: "", firstLine: 0))
@@ -233,5 +233,29 @@ extension ArgumentMap {
             out.append(["change": "question", "before": a.centralQuestion, "after": b.centralQuestion])
         }
         return out
+    }
+}
+
+extension ArgumentMap {
+    /// Where a topic stands: the status the map gave it, else what its claims add up to
+    /// (any contested claim → contested; every claim agreed → agreed; open claims or questions → open).
+    func topicStatus(_ id: String) -> String? {
+        if let s = node(id)?.status, ["agreed", "contested", "open"].contains(s) { return s }
+        var agreed = 0, contested = 0, open = 0
+        for n in subtree(id) where n != id {
+            guard let m = node(n) else { continue }
+            if m.type == .claim {
+                switch m.status {
+                case "agreed": agreed += 1
+                case "contested": contested += 1
+                case "open": open += 1
+                default: break
+                }
+            } else if m.type == .question { open += 1 }
+        }
+        if contested > 0 { return "contested" }
+        if agreed > 0 && open == 0 { return "agreed" }
+        if open > 0 { return "open" }
+        return nil
     }
 }

@@ -97,6 +97,15 @@ final class AppModel: ObservableObject {
             APIKeys.loadDotEnv(URL(fileURLWithPath: CommandLine.arguments[i + 1]))
             Credentials.useKeychain = false
         }
+        // `--input-file <audio>` feeds a recording into the live speech path instead of the mic (`--input-speed N`).
+        if let i = CommandLine.arguments.firstIndex(of: "--input-file"), i + 1 < CommandLine.arguments.count {
+            let speed = CommandLine.arguments.firstIndex(of: "--input-speed").flatMap { j in
+                j + 1 < CommandLine.arguments.count ? Double(CommandLine.arguments[j + 1]) : nil } ?? 1
+            Transcriber.fileInput = (URL(fileURLWithPath: CommandLine.arguments[i + 1]), speed)
+        }
+        if let i = CommandLine.arguments.firstIndex(of: "--profile"), i + 1 < CommandLine.arguments.count {
+            EngineProfile.override = EngineProfile.named(CommandLine.arguments[i + 1])
+        }
         if let i = CommandLine.arguments.firstIndex(of: "--library"), i + 1 < CommandLine.arguments.count {
             Session.libraryOverride = URL(fileURLWithPath: CommandLine.arguments[i + 1]).standardizedFileURL
         }

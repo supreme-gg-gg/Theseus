@@ -6,3 +6,6 @@ DerivedData/
 samples/external/
 .env
 runs/
+!iOS/Theseus.xcodeproj
+xcuserdata/
+*.DS_Store

@@ -22,6 +22,9 @@ final class Session: ObservableObject {
     @Published private(set) var usageByModel: [String: Usage] = [:]
     @Published private(set) var askArmedUntil: Date?
     @Published private(set) var pendingQuestions: [String] = []
+    /// The claim being researched for an unprompted card, from triage, until the card lands or is dropped.
+    /// The phone shows it as a placeholder so the stack reacts within seconds (never as a card: it isn't checked yet).
+    @Published private(set) var checkingClaim: String?
 
     let dir: URL
     let clock: SessionClock
@@ -40,10 +43,18 @@ final class Session: ObservableObject {
     private var mapDirty = false
     private var backoffUntil = Date.distantPast
 
-    // Tunables
-    private let mapMinInterval: TimeInterval = 40
-    private let mapMinNewWords = 15
+    // Tunables (the rest live in EngineProfile)
+    var profile: EngineProfile { config.profile }
+    private var mapMinInterval: TimeInterval { profile.mapMinInterval }
+    private var mapMinNewWords: Int { profile.mapMinNewWords }
     private let askWindow: TimeInterval = 12
+    /// A short chat that has run past its length falls back to the Mac's merger and global-pass cadence.
+    private var isLongChat: Bool {
+        guard let after = profile.longChatAfter else { return true }
+        return clock.now().timeIntervalSince(meta.createdAt) > after
+    }
+    /// The short-chat cost ceiling turns unprompted cards off; asking still works.
+    var overCostCeiling: Bool { profile.costCeiling.map { estimatedCost >= $0 } ?? false }
     private var proactiveCardLifetime: Double { config.proactiveCardLifetime }
     /// CLI --no-map: research cards only.
     var disableMap = false
@@ -90,6 +101,7 @@ final class Session: ObservableObject {
     static func create(title: String = "", dir: URL? = nil, clock: SessionClock = SystemClock(), config: EngineConfig? = nil,
                        tickInterval: TimeInterval? = 2) -> Session {
         let f = DateFormatter()
+        f.locale = Locale(identifier: "en_US_POSIX")   // 24-hour ids even where the phone uses a 12-hour clock
         f.dateFormat = "yyyy-MM-dd HH.mm.ss"
         let id = f.string(from: Date())
         let s = Session(meta: SessionMeta(id: id, title: title.isEmpty ? "Discussion \(id)" : title,
@@ -196,14 +208,16 @@ final class Session: ObservableObject {
     /// Run the scheduler once: expire cards, then start a proactive check or a map refresh if due.
     func tick() {
         let now = clock.now()
-        if !isReview { expireOldCards(now) }
+        if !isReview && !profile.cardsStay { expireOldCards(now) }
         if let until = askArmedUntil, now >= until { askArmedUntil = nil }
         guard now >= backoffUntil else { return }
 
-        if let pacing = meta.proactivity.pacing, !researchInFlight {
+        if let pacing = meta.proactivity.pacing, !researchInFlight, !overCostCeiling {
+            let cooldown = profile.cardCooldown.map { max($0, pacing.cooldown) } ?? pacing.cooldown
+            let minWords = profile.cardMinWords ?? pacing.minWords
             let newWords = wordsSince(lastResearchLine)
             let hedgeReady = pendingHedge != nil && now.timeIntervalSince(lastResearchAt) > 10
-            if hedgeReady || (newWords >= pacing.minWords && now.timeIntervalSince(lastResearchAt) >= pacing.cooldown) {
+            if hedgeReady || (newWords >= minWords && now.timeIntervalSince(lastResearchAt) >= cooldown) {
                 researchInFlight = true
                 Task { await self.proactive() }
             }
@@ -244,6 +258,18 @@ final class Session: ObservableObject {
         await updateMap()
     }
 
+    /// End of a session: bring the map up to date and, in short chats, run the final global pass
+    /// (the recap reads the regrouped topics and the central question).
+    func finishMap() async {
+        guard !disableMap else { return }
+        await flushMap()
+        guard profile.tidyAtEnd, lines.count >= 12, map.topics.count > 0 else { return }
+        while mapInFlight { try? await Task.sleep(nanoseconds: 100_000_000) }
+        mapInFlight = true
+        defer { mapInFlight = false }
+        do { try await tidyMap() } catch { failed(error) { mapState = .error } }
+    }
+
     // MARK: Model calls
 
     /// Transcript plus task. Older lines change only every 40 lines, so providers can cache them.
@@ -253,6 +279,14 @@ final class Session: ObservableObject {
         if lines.isEmpty { return PromptInput(intro: intro, stableLines: "", recentLines: "(nothing said yet)", task: task) }
         return PromptInput(intro: intro, stableLines: cut > 0 ? fmt(lines[0..<cut]) : "",
                            recentLines: cut < lines.count ? fmt(lines[cut...]) : "", task: task)
+    }
+
+    /// Unprompted research input: a recent window on profiles that set one, else the whole transcript.
+    private func researchInput(task: String) -> PromptInput {
+        if let w = config.profile.researchWindowWords {
+            return windowInput("Latest part of the discussion:", task: task, words: w)
+        }
+        return promptInput("Full transcript of the discussion so far:", task: task)
     }
 
     /// Only the latest part of the transcript, uncached: for calls that need recent context, not the
@@ -344,14 +378,15 @@ final class Session: ObservableObject {
                 succeeded { researchState = .idle }
                 return
             }
-            // 2. Research on the strong model, with web search.
-            let model = cfg.research()
+            // 2. Research on the card model (Opus on the Mac), with web search.
+            checkingClaim = claim
+            defer { checkingClaim = nil }
+            let model = cfg.cards()
             let res = try await timed("proactive") {
                 try await model.research(
                     system: Prompts.researchSystem(outline: meta.outline),
-                    input: promptInput("Full transcript of the discussion so far:",
-                                       task: Prompts.proactiveTask(claim: claim, cards: cards, map: map)),
-                    maxSearches: 2, effort: .low)   // capped: each search adds a round of results to the input; keeps Balanced under $2/hour
+                    input: researchInput(task: Prompts.proactiveTask(claim: claim, cards: cards, map: map)),
+                    maxSearches: cfg.profile.proactiveSearches, effort: .low)   // capped: each search adds a round of results to the input; keeps Balanced under $2/hour
             }
             record(res.usage, model: model.model)
             var made = makeCards(res, origin: .proactive, question: nil).prefix(1).map { $0 }
@@ -380,7 +415,7 @@ final class Session: ObservableObject {
                     try await model.research(
                         system: Prompts.researchSystem(outline: meta.outline),
                         input: promptInput("Full transcript of the discussion so far:", task: task),
-                        maxSearches: 3, effort: .medium)
+                        maxSearches: config.profile.askSearches, effort: .medium)
                 }
                 record(res.usage, model: model.model)
                 let made = makeCards(res, origin: .direct, question: question).prefix(2)
@@ -431,7 +466,7 @@ final class Session: ObservableObject {
             // The talk left a topic: tidy the one it left. Or the active topic has grown for ten minutes.
             if let prev = previousTopic, prev != map.activeTopic, map.node(prev) != nil {
                 try await mergeTopic(prev)
-            } else if let t = map.activeTopic, shouldMerge(t) {
+            } else if let t = map.activeTopic, profile.periodicMerge || isLongChat, shouldMerge(t) {
                 try await mergeTopic(t)
             }
             if shouldTidy() { try await tidyMap() }
@@ -477,7 +512,7 @@ final class Session: ObservableObject {
         }
         record(u, model: model.model)
         guard let dto = try? JSONDecoder().decode(MapMergeDTO.self, from: data) else { return }
-        map = map.applyingMerge(dto, topic: topic, atLine: lines.count)
+        map = map.applyingMerge(dto, topic: topic, atLine: lines.count, maxGaps: profile.gapsPerTopic)
         // A split topic takes the lines said on it (from its first node on) with it.
         for t in map.topics.map(\.id) where before.node(t) == nil {
             let from = map.node(t)?.firstLine ?? 0
@@ -547,6 +582,10 @@ final class Session: ObservableObject {
         let topics = map.topics.count
         // Not before there is something to organise: a fresh map keeps its first question for a while.
         guard lines.count >= 12 else { return false }
+        // Short chats: set the central question once the small talk is over (~3 minutes in).
+        if let first = profile.firstQuestionAfter, lastTidyAt == .distantPast,
+           clock.now().timeIntervalSince(meta.createdAt) > first,
+           map.centralQuestion.isEmpty || map.centralQuestion == "Discussion" { return true }
         if topics > ArgumentMap.maxTopics && since > 120 { return true }
         // Every ~10 minutes: keeps the central question covering the whole discussion, not just its opening.
         return since > 600 && topics > 1

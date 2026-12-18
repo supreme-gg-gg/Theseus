@@ -6,23 +6,95 @@ import Foundation
 struct EngineConfig {
     static let defaultResearchModel = "claude-opus-5-5"
     static let defaultMapModel = "claude-haiku-5-5"
+    /// Unprompted cards in the short-chat profile. The Opus vs Sonnet test (Dec 17, 4 clips) chose Opus:
+    /// Sonnet made half as many cards and one of its 13 was wrong; Opus had none wrong in 25.
+    static let defaultShortChatCardModel = "claude-opus-5-5"
 
     var researchModel: String = EngineConfig.defaultResearchModel
     var mapModel: String = EngineConfig.defaultMapModel
+    /// Model for unprompted cards; nil uses researchModel (asked questions always use researchModel).
+    var cardModel: String? = nil
     var proactiveCardLifetime: Double = 180
+    var profile: EngineProfile = .platformDefault
 
     static func fromDefaults() -> EngineConfig {
         let d = UserDefaults.standard
         let research = d.string(forKey: "model.research") ?? ""
         let map = d.string(forKey: "model.map") ?? ""
+        let card = d.string(forKey: "model.card") ?? ""
         let lifetime = d.double(forKey: "proactiveCardLifetime")
+        let profile = EngineProfile.platformDefault
         return EngineConfig(researchModel: research.isEmpty ? defaultResearchModel : research,
                             mapModel: map.isEmpty ? defaultMapModel : map,
-                            proactiveCardLifetime: lifetime > 0 ? lifetime : 180)
+                            cardModel: card.isEmpty ? profile.defaultCardModel : card,
+                            proactiveCardLifetime: lifetime > 0 ? lifetime : 180,
+                            profile: profile)
     }
 
     func research() -> ClaudeClient { ClaudeClient(model: researchModel) }
+    func cards() -> ClaudeClient { ClaudeClient(model: cardModel ?? researchModel) }
     func map() -> ClaudeClient { ClaudeClient(model: mapModel) }
+}
+
+/// How the engine paces itself. `.mac` is tuned for long recorded sessions (v0.4 behaviour);
+/// `.shortChat` for ~20-minute chats on the phone: quicker map steps and cards, fewer and cheaper
+/// searches, no periodic regrouping. Past `longChatAfter` a short chat falls back to the Mac's
+/// merger and global-pass cadence so the topic list stays tidy.
+struct EngineProfile: Sendable, Equatable {
+    var name: String
+    /// Live map step: at most this often, once this many new words arrived.
+    var mapMinInterval: TimeInterval
+    var mapMinNewWords: Int
+    /// Unprompted-card check: overrides the proactivity's (cooldown, words) when set.
+    var cardCooldown: TimeInterval?
+    var cardMinWords: Int?
+    var proactiveSearches: Int
+    var askSearches: Int
+    /// Merge the active topic every ~10 minutes / once it is crowded (always merged on leaving it).
+    var periodicMerge: Bool
+    /// First global pass when the central question is still unset, in seconds (nil: wait for the usual cadence).
+    var firstQuestionAfter: TimeInterval?
+    /// Run a final global pass when the session ends.
+    var tidyAtEnd: Bool
+    var gapsPerTopic: Int
+    /// Unprompted cards never fade (the phone keeps them in a scrolling stack).
+    var cardsStay: Bool
+    /// Unprompted cards stop once the session's estimated cost reaches this many dollars. Asking still works.
+    /// Phone: $2.50, about an hour at the measured top rate (Dec 18: $0.40–0.77 per 20-minute chat on Opus).
+    var costCeiling: Double?
+    /// After this long, use the Mac's merger and global-pass cadence.
+    var longChatAfter: TimeInterval?
+    var defaultCardModel: String?
+    /// Unprompted research reads only about this many recent words, uncached (nil: the whole transcript, cached).
+    /// Tried on the phone (1,200 words, Dec 18): same cost, since web search results, not the transcript, are most
+    /// of each research call; and one wrong card in 25 against none with the full transcript. Off.
+    var researchWindowWords: Int? = nil
+
+    static let mac = EngineProfile(name: "mac", mapMinInterval: 40, mapMinNewWords: 15, cardCooldown: nil, cardMinWords: nil,
+                                   proactiveSearches: 2, askSearches: 3, periodicMerge: true, firstQuestionAfter: nil,
+                                   tidyAtEnd: false, gapsPerTopic: 2, cardsStay: false, costCeiling: nil,
+                                   longChatAfter: nil, defaultCardModel: nil)
+
+    static let shortChat = EngineProfile(name: "short", mapMinInterval: 20, mapMinNewWords: 15, cardCooldown: 45, cardMinWords: 20,
+                                         proactiveSearches: 1, askSearches: 2, periodicMerge: false, firstQuestionAfter: 180,
+                                         tidyAtEnd: true, gapsPerTopic: 1, cardsStay: true, costCeiling: 2.5,
+                                         longChatAfter: 1200, defaultCardModel: EngineConfig.defaultShortChatCardModel)
+
+    /// Set by the Mac app's `--profile` flag (tests run the phone's settings on the Mac's audio path).
+    nonisolated(unsafe) static var override: EngineProfile?
+
+    static var platformDefault: EngineProfile {
+        if let o = override { return o }
+        #if os(iOS)
+        return .shortChat
+        #else
+        return .mac
+        #endif
+    }
+
+    static func named(_ name: String) -> EngineProfile? {
+        switch name { case "mac": return .mac; case "short", "shortChat", "phone": return .shortChat; default: return nil }
+    }
 }
 
 enum Effort: String { case low, medium, high }

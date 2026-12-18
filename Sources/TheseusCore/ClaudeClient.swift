@@ -146,7 +146,19 @@ struct ClaudeClient: Sendable {
                 throw ClaudeError(kind: .network, message: "Can't reach the Claude API: \(error.localizedDescription)")
             }
             let json = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] ?? [:]
-            if (200..<300).contains(http.statusCode) { return json }
+            if (200..<300).contains(http.statusCode) {
+                // Debug: THESEUS_LOG_USAGE=<file> appends each call's model, tool count and usage (no content, no key).
+                if let path = ProcessInfo.processInfo.environment["THESEUS_LOG_USAGE"],
+                   let u = json["usage"], let line = try? JSONSerialization.data(withJSONObject: [
+                       "model": body["model"] ?? "", "tools": (body["tools"] as? [Any])?.count ?? 0,
+                       "system_chars": ((body["system"] as? [[String: Any]])?.first?["text"] as? String)?.count ?? 0,
+                       "usage": u]) {
+                    if let h = FileHandle(forWritingAtPath: path) ?? { FileManager.default.createFile(atPath: path, contents: nil); return FileHandle(forWritingAtPath: path) }() {
+                        h.seekToEndOfFile(); h.write(line + Data("\n".utf8)); try? h.close()
+                    }
+                }
+                return json
+            }
 
             let message = ((json["error"] as? [String: Any])?["message"] as? String) ?? "HTTP \(http.statusCode)"
             // If this account or model doesn't accept the refusal-fallback beta, drop it and retry once.
@@ -211,21 +223,26 @@ actor Credentials {
     func current() async -> Credential? {
         if let k = ProcessInfo.processInfo.environment["ANTHROPIC_API_KEY"], !k.isEmpty { return .apiKey(k) }
         if Self.useKeychain, let k = Keychain.loadKey(account: Keychain.anthropicAccount), !k.isEmpty { return .apiKey(k) }
+        #if os(macOS)
         if let c = cachedBearer, Date().timeIntervalSince(c.at) < 300 { return .bearer(c.token) }
         if let t = Self.antAccessToken() {
             cachedBearer = (t, Date())
             return .bearer(t)
         }
+        #endif
         return nil
     }
 
     func describe() async -> String {
         if ProcessInfo.processInfo.environment["ANTHROPIC_API_KEY"]?.isEmpty == false { return "ANTHROPIC_API_KEY" }
         if Self.useKeychain, let k = Keychain.loadKey(account: Keychain.anthropicAccount), !k.isEmpty { return "API key from Settings" }
+        #if os(macOS)
         if Self.antAccessToken() != nil { return "ant auth login profile" }
+        #endif
         return "none"
     }
 
+    #if os(macOS)
     private static func antAccessToken() -> String? {
         let home = FileManager.default.homeDirectoryForCurrentUser.path
         let candidates = ["/opt/homebrew/bin/ant", "/usr/local/bin/ant", "\(home)/.local/bin/ant", "\(home)/bin/ant"]
@@ -243,4 +260,5 @@ actor Credentials {
             .trimmingCharacters(in: .whitespacesAndNewlines)
         return token.isEmpty ? nil : token
     }
+    #endif
 }
