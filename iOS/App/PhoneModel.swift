@@ -39,6 +39,8 @@ final class PhoneModel: ObservableObject {
     private var replayTask: Task<Void, Never>?
     /// A call, Siri or another app took the mic mid-chat; listening resumes when the system says so, or on Resume.
     @Published private(set) var interrupted = false
+    /// Paused with the Pause button: the mic is off and the engine starts nothing until Resume.
+    @Published private(set) var paused = false
     /// First-run download of the speech and speaker models: (fraction, what) while running.
     @Published private(set) var setupProgress: (fraction: Double, what: String)?
     @Published private(set) var setupError: String?
@@ -64,7 +66,7 @@ final class PhoneModel: ObservableObject {
         // Back in the app after a call or another app had the mic: try to pick up where it left off.
         NotificationCenter.default.publisher(for: UIApplication.didBecomeActiveNotification)
             .sink { [weak self] _ in
-                guard let self, self.interrupted else { return }
+                guard let self, self.interrupted, !self.paused else { return }
                 self.resumeListening()
             }
             .store(in: &cancellables)
@@ -79,6 +81,10 @@ final class PhoneModel: ObservableObject {
         if let tab = Self.argument("-openLatest"), let s = library.first {
             initialTab = tab
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { self.recapFor = s }
+        }
+        // `-showLive <session folder>`: show a saved session as the live chat, for screenshots that cost nothing.
+        if let path = Self.argument("-showLive") {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { self.showLive(URL(fileURLWithPath: path)) }
         }
         if let path = Self.argument("-replay") {
             Task { @MainActor [weak self] in
@@ -187,6 +193,7 @@ final class PhoneModel: ObservableObject {
         guard let session = live, !ending else { return }
         ending = true
         interrupted = false
+        paused = false
         replayTask?.cancel()
         replayTask = nil
         transcriber.stop()
@@ -216,6 +223,7 @@ final class PhoneModel: ObservableObject {
     }
 
     var isListening: Bool {
+        if paused { return false }
         if replayTask != nil { return true }
         switch transcriber.state {
         case .listening, .starting, .replaying: return true
@@ -236,6 +244,7 @@ final class PhoneModel: ObservableObject {
         replayTask = Task { [weak self] in
             for line in lines {
                 guard let self, !Task.isCancelled, let s = self.live else { break }
+                while self.paused && !Task.isCancelled { try? await Task.sleep(for: .milliseconds(200)) }
                 s.addUtterance(line.text, source: .replay, speaker: line.speaker)
                 let seconds = max(1.0, Double(line.text.wordCount) / 2.5) / max(speed, 0.25)
                 try? await Task.sleep(for: .seconds(seconds))
@@ -244,6 +253,18 @@ final class PhoneModel: ObservableObject {
             self?.replayTask = nil
         }
     }
+
+    #if DEBUG
+    /// A saved session as the live screen: nothing new is heard, so the engine makes no calls. It stands in for
+    /// listening as a replay does (Pause and Resume work); don't End it, which would run the final pass.
+    private func showLive(_ dir: URL) {
+        guard live == nil, let session = Session.open(dir: dir, review: true) else { return }
+        live = session
+        seenCards = Set(session.cards.map(\.id))
+        session.objectWillChange.sink { [weak self] _ in self?.objectWillChange.send() }.store(in: &liveCancellables)
+        replayTask = Task { while !Task.isCancelled { try? await Task.sleep(for: .seconds(60)) } }
+    }
+    #endif
 
     private func prepareModels() async {
         setupError = nil
@@ -278,19 +299,36 @@ final class PhoneModel: ObservableObject {
     }
 
     private func audioMayResume(recommended: Bool) {
-        guard interrupted, live != nil else { return }
+        guard interrupted, !paused, live != nil else { return }
         if recommended { resumeListening() }   // otherwise wait for the Resume button
     }
 
-    /// Resume after an interruption or a microphone error.
-    func resumeListening() {
-        guard live != nil, !ending else { return }
+    /// Pause: the line being said is kept, then the mic stops and the engine starts nothing (no spend)
+    /// until Resume. Questions already asked are still answered.
+    func pause() {
+        guard let session = live, !ending, !paused else { return }
+        paused = true
+        session.paused = true
         interrupted = false
+        guard replayTask == nil else { return }   // a replay waits between lines instead
+        transcriber.flushPending()
+        transcriber.stop()
+        PhoneAudio.deactivate()
+    }
+
+    /// Resume after Pause, an interruption or a microphone error.
+    func resumeListening() {
+        guard let session = live, !ending else { return }
+        let wasPaused = paused
+        paused = false
+        session.paused = false
+        interrupted = false
+        if wasPaused && replayTask != nil { return }
         Task { await transcriber.startMic() }
     }
 
-    /// The chat is live but not listening: interrupted, or the mic failed.
-    var canResume: Bool { live != nil && !ending && !isListening && (interrupted || micError != nil) }
+    /// The chat is live but not listening: paused, interrupted, or the mic failed.
+    var canResume: Bool { live != nil && !ending && (paused || (!isListening && (interrupted || micError != nil))) }
 
     // MARK: Asking out loud
 

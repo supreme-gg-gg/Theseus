@@ -58,7 +58,7 @@ Sessions are stored in `~/Documents/Theseus Sessions/`. Relaunching within 30 mi
 
 |                    |                                                                                                                                  |
 | ------------------ | -------------------------------------------------------------------------------------------------------------------------------- |
-| **Live screen**    | The current topic on top, cards newest first, then the topic list with each side's points. **End** finishes the chat.            |
+| **Live screen**    | The current topic on top with its latest points (**All points** opens the rest), cards newest first, then earlier topics. **Pause** stops the mic and the checking until **Resume**; **End** finishes the chat. |
 | **Ask**            | Hold the Ask button and speak, or tap it to type.                                                                                |
 | **Card frequency** | Settings: Off, Quiet or Normal.                                                                                                  |
 | **Past chats**     | Home lists them by day, with search. Each opens on its recap, with Map, Cards and Transcript tabs; tap a speaker to rename them. |
