@@ -22,6 +22,7 @@ A standard argument-mapping structure, adapted for live speech:
 - **Edit log:** every change goes to `map-edits.jsonl` with the node before and after.
 - **View:** the active topic is open. Other topics fold to their glance form: status, open gaps and a one-line summary, with `+N` to expand the claims. The camera frames the whole active topic (or the whole map when it fits at a readable size), between 0.85x and 1.15x zoom. It follows topic changes with about 20 s of hold, so a one-line aside doesn't move it, and it never moves within 15 s of you touching the map.
 - **Focus mode:** pressing Listen hides the session sidebar and the transcript so the map gets the room; Pause brings them back. Opening the transcript while listening keeps it open.
+- **End (⇧⌘E):** stops listening, lets running calls land (at most 20 s), brings the map up to date with its final global tidy, and shows the recap. The session stays open as it ended, and Listen continues it like any past session.
 
 ## Cards
 
@@ -44,7 +45,7 @@ The phone runs the same engine with the short-chat profile (`EngineProfile.short
 | Map step | about every 40 s | about every 20 s |
 | Unprompted cards | Balanced: every 30 s at most, 2 searches | Normal: every 45 s at most, 1 search; cards stay until the chat ends |
 | Card model | Opus | Opus (Sonnet made a wrong card in the Dec 17 test) |
-| Regrouping | Topic merger every ~10 min, global tidy every ~10 min and once when the session is left (New Session or opening another) | First central question after 3 min, one global tidy at End; Mac cadence after 20 min |
+| Regrouping | Topic merger every ~10 min, global tidy every ~10 min and once at **End** (or when a session is left without End) | First central question after 3 min, one global tidy at End; Mac cadence after 20 min |
 | Gaps per topic | 2 | 1 |
 | Cost ceiling | none | Unprompted cards stop at $2.50 per chat |
 

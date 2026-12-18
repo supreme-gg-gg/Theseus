@@ -59,7 +59,7 @@ final class Session: ObservableObject {
     /// CLI --no-map: research cards only.
     var disableMap = false
     /// The session is ending: the scheduler starts no new unprompted checks or map steps.
-    private var winding = false
+    private(set) var winding = false
     /// Opened from a past run: cards don't fade, so the run shows as it ended. Ends when a line is added.
     private(set) var isReview = false
     /// Cards that were dismissed when the session was opened for review (review shows them all).

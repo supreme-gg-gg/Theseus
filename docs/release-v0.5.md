@@ -11,7 +11,7 @@ The first release with both apps: the Mac app for long debates and podcasts, and
 | Listening | Built-in or any mic, or one mic per person on an audio interface. Speaker labels on device. | The phone's own mic, with speaker labels on device. |
 | Evidence cards | Checks claims as you talk. Ask with "Hey Theseus", ⌃⌥Space or the Ask box (⌘K). | Same engine. Hold **Ask** to ask out loud, or tap to type. Cards stay until the chat ends. |
 | Argument map | Live on screen beside the cards. | **Now** shows the current topic's latest points (**All points** for the rest), with earlier topics below the cards. The full map is in each chat's detail. |
-| Controls | Listen and Pause. A session is finished when you leave it. | **Pause**, **Resume** and **End**. |
+| Controls | **Listen**, **Pause** and **End** (⇧⌘E). | **Pause**, **Resume** and **End**. |
 | After the talk | A one-screen recap (⌘R), with Copy as Markdown. | A recap tab, plus Map, Cards and Transcript tabs. |
 
 How it works is in [Architecture](architecture.md). Why it behaves this way, and the Mac and iPhone settings side by side, are in the [design notes](design.md).
@@ -29,6 +29,7 @@ These came from the v0.5 code audit and the first live tests.
   - Speaker labels survive a pause or restart within a session.
 - **Cost:** the transcript is cached in fixed blocks, and each call is priced as it comes in. A reply that was cut off is counted and retried.
 - **Map:** every chat gets a final tidy when it ends, including short Mac sessions.
+- **Mac End button:** End stops listening, finishes the map and shows the recap, as on the phone.
 - **Phone:** Pause and Resume; the current topic's points in Now; earlier topics in a short list.
 - **Safety of your data:** a file that can't be read is set aside as `*.bad` instead of being overwritten. A failed save is shown in the status line. The Mac carries on the newest session after a relaunch within 30 minutes.
 - **Tests:** `make test` runs 32 unit tests with no API calls.
@@ -41,7 +42,7 @@ The full list is in the [design notes](design.md#known-limitations). The ones yo
 - **Speaker labels are approximate**, and speech recognition can mishear names and numbers. Theseus shows a possibly misheard figure as plain data rather than calling it wrong.
 - **Cards take roughly 10 to 40 s** to arrive after a claim.
 - **English only.**
-- **Quitting the Mac app** skips the final map tidy. Leave the session first (New Session) if you want the tidy.
+- **Quitting the Mac app** without pressing End skips the final map tidy.
 
 ## Testing status
 
@@ -50,4 +51,5 @@ The full list is in the [design notes](design.md#known-limitations). The ones yo
 | Both apps build, and the unit tests pass | `make build`, `make ios`, `make test` |
 | The engine end to end: cards, map, cost | `make test-replay` on two transcripts. 8 of 8 checks passed. |
 | iPhone screens: Now, All points, Earlier topics, Pause and Resume | The Simulator, with a saved session (`-showLive`) |
+| Mac End button in the toolbar (disabled on a session that heard nothing new) | The app, with a saved run opened |
 | Mic restart on an input change, Pause with a real mic, Resume after a call | **Not yet.** This needs a real iPhone: the on-phone checklist in [DEVELOPER.md](../DEVELOPER.md#testing) |

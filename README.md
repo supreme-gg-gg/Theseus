@@ -50,6 +50,7 @@ You need an iPhone on iOS 27, a Mac with Xcode 27, and a Claude API key. The app
 | **Card frequency** | The picker in the toolbar: Off, Quiet, Balanced or Eager.                                                                                                   |
 | **Map**            | Drag to pan, pinch to zoom, **Fit** to see it all. Other topics fold to `+N`; click to open. Click a node for its summary, line and card.                   |
 | **Past sessions**  | The sidebar lists them by day. Search, click to reopen, right-click to rename or delete.                                                                    |
+| **End (⇧⌘E)**      | Stops listening, finishes the map and shows the recap. Listen continues the session later.                                                                  |
 | **Recap (⌘R)**     | One screen per session: the central question, each topic with what was agreed, contested and open, and every checked claim. **Copy as Markdown** for notes. |
 
 Sessions are stored in `~/Documents/Theseus Sessions/`. Relaunching within 30 minutes of the last line carries on the same session; otherwise a new one starts, and pressing Listen on a past session continues it.

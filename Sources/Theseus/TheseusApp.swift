@@ -37,6 +37,9 @@ struct TheseusApp: App {
                     .keyboardShortcut("r", modifiers: [.command])
                 Button("Start / Pause Listening") { app.toggleListening() }
                     .keyboardShortcut("l", modifiers: [.command])
+                Button("End Session") { app.end() }
+                    .keyboardShortcut("e", modifiers: [.command, .shift])
+                    .disabled(!app.canEnd)
                 Button("Ask Theseus…") { app.focusAskRequest += 1 }
                     .keyboardShortcut("k", modifiers: [.command])
                 Button("Listen for a Question (⌃⌥Space)") { app.hotkeyPressed() }
@@ -81,6 +84,8 @@ final class AppModel: ObservableObject {
     @Published var focusAskRequest = 0
     @Published var showRecapRequest = 0
     @Published private(set) var replayingTranscript = false
+    /// End was pressed: running calls land, then the map gets its final pass.
+    @Published private(set) var ending = false
     @Published var replaySpeed: Double = 2
 
     private var hotKey: GlobalHotKey?
@@ -156,15 +161,47 @@ final class AppModel: ObservableObject {
 
     func newSession() { switchTo(Session.create()) }
 
+    /// End: something was heard in this session since it was opened, and it isn't already ending.
+    var canEnd: Bool { !ending && session.linesAddedHere > 0 }
+
+    /// End the session, as on the phone: keep the line being said, stop listening, let running calls land
+    /// (at most 20 s), bring the map up to date with its final global pass, then show the recap. The session
+    /// stays open as it ended; Listen continues it, like any past session.
+    func end() {
+        guard canEnd else { return }
+        ending = true
+        if isListening { transcriber.flushPending() }
+        stopReplay()
+        transcriber.stop()
+        let s = session
+        s.stopStartingWork()
+        Task {
+            let deadline = Date().addingTimeInterval(20)
+            while s.isBusy && Date() < deadline { try? await Task.sleep(for: .milliseconds(200)) }
+            await s.finishMap()
+            s.close()
+            ending = false
+            // Reopened fresh: it has heard nothing new, so leaving it won't run the final pass again.
+            if session === s, let finished = Session.open(dir: s.dir, review: true) {
+                session = finished
+                transcriber.resetSpeakers()
+                showRecapRequest += 1
+            }
+            refreshLibrary()
+        }
+    }
+
     /// Replaces the open session: stops listening and replay, and starts speaker labels afresh.
-    /// A session that heard anything is finished in the background: the map catches up and gets its
-    /// final global pass (`finishMap`), as the phone does at End.
+    /// A session left without End that heard anything is finished in the background: the map catches up
+    /// and gets its final global pass (`finishMap`), as End does.
     private func switchTo(_ next: Session) {
         stopReplay()
         transcriber.stop()
         transcriber.resetSpeakers()
         let old = session
-        if old.linesAddedHere > 0 {
+        if old.winding {
+            // Being ended: End's task finishes and closes it.
+        } else if old.linesAddedHere > 0 {
             old.stopStartingWork()
             Task { await old.finishMap(); old.close() }
         } else {
