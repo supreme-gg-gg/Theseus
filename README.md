@@ -3,7 +3,7 @@
 </p>
 <h1 align="center">Theseus</h1>
 
-A Mac and iPhone app that listens to a live discussion and works backstage. It never speaks. It does two things:
+A Mac and iPhone app that listens to a live discussion and works backstage. It does two things:
 
 - **Evidence cards:** short research cards that check claims, give the real numbers and say what the research shows. Every card links its sources, and low-confidence findings are marked.
 - **Argument map:** a live tree rooted at the central question. It shows the topics, each side's main points, what is agreed, contested or still open, and where the talk drifted.
@@ -12,7 +12,7 @@ Past sessions are saved automatically, and each has a one-screen recap. The Mac 
 
 **On the Mac:** evidence cards on the left, the live argument map on the right.
 
-![Theseus on the Mac](docs/images/mac.jpg)
+![Theseus on the Mac](demo/theseus-mac-demo.gif)
 
 **On the iPhone:** home, a live chat, and a saved chat's recap, map and cards.
 
@@ -56,13 +56,13 @@ Sessions are stored in `~/Documents/Theseus Sessions/`.
 
 ## Using it on the iPhone
 
-|                    |                                                                                                              |
-| ------------------ | ------------------------------------------------------------------------------------------------------------ |
-| **Live screen**    | The current topic on top, cards newest first, then the topic list with each side's points. **End** finishes the chat. |
-| **Ask**            | Hold the Ask button and speak, or tap it to type.                                                            |
-| **Card frequency** | Settings: Off, Quiet or Normal.                                                                              |
+|                    |                                                                                                                                  |
+| ------------------ | -------------------------------------------------------------------------------------------------------------------------------- |
+| **Live screen**    | The current topic on top, cards newest first, then the topic list with each side's points. **End** finishes the chat.            |
+| **Ask**            | Hold the Ask button and speak, or tap it to type.                                                                                |
+| **Card frequency** | Settings: Off, Quiet or Normal.                                                                                                  |
 | **Past chats**     | Home lists them by day, with search. Each opens on its recap, with Map, Cards and Transcript tabs; tap a speaker to rename them. |
-| **Interruptions**  | A call or Siri pauses listening; it resumes by itself, or tap **Resume**.                                   |
+| **Interruptions**  | A call or Siri pauses listening; it resumes by itself, or tap **Resume**.                                                        |
 
 Chats are stored in the app's Documents folder (visible in the Files app).
 

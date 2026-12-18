@@ -8,3 +8,4 @@ samples/external/
 runs/
 !iOS/Theseus.xcodeproj
 xcuserdata/
+*.DS_Store
