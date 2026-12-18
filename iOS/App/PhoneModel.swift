@@ -37,7 +37,12 @@ final class PhoneModel: ObservableObject {
     private var cancellables: Set<AnyCancellable> = []
     private var liveCancellables: Set<AnyCancellable> = []
     private var replayTask: Task<Void, Never>?
-    private var wasListeningBeforeInterruption = false
+    /// A call, Siri or another app took the mic mid-chat; listening resumes when the system says so, or on Resume.
+    @Published private(set) var interrupted = false
+    /// First-run download of the speech and speaker models: (fraction, what) while running.
+    @Published private(set) var setupProgress: (fraction: Double, what: String)?
+    @Published private(set) var setupError: String?
+    private var modelsReady = false
     private var seenCards: Set<String> = []
 
     init() {
@@ -47,8 +52,14 @@ final class PhoneModel: ObservableObject {
             self?.live?.addUtterance(text, source: source, speaker: speaker)
         }
         transcriber.objectWillChange.sink { [weak self] _ in self?.objectWillChange.send() }.store(in: &cancellables)
-        NotificationCenter.default.publisher(for: AVAudioSession.interruptionNotification)
-            .sink { [weak self] note in self?.handleInterruption(note) }
+        NotificationCenter.default.publisher(for: AVAudioSession.didBecomeInactiveNotification)
+            .sink { [weak self] _ in self?.audioBecameInactive() }
+            .store(in: &cancellables)
+        NotificationCenter.default.publisher(for: AVAudioSession.resumptionRecommendationNotification)
+            .sink { [weak self] note in
+                let context = note.userInfo?[AVAudioSession.resumptionContextKey] as? AVAudioSession.ResumptionContext
+                self?.audioMayResume(recommended: context?.recommendation == .shouldResume)
+            }
             .store(in: &cancellables)
         refreshLibrary()
         refreshKey()
@@ -122,6 +133,12 @@ final class PhoneModel: ObservableObject {
             }
             return
         }
+        // First chat: download the speech (and speaker-label) models with progress, before listening.
+        if replayFile == nil, !modelsReady {
+            guard setupProgress == nil else { return }
+            Task { await prepareModels() }
+            return
+        }
         let session = Session.create()
         session.setProactivity(cardFrequency.proactivity)
         live = session
@@ -142,6 +159,7 @@ final class PhoneModel: ObservableObject {
     func end() {
         guard let session = live, !ending else { return }
         ending = true
+        interrupted = false
         replayTask?.cancel()
         replayTask = nil
         transcriber.stop()
@@ -198,19 +216,47 @@ final class PhoneModel: ObservableObject {
         }
     }
 
-    private func handleInterruption(_ note: Notification) {
-        guard let raw = note.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt,
-              let type = AVAudioSession.InterruptionType(rawValue: raw) else { return }
-        switch type {
-        case .began:
-            // A call or Siri took the mic: keep the chat, stop listening until it ends.
-            wasListeningBeforeInterruption = live != nil && replayTask == nil && isListening
-            if wasListeningBeforeInterruption { transcriber.stop() }
-        case .ended:
-            if wasListeningBeforeInterruption, live != nil { Task { await transcriber.startMic() } }
-            wasListeningBeforeInterruption = false
-        @unknown default: break
+    private func prepareModels() async {
+        setupError = nil
+        let speakers = Transcriber.diarizationEnabled
+        if await ModelSetup.speechModelInstalled(), !speakers || ModelSetup.speakerModelReady {
+            modelsReady = true
+            startListening()
+            return
         }
+        setupProgress = (0, "the speech model")
+        do {
+            try await ModelSetup.install(speakers: speakers) { [weak self] fraction, what in
+                Task { @MainActor [weak self] in
+                    guard let self, self.setupProgress != nil else { return }
+                    self.setupProgress = (fraction, what)
+                }
+            }
+            setupProgress = nil
+            modelsReady = true
+            startListening()
+        } catch {
+            setupProgress = nil
+            setupError = "Couldn't get the speech models ready: \(error.localizedDescription) Check your connection and tap Listen to try again."
+        }
+    }
+
+    // iOS 27: the session reports it became inactive (a call or Siri took the mic), then later whether to resume.
+    private func audioBecameInactive() {
+        guard live != nil, replayTask == nil, isListening else { return }
+        transcriber.stop()        // keep the chat; only listening stops
+        interrupted = true
+    }
+
+    private func audioMayResume(recommended: Bool) {
+        guard interrupted, live != nil else { return }
+        if recommended { resumeListening() }   // otherwise wait for the Resume button
+    }
+
+    func resumeListening() {
+        guard live != nil else { return }
+        interrupted = false
+        Task { await transcriber.startMic() }
     }
 
     // MARK: Cards: a light haptic on arrival, a notification when the phone is locked
@@ -246,9 +292,11 @@ final class PhoneModel: ObservableObject {
 
     /// `-library <folder>` points the app at another session folder (screenshots, tests).
     private static func configureForTesting() {
+        #if DEBUG
         if let lib = argument("-library"), !lib.isEmpty {
             Session.libraryOverride = URL(fileURLWithPath: lib)
         }
+        #endif
         try? FileManager.default.createDirectory(at: Session.root, withIntermediateDirectories: true)
     }
 }

@@ -39,6 +39,7 @@ struct LiveView: View {
 
     private var banner: (text: String, symbol: String)? {
         if let e = app.micError { return (e, "mic.slash") }
+        if app.interrupted { return ("Listening paused for a call or another app. Tap Resume when you're back.", "phone.down") }
         if session.overCostCeiling { return ("Cards are paused: this chat reached its $1 limit. Ask still works.", "pause.circle") }
         if let e = session.lastError, let at = session.lastErrorAt, Date().timeIntervalSince(at) < 60 {
             return (e, "exclamationmark.triangle")
@@ -101,11 +102,16 @@ struct LiveTopBar: View {
                     Text(elapsed(ctx.date)).font(.headline.monospacedDigit())
                 }
                 Spacer()
-                HStack(spacing: 6) {
-                    Circle().fill(app.isListening ? Color.red : Color.secondary)
-                        .frame(width: 9, height: 9)
-                        .opacity(app.isListening ? 1 : 0.5)
-                    Text(app.isListening ? "Listening" : "Paused").font(.subheadline).foregroundStyle(.secondary)
+                if app.interrupted {
+                    Button("Resume") { app.resumeListening() }
+                        .buttonStyle(.bordered)
+                } else {
+                    HStack(spacing: 6) {
+                        Circle().fill(app.isListening ? Color.red : Color.secondary)
+                            .frame(width: 9, height: 9)
+                            .opacity(app.isListening ? 1 : 0.5)
+                        Text(app.isListening ? "Listening" : "Paused").font(.subheadline).foregroundStyle(.secondary)
+                    }
                 }
                 Spacer()
                 Button("End") { app.end() }

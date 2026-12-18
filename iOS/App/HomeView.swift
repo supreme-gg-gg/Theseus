@@ -93,14 +93,30 @@ struct ListenButton: View {
                     .shadow(color: Color.accentColor.opacity(0.35), radius: 14, y: 6)
             }
             .buttonStyle(.plain)
+            .disabled(app.setupProgress != nil)
             .accessibilityLabel("Listen")
             Text("Listen").font(.title3.weight(.semibold))
-            Text(app.hasKey ? "Tap when the conversation starts. Only text is kept, never audio."
-                            : "Add your Claude API key in Settings first.")
-                .font(.footnote)
-                .foregroundStyle(.secondary)
-                .multilineTextAlignment(.center)
-                .padding(.horizontal, 32)
+            if let p = app.setupProgress {
+                VStack(spacing: 6) {
+                    ProgressView(value: p.fraction)
+                    Text("Getting ready: downloading \(p.what). This happens once.")
+                        .font(.footnote).foregroundStyle(.secondary)
+                }
+                .padding(.horizontal, 48)
+            } else if let e = app.setupError {
+                Text(e)
+                    .font(.footnote)
+                    .foregroundStyle(.red)
+                    .multilineTextAlignment(.center)
+                    .padding(.horizontal, 32)
+            } else {
+                Text(app.hasKey ? "Tap when the conversation starts. Only text is kept, never audio."
+                                : "Add your Claude API key in Settings first.")
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+                    .multilineTextAlignment(.center)
+                    .padding(.horizontal, 32)
+            }
         }
     }
 }
