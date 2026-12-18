@@ -265,13 +265,8 @@ struct PointRow: View {
 
     /// Claims carry where the sides stand; an unjudged claim and other kinds carry none.
     private var tag: (text: String, color: Color)? {
-        guard node.type == .claim else { return nil }
-        switch node.status {
-        case "agreed": return ("Agreed", .green)
-        case "contested": return ("Contested", .orange)
-        case "open": return ("Open", .blue)
-        default: return nil
-        }
+        guard node.type == .claim, let status = ClaimStatus(node.status) else { return nil }
+        return (status.title, status.color)
     }
 
     private var symbol: String {
@@ -286,14 +281,8 @@ struct PointRow: View {
         }
     }
 
-    private var color: Color {
-        switch node.type {
-        case .pro: return .green
-        case .con: return .red
-        case .gap: return .secondary
-        default: return .accentColor
-        }
-    }
+    /// The map's colour for the node's kind; a plain claim takes the accent so it reads on a white card.
+    private var color: Color { node.type == .claim ? .accentColor : node.type.tint }
 }
 
 // MARK: Topic list
@@ -317,24 +306,16 @@ struct TopicRow: View {
         .contentShape(Rectangle())
     }
 
+    private var status: ClaimStatus? { ClaimStatus(map.topicStatus(topic.id)) }
+
     private var statusWord: String {
         if topic.drift == .tangent { return "Tangent" }
-        switch map.topicStatus(topic.id) {
-        case "agreed": return "Agreed"
-        case "contested": return "Contested"
-        case "open": return "Unresolved"
-        default: return "Discussed"
-        }
+        return status?.title ?? "Discussed"
     }
 
     private var statusColor: Color {
         if topic.drift == .tangent { return .gray }
-        switch map.topicStatus(topic.id) {
-        case "agreed": return .green
-        case "contested": return .orange
-        case "open": return .blue
-        default: return .secondary
-        }
+        return status?.color ?? .secondary
     }
 
     private var subtitle: String {

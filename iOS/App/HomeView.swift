@@ -7,6 +7,7 @@ struct HomeView: View {
     @State private var path: [SessionSummary] = []
     /// Lowercased transcripts for search, by session folder: loaded off the main thread on the first search.
     @State private var transcripts: [String: String] = [:]
+    @State private var deleting: SessionSummary?
 
     var body: some View {
         NavigationStack(path: $path) {
@@ -29,7 +30,7 @@ struct HomeView: View {
                         ForEach(group.items) { s in
                             NavigationLink(value: s) { SessionRow(summary: s) }
                                 .swipeActions {
-                                    Button(role: .destructive) { app.delete(s) } label: { Label("Delete", systemImage: "trash") }
+                                    Button(role: .destructive) { deleting = s } label: { Label("Delete", systemImage: "trash") }
                                 }
                         }
                     }
@@ -48,6 +49,11 @@ struct HomeView: View {
                 if let s { path = [s]; app.recapFor = nil }
             }
             .refreshable { app.refreshLibrary() }
+            // The same question as the chat's own Delete: it can't be undone on the phone.
+            .confirmationDialog("Delete this chat?", isPresented: Binding(get: { deleting != nil }, set: { if !$0 { deleting = nil } }),
+                                titleVisibility: .visible, presenting: deleting) { s in
+                Button("Delete", role: .destructive) { app.delete(s); deleting = nil }
+            } message: { _ in Text("Its recap, cards and transcript are removed from this phone.") }
             .task(id: query.isEmpty ? [] : app.library.map(\.path)) { await loadTranscripts() }
         }
     }

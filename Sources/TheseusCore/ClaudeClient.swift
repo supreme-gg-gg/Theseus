@@ -123,6 +123,19 @@ struct ClaudeClient: Sendable {
         return (Data(text.utf8), usage(of: response), answeringModel(response))
     }
 
+    /// Settings' Test key on both apps: one tiny call on the cheap model. nil when the key works, else the error.
+    static func testKey() async -> String? {
+        let schema: [String: Any] = ["type": "object", "properties": ["ok": ["type": "boolean"]],
+                                     "required": ["ok"], "additionalProperties": false]
+        do {
+            _ = try await ClaudeClient(model: EngineConfig.defaultMapModel).structured(
+                system: "Reply with {\"ok\": true}.", input: .task("Is this working?"), schema: schema, effort: .low)
+            return nil
+        } catch {
+            return error.localizedDescription
+        }
+    }
+
     // MARK: Plumbing
 
     private func baseBody(system: String, effort: Effort) -> [String: Any] {

@@ -31,6 +31,16 @@ These came from the v0.5 code audit and the first live tests.
 - **Map:** every chat gets a final tidy when it ends, including short Mac sessions.
 - **Mac End button:** End stops listening, finishes the map and shows the recap, as on the phone.
 - **Phone:** Pause and Resume; the current topic's points in Now; earlier topics in a short list.
+- **One look on both apps:**
+  - Cards have the same header ("Fact check · Supported") and colours, the same "Re:" line, the same tint for answers, and the same Hide.
+  - Both apps show a Checking placeholder while a claim is being looked up.
+  - Claim status has the same colours everywhere: agreed green, contested orange, unresolved blue, not explored yellow.
+  - Each speaker keeps one colour, even after being renamed.
+  - The recap has the same sections on both apps, including what is left to pick up and the estimated cost.
+  - Transcripts show the time since the start.
+  - The card level is called "Balanced" on both apps.
+  - The Mac can test and remove its API key.
+  - Deleting a chat on the phone always asks first.
 - **Safety of your data:** a file that can't be read is set aside as `*.bad` instead of being overwritten. A failed save is shown in the status line. The Mac carries on the newest session after a relaunch within 30 minutes.
 - **Tests:** `make test` runs 32 unit tests with no API calls.
 
@@ -51,5 +61,6 @@ The full list is in the [design notes](design.md#known-limitations). The ones yo
 | Both apps build, and the unit tests pass | `make build`, `make ios`, `make test` |
 | The engine end to end: cards, map, cost | `make test-replay` on two transcripts. 8 of 8 checks passed. |
 | iPhone screens: Now, All points, Earlier topics, Pause and Resume | The Simulator, with a saved session (`-showLive`) |
-| Mac End button in the toolbar (disabled on a session that heard nothing new) | The app, with a saved run opened |
+| Mac End button in the toolbar (disabled on a session that heard nothing new), and the shared card, map and title look | The app, with a saved run opened |
+| Phone Home, recap, map, cards and transcript with the shared look | The Simulator, with a saved session |
 | Mic restart on an input change, Pause with a real mic, Resume after a call | **Not yet.** This needs a real iPhone: the on-phone checklist in [DEVELOPER.md](../DEVELOPER.md#testing) |

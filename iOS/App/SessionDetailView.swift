@@ -24,7 +24,7 @@ struct SessionDetailView: View {
                     .padding(.horizontal, 16)
                     .padding(.vertical, 8)
                     switch tab {
-                    case .recap: RecapView(recap: recap(session))
+                    case .recap: RecapView(recap: recap(session), cost: session.estimatedCost)
                     case .map: ReadOnlyMapView(map: session.map)
                     case .cards: CardsListView(cards: session.cards)
                     case .transcript: TranscriptView(session: session)
@@ -77,13 +77,15 @@ struct SessionDetailView: View {
 /// The one-screen recap: central question, topics in order with where they ended up, open gaps and the cards.
 struct RecapView: View {
     let recap: Recap
+    /// Estimated spend of the chat, in US$.
+    var cost: Double? = nil
 
     var body: some View {
         List {
             Section {
                 VStack(alignment: .leading, spacing: 6) {
                     Text(recap.title).font(.title2.weight(.bold))
-                    Text("\(recap.date.formatted(date: .abbreviated, time: .shortened)) · \(max(1, Int(recap.minutes.rounded()))) min")
+                    Text("\(recap.date.formatted(date: .abbreviated, time: .shortened)) · \(recap.stats)\(cost.map { $0 > 0 ? String(format: " · about $%.2f", $0) : "" } ?? "")")
                         .font(.subheadline).foregroundStyle(.secondary)
                     if !recap.centralQuestion.isEmpty && recap.centralQuestion != recap.title && recap.centralQuestion != "Discussion" {
                         Text(recap.centralQuestion).font(.body).padding(.top, 4)
@@ -99,29 +101,40 @@ struct RecapView: View {
                     VStack(alignment: .leading, spacing: 6) {
                         HStack {
                             Text(t.label).font(.headline)
-                            if t.drift == .tangent { Text("Tangent").font(.caption).foregroundStyle(.secondary) }
+                            if t.drift != .onTrack {
+                                Text(t.drift == .tangent ? "Tangent" : "Off track")
+                                    .font(.caption).padding(.horizontal, 6).padding(.vertical, 2)
+                                    .background(Capsule().fill(Color.orange.opacity(0.18)))
+                            }
                         }
                         if !t.summary.isEmpty { Text(t.summary).font(.subheadline) }
-                        ForEach(t.agreed, id: \.self) { RecapPoint(symbol: "checkmark.circle.fill", color: .green, text: $0) }
-                        ForEach(t.contested, id: \.self) { RecapPoint(symbol: "arrow.left.arrow.right.circle", color: .orange, text: $0) }
-                        ForEach(t.open, id: \.self) { RecapPoint(symbol: "questionmark.circle", color: .blue, text: $0) }
-                        ForEach(t.gaps, id: \.self) { RecapPoint(symbol: "circle.dashed", color: .secondary, text: "Not explored: \($0)") }
+                        ForEach(t.agreed, id: \.self) { RecapPoint(status: .agreed, text: $0) }
+                        ForEach(t.contested, id: \.self) { RecapPoint(status: .contested, text: $0) }
+                        ForEach(t.open, id: \.self) { RecapPoint(status: .unresolved, text: $0) }
+                        ForEach(t.gaps, id: \.self) { RecapPoint(status: .notExplored, text: "Not explored: \($0)") }
                     }
                     .padding(.vertical, 4)
                 }
             }
-            if recap.unsettledCount > 0 || recap.topics.contains(where: { !$0.gaps.isEmpty }) {
-                Section {
-                    Text(followUpLine).font(.footnote).foregroundStyle(.secondary)
+            if !recap.notDiscussed.isEmpty {
+                Section("Planned but not discussed") {
+                    ForEach(recap.notDiscussed, id: \.self) { Text($0).font(.subheadline).foregroundStyle(.secondary) }
                 }
             }
+            if let followUp = recap.followUp {
+                Section { Text(followUp).font(.footnote).foregroundStyle(.secondary) }
+            }
             if !recap.checked.isEmpty {
-                Section("Checked") {
+                Section("Checked during the talk") {
                     ForEach(recap.checked) { c in
-                        VStack(alignment: .leading, spacing: 3) {
-                            HStack { Text(c.headline).font(.subheadline.weight(.medium)); Spacer(); VerdictChip(verdict: c.verdict) }
-                            if let u = c.url, let url = URL(string: u) {
-                                Link(hostName(u), destination: url).font(.caption)
+                        HStack(alignment: .firstTextBaseline, spacing: 8) {
+                            Image(systemName: c.verdict.symbol ?? "info.circle.fill").foregroundStyle(c.verdict.color)
+                            VStack(alignment: .leading, spacing: 3) {
+                                Text(c.headline).font(.subheadline.weight(.medium))
+                                if !c.about.isEmpty { Text(c.about).font(.caption).foregroundStyle(.secondary).lineLimit(2) }
+                                if let u = c.url, let url = URL(string: u) {
+                                    Link(hostName(u), destination: url).font(.caption)
+                                }
                             }
                         }
                     }
@@ -130,23 +143,14 @@ struct RecapView: View {
         }
         .listStyle(.insetGrouped)
     }
-
-    private var followUpLine: String {
-        let gaps = recap.topics.reduce(0) { $0 + $1.gaps.count }
-        var parts: [String] = []
-        if recap.unsettledCount > 0 { parts.append(recap.unsettledCount == 1 ? "1 point is still unsettled" : "\(recap.unsettledCount) points are still unsettled") }
-        if gaps > 0 { parts.append(gaps == 1 ? "1 question nobody explored" : "\(gaps) questions nobody explored") }
-        return parts.joined(separator: ", ") + ": worth picking up next time."
-    }
 }
 
 struct RecapPoint: View {
-    var symbol: String
-    var color: Color
+    var status: ClaimStatus
     var text: String
     var body: some View {
         HStack(alignment: .firstTextBaseline, spacing: 6) {
-            Image(systemName: symbol).foregroundStyle(color).font(.caption)
+            Image(systemName: status.symbol).foregroundStyle(status.color).font(.caption)
             Text(text).font(.footnote)
         }
     }
@@ -226,9 +230,9 @@ struct TranscriptView: View {
                         Button(session.displayName(sp)) { renaming = sp; name = session.displayName(sp) }
                             .font(.caption.weight(.semibold))
                             .buttonStyle(.borderless)
-                            .foregroundStyle(SpeakerColor.of(sp))
+                            .foregroundStyle(Color.speaker(sp))
                     }
-                    Text(line.at.formatted(date: .omitted, time: .shortened)).font(.caption2).foregroundStyle(.tertiary)
+                    Text("L\(line.n) · \(line.elapsed(since: session.meta.createdAt))").font(.caption2.monospacedDigit()).foregroundStyle(.tertiary)
                     if line.ask { Image(systemName: "questionmark.bubble").font(.caption2).foregroundStyle(.tint) }
                 }
                 Text(line.text).font(.subheadline)
@@ -240,13 +244,5 @@ struct TranscriptView: View {
             Button("Cancel", role: .cancel) { renaming = nil }
             Button("Save") { if let sp = renaming { session.nameSpeaker(sp, as: name) }; renaming = nil }
         } message: { Text("Used everywhere in this chat, including the recap.") }
-    }
-}
-
-enum SpeakerColor {
-    static func of(_ speaker: String) -> Color {
-        let palette: [Color] = [.blue, .orange, .purple, .teal, .pink, .green]
-        let n = speaker.unicodeScalars.reduce(0) { $0 &+ Int($1.value) }
-        return palette[n % palette.count]
     }
 }

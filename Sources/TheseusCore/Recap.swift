@@ -27,9 +27,11 @@ struct SessionSummary: Codable, Identifiable, Hashable {
     }
 
     /// The meta title unless it is the automatic "Discussion <date>", then the central question.
-    var displayTitle: String {
-        if SessionSummary.isAutoTitle(title), !centralQuestion.isEmpty { return centralQuestion }
-        return title
+    var displayTitle: String { Self.displayTitle(title: title, centralQuestion: centralQuestion) }
+
+    /// The title both apps show: the one you gave it, else the central question once there is one.
+    static func displayTitle(title: String, centralQuestion: String) -> String {
+        isAutoTitle(title) && !centralQuestion.isEmpty && centralQuestion != "Discussion" ? centralQuestion : title
     }
 
     static func isAutoTitle(_ t: String) -> Bool { t.isEmpty || t.hasPrefix("Discussion 20") }
@@ -114,6 +116,21 @@ struct Recap {
     var checked: [Checked]
 
     var unsettledCount: Int { topics.reduce(0) { $0 + $1.contested.count + $1.open.count } }
+
+    /// The header line under the title on both apps: "12 min · 3 topics · 4 checked".
+    var stats: String {
+        let n = topics.count
+        return "\(max(1, Int(minutes.rounded()))) min · \(n) topic\(n == 1 ? "" : "s") · \(checked.count) checked"
+    }
+
+    /// What is left to pick up next time, or nil when everything was settled and explored.
+    var followUp: String? {
+        let gaps = topics.reduce(0) { $0 + $1.gaps.count }
+        var parts: [String] = []
+        if unsettledCount > 0 { parts.append(unsettledCount == 1 ? "1 point is still unsettled" : "\(unsettledCount) points are still unsettled") }
+        if gaps > 0 { parts.append(gaps == 1 ? "1 question nobody explored" : "\(gaps) questions nobody explored") }
+        return parts.isEmpty ? nil : parts.joined(separator: ", ") + ": worth picking up next time."
+    }
 
     static func make(meta: SessionMeta, lines: [TranscriptLine], cards: [Card], map: ArgumentMap) -> Recap {
         let summary = SessionSummary.make(meta: meta, lines: lines, cards: cards, map: map, dir: URL(fileURLWithPath: "/"))

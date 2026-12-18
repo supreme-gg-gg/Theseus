@@ -4,16 +4,17 @@ import SwiftUI
 import UIKit
 import UserNotifications
 
-/// Card frequency on the phone (Settings). Normal is the Mac's Balanced pacing.
+/// Card frequency on the phone (Settings): the Mac's levels without Eager. Balanced is stored as "normal",
+/// its name before v0.5, so a saved choice carries over.
 enum CardFrequency: String, CaseIterable, Identifiable {
-    case off, quiet, normal
+    case off, quiet, balanced = "normal"
     var id: String { rawValue }
-    var title: String { rawValue.capitalized }
+    var title: String { proactivity.title }
     var proactivity: Proactivity {
         switch self {
         case .off: return .off
         case .quiet: return .quiet
-        case .normal: return .balanced
+        case .balanced: return .balanced
         }
     }
 }
@@ -144,7 +145,7 @@ final class PhoneModel: ObservableObject {
     // MARK: Listening
 
     var cardFrequency: CardFrequency {
-        CardFrequency(rawValue: UserDefaults.standard.string(forKey: "cardFrequency") ?? "") ?? .normal
+        CardFrequency(rawValue: UserDefaults.standard.string(forKey: "cardFrequency") ?? "") ?? .balanced
     }
 
     /// Listen: a new chat. Without an API key, Settings opens instead and says why.

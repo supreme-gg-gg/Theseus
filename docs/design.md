@@ -43,11 +43,13 @@ The phone runs the same engine with the short-chat profile (`EngineProfile.short
 |---|---|---|
 | Layout | Map beside the cards | Portrait: the current topic with its latest 4 points (All points opens its outline), cards, then up to 3 earlier topics (Show all for the rest); the full map is in the chat's detail |
 | Map step | about every 40 s | about every 20 s |
-| Unprompted cards | Balanced: every 30 s at most, 2 searches | Normal: every 45 s at most, 1 search; cards stay until the chat ends |
+| Unprompted cards | Balanced: every 30 s at most, 2 searches | Balanced: every 45 s at most, 1 search; cards stay until the chat ends |
 | Card model | Opus | Opus (Sonnet made a wrong card in the Dec 17 test) |
 | Regrouping | Topic merger every ~10 min, global tidy every ~10 min and once at **End** (or when a session is left without End) | First central question after 3 min, one global tidy at End; Mac cadence after 20 min |
 | Gaps per topic | 2 | 1 |
 | Cost ceiling | none | Unprompted cards stop at $2.50 per chat |
+
+The search counts differ on purpose for now (1 per unprompted card and 2 per question on the phone, against 2 and 3 on the Mac): matching them needs a new cost target for the phone and a benchmark rerun first. Everything you see is otherwise the same on both apps: the card header and colours, the "Re:" line, tinted answers, "Hide", the Checking placeholder, claim-status colours (agreed green, contested orange, unresolved blue, not explored yellow), speaker colours and the recap's sections come from shared code in `Sources/SharedUI/Style.swift` and `Recap.swift`.
 
 Other phone behaviour: **Pause** stops the mic and the engine (no calls, nothing spent; a question already asked is still answered) until **Resume**, and **End** works from either state; a "Checking…" placeholder shows while a claim is researched (the card itself only appears once its sources are checked); a haptic and, while another app is in front, a notification announce each card; calls and Siri pause listening and it resumes when iOS allows, when you come back to the app, or on **Resume** (which also retries after a microphone error); a new headset or a change of input restarts the microphone without ending the chat; the first Listen downloads the speech and speaker models with a progress bar.
 

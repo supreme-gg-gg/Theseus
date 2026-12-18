@@ -55,9 +55,9 @@ struct SessionView: View {
         }
         .overlay(alignment: .top) { AskBanner(session: session) }
         .sheet(isPresented: $showOutline) { OutlineSheet(session: session) }
-        .sheet(isPresented: $showRecap) { RecapView(recap: session.recap) }
+        .sheet(isPresented: $showRecap) { RecapView(recap: session.recap, cost: session.estimatedCost) }
         .onChange(of: app.showRecapRequest) { showRecap = true }
-        .navigationTitle(session.meta.title)
+        .navigationTitle(SessionSummary.displayTitle(title: session.meta.title, centralQuestion: session.map.centralQuestion))
         .toolbar { toolbar }
         .onChange(of: app.focusAskRequest) { askFocused = true }
         .onChange(of: app.isListening) { _, listening in

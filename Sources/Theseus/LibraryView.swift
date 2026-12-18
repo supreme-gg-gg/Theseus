@@ -116,6 +116,8 @@ struct SessionRow: View {
 
 struct RecapView: View {
     let recap: Recap
+    /// Estimated spend of the session, in US$.
+    var cost: Double? = nil
     @Environment(\.dismiss) private var dismiss
     @State private var copied = false
 
@@ -126,7 +128,8 @@ struct RecapView: View {
                     Text(recap.title).font(.title2.weight(.semibold)).lineLimit(2)
                     HStack(spacing: 6) {
                         Text(recap.date, format: .dateTime.weekday(.wide).month().day().hour().minute())
-                        Text("· \(Int(recap.minutes.rounded())) min · \(recap.topics.count) topics · \(recap.checked.count) checked")
+                        Text("· \(recap.stats)")
+                        if let cost, cost > 0 { Text(String(format: "· about $%.2f", cost)) }
                     }
                     .font(.callout).foregroundStyle(.secondary)
                 }
@@ -142,7 +145,7 @@ struct RecapView: View {
             Divider()
             ScrollView {
                 VStack(alignment: .leading, spacing: 22) {
-                    if !recap.centralQuestion.isEmpty && recap.centralQuestion != recap.title {
+                    if !recap.centralQuestion.isEmpty && recap.centralQuestion != recap.title && recap.centralQuestion != "Discussion" {
                         Label(recap.centralQuestion, systemImage: "questionmark.circle")
                             .font(.headline)
                     }
@@ -156,6 +159,7 @@ struct RecapView: View {
                             ForEach(recap.notDiscussed, id: \.self) { Text("• \($0)").foregroundStyle(.secondary) }
                         }
                     }
+                    if let followUp = recap.followUp { Text(followUp).font(.callout).foregroundStyle(.secondary) }
                     if !recap.checked.isEmpty { checkedList }
                 }
                 .padding(20)
@@ -179,10 +183,10 @@ struct RecapView: View {
                     .help("Where this topic started in the transcript")
             }
             if !t.summary.isEmpty { Text(t.summary).foregroundStyle(.secondary) }
-            bullets("Agreed", t.agreed, .green, "checkmark.circle")
-            bullets("Contested", t.contested, .red, "arrow.left.arrow.right.circle")
-            bullets("Unresolved", t.open, .orange, "questionmark.circle")
-            bullets("Not explored", t.gaps, .yellow, "circle.dashed")
+            bullets(.agreed, t.agreed)
+            bullets(.contested, t.contested)
+            bullets(.unresolved, t.open)
+            bullets(.notExplored, t.gaps)
         }
         .padding(14)
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -190,10 +194,10 @@ struct RecapView: View {
     }
 
     @ViewBuilder
-    private func bullets(_ title: String, _ items: [String], _ color: Color, _ symbol: String) -> some View {
+    private func bullets(_ status: ClaimStatus, _ items: [String]) -> some View {
         if !items.isEmpty {
             VStack(alignment: .leading, spacing: 3) {
-                Label(title, systemImage: symbol).font(.caption.weight(.semibold)).foregroundStyle(color)
+                Label(status.title, systemImage: status.symbol).font(.caption.weight(.semibold)).foregroundStyle(status.color)
                 ForEach(items, id: \.self) { Text($0).font(.callout).padding(.leading, 20) }
             }
         }
@@ -204,7 +208,7 @@ struct RecapView: View {
             Text("Checked during the talk").font(.headline)
             ForEach(recap.checked) { c in
                 HStack(alignment: .firstTextBaseline, spacing: 8) {
-                    Image(systemName: icon(c.verdict)).foregroundStyle(color(c.verdict))
+                    Image(systemName: c.verdict.symbol ?? "info.circle.fill").foregroundStyle(c.verdict.color)
                     VStack(alignment: .leading, spacing: 2) {
                         Text(c.headline).font(.callout.weight(.medium))
                         Text(c.about).font(.caption).foregroundStyle(.secondary).lineLimit(2)
@@ -215,23 +219,6 @@ struct RecapView: View {
                     }
                 }
             }
-        }
-    }
-
-    private func icon(_ v: Verdict) -> String {
-        switch v {
-        case .supported: return "checkmark.seal.fill"
-        case .disputed: return "xmark.seal.fill"
-        case .mixed: return "plusminus.circle.fill"
-        default: return "info.circle.fill"
-        }
-    }
-    private func color(_ v: Verdict) -> Color {
-        switch v {
-        case .supported: return .green
-        case .disputed: return .red
-        case .mixed: return .orange
-        default: return .secondary
         }
     }
 }

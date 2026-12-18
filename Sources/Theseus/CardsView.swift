@@ -33,12 +33,13 @@ struct CardsColumn: View {
             Divider()
             ScrollView {
                 VStack(spacing: 10) {
-                    ForEach(session.pendingQuestions, id: \.self) { q in PendingCard(question: q) }
+                    ForEach(session.pendingQuestions, id: \.self) { q in PendingCard(title: "Answering", text: q) }
+                    if let claim = session.checkingClaim { PendingCard(title: "Checking", text: claim) }
                     ForEach(visible) { card in
                         CardView(card: card, session: session)
                             .transition(.asymmetric(insertion: .move(edge: .top).combined(with: .opacity), removal: .opacity))
                     }
-                    if visible.isEmpty && session.pendingQuestions.isEmpty {
+                    if visible.isEmpty && session.pendingQuestions.isEmpty && session.checkingClaim == nil {
                         EmptyCardsHint()
                     }
                 }
@@ -65,16 +66,16 @@ struct CardView: View {
         VStack(alignment: .leading, spacing: 5) {
             // Kind and verdict, like a mail header line.
             HStack(spacing: 6) {
-                Image(systemName: verdictSymbol).foregroundStyle(verdictColor)
-                Text(kicker).foregroundStyle(verdictColor)
+                Image(systemName: card.symbol).foregroundStyle(card.verdict.color)
+                Text(card.kicker).foregroundStyle(card.verdict.color)
                 Spacer(minLength: 4)
                 if !inline && (hovering || card.pinned) {
                     Button { session.setPinned(card.id, !card.pinned) } label: {
                         Image(systemName: card.pinned ? "pin.fill" : "pin")
                     }
                     .help(card.pinned ? "Unpin" : "Pin: keep on screen")
-                    Button { session.dismiss(card.id) } label: { Image(systemName: "xmark") }
-                        .help("Dismiss")
+                    Button { session.dismiss(card.id) } label: { Image(systemName: "eye.slash") }
+                        .help("Hide (it stays under All cards)")
                 }
             }
             .font(.caption.weight(.semibold))
@@ -97,8 +98,8 @@ struct CardView: View {
                     .font(.caption.weight(.semibold)).foregroundStyle(.orange)
             }
             HStack(alignment: .firstTextBaseline, spacing: 6) {
-                if !card.about.isEmpty && card.origin == .proactive {
-                    Text("Re: “\(card.about)”").font(.caption).foregroundStyle(.secondary).lineLimit(2)
+                if let about = card.reLine {
+                    Text(about).font(.caption).foregroundStyle(.secondary).lineLimit(2)
                 }
                 Spacer(minLength: 4)
                 if !card.sources.isEmpty {
@@ -137,7 +138,7 @@ struct CardView: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(
             RoundedRectangle(cornerRadius: 10, style: .continuous)
-                .fill(card.origin == .direct ? AnyShapeStyle(Color.accentColor.opacity(0.10)) : AnyShapeStyle(.background))
+                .fill(card.isAnswer ? AnyShapeStyle(Color.accentColor.opacity(0.10)) : AnyShapeStyle(.background))
                 .shadow(color: .black.opacity(inline ? 0 : 0.12), radius: 1.5, y: 1)
         )
         .overlay(
@@ -147,43 +148,24 @@ struct CardView: View {
         .overlay(alignment: .leading) {
             // A thin verdict-coloured edge, readable at a glance from across the room.
             UnevenRoundedRectangle(topLeadingRadius: 10, bottomLeadingRadius: 10, style: .continuous)
-                .fill(verdictColor)
+                .fill(card.verdict.color)
                 .frame(width: 3)
         }
         .onHover { hovering = $0 }
     }
-
-    private var kicker: String {
-        card.verdict.label.isEmpty ? card.originLabel : "\(card.originLabel) · \(card.verdict.label)"
-    }
-
-    private var verdictSymbol: String {
-        switch card.verdict {
-        case .supported: return "checkmark.circle.fill"
-        case .disputed: return "xmark.circle.fill"
-        case .mixed: return "plusminus.circle.fill"
-        case .unclear: return "questionmark.circle.fill"
-        case .na: return card.kind.symbol
-        }
-    }
-
-    private var verdictColor: Color {
-        switch card.verdict {
-        case .supported: return .green
-        case .disputed: return .red
-        case .mixed: return .orange
-        case .unclear: return .gray
-        case .na: return .accentColor
-        }
-    }
 }
 
+/// A card on its way: a question being answered or a claim being checked.
 struct PendingCard: View {
-    let question: String
+    let title: String
+    let text: String
     var body: some View {
-        HStack(spacing: 10) {
+        HStack(alignment: .firstTextBaseline, spacing: 10) {
             ProgressView().controlSize(.small)
-            Text("“\(question)”").font(.callout).foregroundStyle(.secondary).lineLimit(2)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title).font(.caption.weight(.semibold)).foregroundStyle(.secondary)
+                Text("“\(text)”").font(.callout).foregroundStyle(.secondary).lineLimit(2)
+            }
             Spacer()
         }
         .padding(12)
