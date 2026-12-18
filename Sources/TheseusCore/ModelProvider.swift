@@ -36,7 +36,7 @@ struct EngineConfig {
     func map() -> ClaudeClient { ClaudeClient(model: mapModel) }
 }
 
-/// How the engine paces itself. `.mac` is tuned for long recorded sessions (v0.4 behaviour);
+/// How the engine paces itself. `.mac` is tuned for long recorded sessions;
 /// `.shortChat` for ~20-minute chats on the phone: quicker map steps and cards, fewer and cheaper
 /// searches, no periodic regrouping. Past `longChatAfter` a short chat falls back to the Mac's
 /// merger and global-pass cadence so the topic list stays tidy.
@@ -65,10 +65,6 @@ struct EngineProfile: Sendable, Equatable {
     /// After this long, use the Mac's merger and global-pass cadence.
     var longChatAfter: TimeInterval?
     var defaultCardModel: String?
-    /// Unprompted research reads only about this many recent words, uncached (nil: the whole transcript, cached).
-    /// Tried on the phone (1,200 words, Dec 18): same cost, since web search results, not the transcript, are most
-    /// of each research call; and one wrong card in 25 against none with the full transcript. Off.
-    var researchWindowWords: Int? = nil
 
     static let mac = EngineProfile(name: "mac", mapMinInterval: 40, mapMinNewWords: 15, cardCooldown: nil, cardMinWords: nil,
                                    proactiveSearches: 2, askSearches: 3, periodicMerge: true, firstQuestionAfter: nil,

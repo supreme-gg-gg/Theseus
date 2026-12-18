@@ -52,7 +52,7 @@ You need an iPhone on iOS 27, a Mac with Xcode 27, and a Claude API key. The app
 | **Past sessions**  | The sidebar lists them by day. Search, click to reopen, right-click to rename or delete.                                                                    |
 | **Recap (⌘R)**     | One screen per session: the central question, each topic with what was agreed, contested and open, and every checked claim. **Copy as Markdown** for notes. |
 
-Sessions are stored in `~/Documents/Theseus Sessions/`.
+Sessions are stored in `~/Documents/Theseus Sessions/`. Relaunching within 30 minutes of the last line carries on the same session; otherwise a new one starts, and pressing Listen on a past session continues it.
 
 ## Using it on the iPhone
 
@@ -66,11 +66,13 @@ Sessions are stored in `~/Documents/Theseus Sessions/`.
 
 Chats are stored in the app's Documents folder (visible in the Files app).
 
+**Privacy:** audio is never stored, but transcripts are plain text files: on the iPhone they show in the Files app and go into device backups. A card's text shows in a notification when another app is in front. The transcript is sent to Claude with each request.
+
 ## Cost
 
 Research on Claude Opus 5.5 is most of the bill: about $0.06–0.07 per checked claim, mostly the web search results it reads. The map and triage on Claude Haiku 5.5 cost a few cents an hour.
 
-- **Mac:** about $0.60 to $2.30 per hour of talk with the map on, depending on how many claims get checked.
+- **Mac:** about $0.60 to $2 per hour of talk with the map on, depending on how many claims get checked. The target is at most $2 an hour on Balanced; a very claim-heavy talk can go a little over.
 - **iPhone:** about $0.40 to $0.80 per 20-minute chat. Unprompted cards stop at $2.50 in one chat; Ask still works.
 
 ## More

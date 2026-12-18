@@ -29,6 +29,3 @@ final class GlobalHotKey {
         if let handlerRef { RemoveEventHandler(handlerRef) }
     }
 }
-
-// MARK: - Small helpers
-

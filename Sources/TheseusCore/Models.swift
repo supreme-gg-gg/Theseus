@@ -95,6 +95,8 @@ struct Card: Codable, Identifiable, Hashable {
 
 // MARK: - Argument map
 
+/// `evidence` nodes are no longer made (evidence is a badge on the claim), but maps saved by earlier versions can
+/// contain them, so the case stays for decoding.
 enum NodeType: String, Codable, CaseIterable { case root, thread, claim, pro, con, evidence, question, gap }
 enum Drift: String, Codable, CaseIterable { case onTrack = "on_track", tangent, offTrack = "off_track" }
 enum EvidenceStatus: String, Codable, CaseIterable { case none, unverified, supported, disputed, mixed }

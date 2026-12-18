@@ -20,7 +20,7 @@ enum CLI {
           --force               replace --out even if it isn't a previous run
           --model M             research model (default: claude-opus-5-5)
           --map-model M         argument map and triage model (default: claude-haiku-5-5)
-          --card-model M        unprompted-card model (default: the research model; claude-sonnet-5-5 with --profile short)
+          --card-model M        unprompted-card model (default: the research model, on both profiles)
           --profile P           mac (default: long sessions) | short (the iPhone's ~20-minute chat tuning)
           --proactivity P       off | quiet | balanced (default) | eager
           --outline FILE        outline / agenda text, as in the app

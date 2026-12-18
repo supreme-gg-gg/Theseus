@@ -7,6 +7,7 @@ Everything goes through `make`. Run `make` alone to list the targets.
 | Command | What it does |
 |---|---|
 | `make build` | Compile (debug). The command-line tool is `.build/debug/Theseus`. |
+| `make test` | Offline unit tests (`Tests/TheseusTests`): card rules, map edits, wake phrase, caching layout, pricing. Free. |
 | `make app` / `make release` | Build `build/Theseus.app` (debug / optimised). |
 | `make run` | Build the app and open it. |
 | `make open RUN=runs/<dir>` | Open a command-line run in the app. |
@@ -48,16 +49,17 @@ ffmpeg -framerate 2 -i /tmp/frames/f%05d.png -i clip-1.5x.wav -c:v libx264 -pix_
 
 ## Credentials
 
-The app looks for a Claude credential in this order: the key saved in Settings (Keychain), `ANTHROPIC_API_KEY` in the environment, then an `ant auth login` sign-in. Settings shows which one is in use.
+The app looks for a Claude credential in this order: `ANTHROPIC_API_KEY` in the environment (or the `--env-file` the make targets pass), the key saved in Settings (Keychain), then an `ant auth login` sign-in (Mac only). Settings shows which one is in use.
 
 The command line reads `ANTHROPIC_API_KEY` from `./.env` (or `--env-file`) or the environment, and **never reads the Keychain**, so scripted runs don't trigger macOS permission prompts. `.env` is gitignored.
 
 ## Testing
 
-Testing has four tiers, plus iPhone checks that reuse them. Run them in order: each one is slower and costs more than the one before, and the next is only worth running once the previous passes. Every tier writes one `REPORT.md` with the numbers and a PASS / FAIL table against the release targets. For a coding agent, the `test-theseus` skill (`.claude/skills/test-theseus/SKILL.md`) runs the tiers and summarises the report.
+Testing has a free tier 0 and four paid tiers, plus iPhone checks that reuse them. Run them in order: each one is slower and costs more than the one before, and the next is only worth running once the previous passes. Every tier writes one `REPORT.md` with the numbers and a PASS / FAIL table against the release targets. For a coding agent, the `test-theseus` skill (`.claude/skills/test-theseus/SKILL.md`) runs the tiers and summarises the report.
 
 | Tier | Command | What it covers | Time, cost |
 |---|---|---|---|
+| 0. Unit | `make test` | The engine's rules offline: which cards are shown or dropped, map edits, wake and hedge phrases, replay parsing, the cached prompt layout, pricing. No model calls. | seconds, free |
 | 1. Replay | `make test-replay` | The engine on two transcripts, headless: cards, map, cost, failed calls. `FULL=1` adds the two long benchmarks and scores their maps against the reference trees. | ~5 min, ~$0.30 (`FULL=1`: ~45 min, ~$5) |
 | 2. Short live | `make test-live` | 6 minutes of a real debate at 1.5x through the app's microphone path, with a screen recording: speech recognition, speaker labels, line length, card latency, focus mode, the map in the window. | ~6 min, ~$0.20 |
 | 3. Long live | `make test-live-long` | The same over 60 minutes of talk (40 at 1.5x): cost per hour, central-question stability, map size over time. Before a release only. | ~42 min, ~$1.50 |
@@ -69,12 +71,12 @@ Testing has four tiers, plus iPhone checks that reuse them. Run them in order: e
 |---|---|---|---|
 | 1b. iPhone replay | `make test-ios` | The engine with the short-chat profile, through the iPhone app in the Simulator: live screen, recap, map, cards and transcript tabs, as screenshots. | ~3 min, ~$0.20 |
 | 2p. Phone settings, live | `make test-live-phone` | Tier 2 with the phone's profile (`--profile short`): the shared speech, speaker-label and line-splitting code with the phone's pacing, on the Mac's audio path. | ~6 min, ~$0.25 |
-| 4p. On the phone | By hand, on your iPhone | First-run download, a 5-minute two-person chat, a minute with the screen locked, a call partway through, then the recap. The Simulator can't do any of this. | 15 min |
-| Card check | `python3 tools/judge-cards.py runs/<run> …` | Opus with web search re-checks every card in one or more runs and counts wrong ones. Use it when comparing card models or prompts. | ~$0.08 a card |
+| 4p. On the phone | By hand, on your iPhone | First-run download, a 5-minute two-person chat, a minute with the screen locked (transcription goes on; cards and the map pause until it is unlocked), a call partway through, plugging in or connecting a headset partway through, then the recap. The Simulator can't do any of this. | 15 min |
+| Card check | `python3 tools/judge-cards.py runs/<run> …`, then `make test-report RUN=…` | Opus with web search re-checks every card in one or more runs and counts wrong ones; the report then fails on any wrong card. Part of every release candidate (on the tier 1–3 runs), and used when comparing card models or prompts. | ~$0.08 a card |
 
 `replay --profile short` runs the CLI with the phone's settings, and `--card-model M` swaps the unprompted-card model. `THESEUS_LOG_USAGE=<file>` logs each call's token use, to see where the cost goes.
 
-**Release targets** (checked in the report; set in `TARGETS` at the top of `tools/test-report.py`): at most $2 per hour of talk on the Mac (on the iPhone, under $0.80 per 20-minute chat); no failed model calls; live median card latency at most 45 s; live median line at most 60 words; the central question changes at most once per 10 minutes of talk; no low-confidence unprompted cards. The map score from `FULL=1` (coverage, wrong nodes, wordiness) has no hard target yet: compare it with the previous version in the progress tracker.
+**Release targets** (checked in the report; set in `TARGETS` at the top of `tools/test-report.py`): at most $2 per hour of talk on the Mac (on the iPhone, under $0.80 per 20-minute chat); no failed model calls; live median card latency at most 45 s; live median line at most 60 words; the central question changes at most once per 10 minutes of talk; no card the card judge marks wrong (n/a until `tools/judge-cards.py` has been run on the run). The map score from `FULL=1` (coverage, wrong nodes, wordiness) has no hard target yet: compare it with the previous version in the progress tracker.
 
 **Setup, once:**
 
@@ -148,10 +150,10 @@ Mic ─► SpeechAnalyzer (on-device) ─────────► utterance o
                                         Opus + web search → card
 ```
 
-- **Claude API:** called directly over HTTPS in `ClaudeClient.swift` (there is no official Swift SDK). Research uses the server-side web search tool, capped at 2 searches per proactive card and 3 per direct question (1 and 2 on the phone), plus a strict client tool, `show_cards`, so cards always come back in one shape. The map uses structured outputs. The refusal fallback beta is on; if the account rejects it, the client drops it and retries.
-- **Memory:** every call gets the session transcript, the cards already shown and the relevant part of the map. The older transcript is marked for prompt caching.
-- **Sources are checked:** each card's URLs are compared with what web search actually returned in that turn. A card with no searched source is forced to low confidence.
-- **Recovery:** each transcript line is appended to disk as it arrives, and cards, map and `summary.json` are saved after every change. API failures never stop listening; rate limits and auth errors back off for 30 or 60 s.
+- **Claude API:** called directly over HTTPS in `ClaudeClient.swift` (there is no official Swift SDK). Research uses the server-side web search tool, capped at 2 searches per proactive card and 3 per direct question (1 and 2 on the phone), plus a strict client tool, `show_cards`, so cards always come back in one shape. The map uses structured outputs. The refusal fallback beta is on; if the account rejects it, the client drops it for the rest of the run. An unprompted card written by a fallback model is not shown. Requests time out after 300 s; research calls are not retried after a timeout.
+- **Memory:** every call gets the session transcript, the cards already shown and the relevant part of the map. The older transcript goes out in fixed 40-line blocks with a cache breakpoint on the last full one, so each call reads it from the prompt cache. Cost is priced per call (Haiku's rate rises for prompts over 100K tokens) and saved in `usage.json`.
+- **Sources are checked:** each card's URLs are compared with what web search actually returned in that turn, and the others are dropped. A card with no searched source is low confidence, and an unprompted one is not shown; neither is an unprompted "disputed" card without high confidence.
+- **Recovery:** each transcript line is appended to disk as it arrives, and cards, map and `summary.json` are saved after every change. A `cards.json` or `map.json` that can't be read is kept as `*.bad` and reported, never overwritten; a failed save shows in the status line. API failures never stop listening; rate limits and auth errors back off for 30 or 60 s. If the audio input changes (a headset, another default mic), the microphone restarts on its own.
 
 The map and card design is in [docs/design.md](docs/design.md).
 
@@ -177,6 +179,7 @@ The map and card design is in [docs/design.md](docs/design.md).
 | `iOS/App/` | The iPhone app: Home and library, Live, recap and session detail, Settings, audio session and the debug replay input. |
 | `RootView.swift`, `CardsView.swift`, `TranscriptPanel.swift`, `TheseusApp.swift` | Window, toolbar, cards, transcript, Settings, menus. |
 | `Support.swift` | The Mac's global hotkey. |
+| `Tests/TheseusTests/` | Offline unit tests (`make test`). |
 
 ## Developer-only UI (remove before a real release)
 

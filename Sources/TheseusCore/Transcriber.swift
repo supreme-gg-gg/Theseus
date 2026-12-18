@@ -14,7 +14,7 @@ struct TimedUtterance: Sendable, Codable {
     var end: Double
 }
 
-/// Speech-to-text with Apple's SpeechAnalyzer + SpeechTranscriber (macOS 26+), fully on-device.
+/// Speech-to-text with Apple's SpeechAnalyzer + SpeechTranscriber, fully on-device.
 ///
 /// Live mic: audio is converted to the analyzer's format and streamed in. Volatile (in-progress)
 /// results show as grey partial text; finalized results are collected, and when nobody has said
@@ -30,8 +30,6 @@ final class Transcriber: ObservableObject {
     @Published private(set) var partial = ""
     @Published private(set) var level: Float = 0          // 0...1, mic input level for the meter
     @Published private(set) var lastHeardAt: Date?
-    /// SpeechAnalyzer always runs on this Mac.
-    let onDevice = true
 
     /// Called on the main actor with each finished utterance.
     var onUtterance: ((String, LineSource, String?) -> Void)?
@@ -375,7 +373,7 @@ final class Transcriber: ObservableObject {
         #if DEBUG
         if Date().timeIntervalSince(levelLogAt) > 5 {
             levelLogAt = Date()
-            NSLog("[Theseus] input level %.4f, lanes partial: %@", level, partial)
+            NSLog("[Theseus] input level %.4f, %d characters pending", level, partial.count)
         }
         #endif
         for lane in lanes where !(lane.finalized.isEmpty && lane.volatile.isEmpty) {
@@ -554,10 +552,9 @@ final class Transcriber: ObservableObject {
                                             speakers: SpeakerTracker?,
                                             onLevels: @escaping @Sendable ([Float]) -> Void) -> AVAudioNodeTapBlock {
         let mono = AVAudioFormat(standardFormatWithSampleRate: from.sampleRate, channels: 1)!
-        let converter = split ? (mono == to ? nil : AVAudioConverter(from: mono, to: to))
-                              : (from == to ? nil : AVAudioConverter(from: from, to: to))
-        // One converter per channel: converters keep state between buffers.
-        let splitConverters = split ? continuations.map { _ in AVAudioConverter(from: mono, to: to) } : []
+        let converter = split || from == to ? nil : AVAudioConverter(from: from, to: to)
+        // Split: one converter per channel, because converters keep state between buffers.
+        let splitConverters = split ? continuations.map { _ in mono == to ? nil : AVAudioConverter(from: mono, to: to) } : []
         var counter = 0
         return { buffer, _ in
             counter += 1

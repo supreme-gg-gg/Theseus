@@ -70,11 +70,11 @@ final class Session: ObservableObject {
 
     // "Hey Theseus" plus common speech-recognition mishearings. The mishearings ("thesis", "these us") are
     // ordinary words, so they only count after "hey"; "hi" and "ok" need the exact name.
-    static let wake = try! NSRegularExpression(
+    nonisolated static let wake = try! NSRegularExpression(
         pattern: #"\b(?:hey[\s,]+(?:theseus|thesis|theseas|thesus|theseous|the seus|these us|thesius)|(?:hi|okay|ok)[\s,]+theseus)\b[\s,.:!?-]*(.*)$"#,
         options: [.caseInsensitive])
     // A speaker signalling they're unsure: triggers an immediate check.
-    static let hedge = try! NSRegularExpression(
+    nonisolated static let hedge = try! NSRegularExpression(
         pattern: #"(don'?t quote me|not (?:a hundred|100) percent sure|i'?m not (?:sure|certain)|if i remember (?:right|correctly)|correct me if i'?m wrong|i think it was|i forget (?:what|the)|something like \d|was it \d|i could be wrong)"#,
         options: [.caseInsensitive])
 
@@ -328,18 +328,11 @@ final class Session: ObservableObject {
                            recentLines: cut < lines.count ? fmt(lines[cut...]) : "", task: task)
     }
 
-    /// Unprompted research input: a recent window on profiles that set one, else the whole transcript.
-    private func researchInput(task: String) -> PromptInput {
-        if let w = config.profile.researchWindowWords {
-            return windowInput("Latest part of the discussion:", task: task, words: w)
-        }
-        return promptInput("Full transcript of the discussion so far:", task: task)
-    }
-
-    /// Only the latest part of the transcript, uncached: for calls that need recent context, not the
-    /// whole discussion (triage, research, map edits). Cost per call stays flat however long the talk runs.
-    /// Lines before `markFrom` are labelled as context already handled.
-    private func windowInput(_ intro: String, task: String, words: Int = 1800, markFrom: Int? = nil) -> PromptInput {
+    /// Only the latest part of the transcript, uncached, for the live map step: cost per call stays flat however
+    /// long the talk runs. Lines before `markFrom` are labelled as context already handled.
+    /// (Unprompted research on a recent window was tried on the phone, Dec 18: same cost, since search results
+    /// are most of a research call, and one wrong card in 25 against none with the whole transcript.)
+    private func windowInput(_ intro: String, task: String, words: Int, markFrom: Int? = nil) -> PromptInput {
         if lines.isEmpty { return PromptInput(intro: intro, recentLines: "(nothing said yet)", task: task, cache: false) }
         var start = lines.count
         var count = 0
@@ -436,7 +429,8 @@ final class Session: ObservableObject {
             let res = try await timed("proactive") {
                 try await model.research(
                     system: Prompts.researchSystem(outline: meta.outline),
-                    input: researchInput(task: Prompts.proactiveTask(claim: claim, cards: cards, map: map)),
+                    input: promptInput("Full transcript of the discussion so far:",
+                                       task: Prompts.proactiveTask(claim: claim, cards: cards, map: map)),
                     maxSearches: cfg.profile.proactiveSearches, effort: .low)   // capped: each search adds a round of results to the input; keeps Balanced under $2/hour
             }
             record(res.usage, model: res.model)
@@ -511,7 +505,7 @@ final class Session: ObservableObject {
 
     /// The answer card when research produced none: the model found nothing reliable, or the call
     /// ended before it could answer (then asking again may work).
-    static func noAnswerCard(question: String, finished: Bool, searched: Bool, at now: Date) -> Card {
+    nonisolated static func noAnswerCard(question: String, finished: Bool, searched: Bool, at now: Date) -> Card {
         let (headline, detail) = finished
             ? ("No reliable answer found",
                searched ? "Theseus searched but couldn't find a trustworthy answer." : "Theseus couldn't find a trustworthy answer.")

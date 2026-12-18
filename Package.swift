@@ -15,6 +15,8 @@ let package = Package(
         .executableTarget(name: "Theseus",
                           dependencies: [.product(name: "FluidAudio", package: "FluidAudio")],
                           path: "Sources",
-                          sources: ["Theseus", "TheseusCore", "SharedUI"])
+                          sources: ["Theseus", "TheseusCore", "SharedUI"]),
+        // Free, offline unit tests of the engine's rules (`make test`): no model calls, no audio.
+        .testTarget(name: "TheseusTests", dependencies: ["Theseus"], path: "Tests/TheseusTests"),
     ]
 )
