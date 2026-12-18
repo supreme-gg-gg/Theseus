@@ -29,6 +29,12 @@ App launch flags (after `open build/Theseus.app --args`):
 - `--env-file <path>` takes the API key from a `.env` file and never reads the Keychain. The make targets pass it when `.env` exists, so rebuilt apps don't trigger Keychain prompts.
 - `--input-device "<name>"` listens to another input (a USB interface, or the BlackHole loopback for test audio). `--listen` starts listening on launch.
 - `--record-frames <dir>` saves a PNG of the window twice a second, for scripted demo videos. `-showTranscript YES` opens the transcript panel.
+- `--playback <run folder>` shows a saved run as if it were happening: its lines, cards and map edits arrive at their recorded times (`--playback-speed N`, default 2), with no API calls and no microphone. Use it with `--record-frames` for the README GIF:
+
+  ```bash
+  open -n build/Theseus.app --args --library /tmp/demo-lib --playback "$PWD/runs/<run>" --playback-speed 3 --record-frames /tmp/frames
+  ffmpeg -framerate 4 -i /tmp/frames/f%05d.png -vf "scale=1200:-1:flags=lanczos,split[a][b];[a]palettegen=max_colors=128:stats_mode=diff[p];[b][p]paletteuse=dither=bayer:bayer_scale=4:diff_mode=rectangle" docs/images/mac-demo.gif
+  ```
 
 **Live audio test.** With [BlackHole](https://github.com/ExistentialAudio/BlackHole) installed, audio played into it reaches the app's real microphone path, with no speakers or room noise. On-device recognition holds up at 1.5x speed but garbles words at 2x.
 

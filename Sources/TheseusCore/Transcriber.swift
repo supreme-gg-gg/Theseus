@@ -673,3 +673,17 @@ final class Transcriber: ObservableObject {
         }
     }
 }
+
+extension Transcriber {
+    /// Playback of a saved run (demo recordings): the toolbar shows "listening" and a level that moves
+    /// with each line, while no audio is captured.
+    func playbackState(_ on: Bool) {
+        state = on ? .listening : .off
+        if !on { level = 0 }
+    }
+
+    func playbackHeard() {
+        lastHeardAt = Date()
+        level = Float.random(in: 0.25...0.6)
+    }
+}

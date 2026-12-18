@@ -888,3 +888,53 @@ enum EngineEvent {
     case card(Card, atLine: Int)
     case map(ArgumentMap, upToLine: Int)
 }
+
+// MARK: - Playback (Developer: demo recordings without API calls)
+
+extension Session {
+    /// Shows a saved run as it happened, for demo recordings: its lines, cards and map states are put in
+    /// directly and the scheduler is wound down, so nothing is sent to the model.
+    func playbackLine(_ line: TranscriptLine) {
+        winding = true
+        var l = line
+        l.n = lines.count + 1
+        l.at = clock.now()
+        lines.append(l)
+    }
+
+    func playbackCard(_ card: Card) {
+        var c = card
+        c.createdAt = clock.now()   // fades from now, not from when the run was recorded
+        c.dismissed = false
+        cards.append(c)
+    }
+
+    func playbackMap(_ m: ArgumentMap) { map = m }
+}
+
+extension ArgumentMap {
+    /// Applies one `map-edits.jsonl` entry's changes (add, update, archive, question): playback of a saved run.
+    func applying(changes: [[String: Any]], activeTopic: String?) -> ArgumentMap {
+        var m = self
+        let decoder = JSONDecoder()
+        func node(_ any: Any?) -> MapNode? {
+            guard let any, let data = try? JSONSerialization.data(withJSONObject: any) else { return nil }
+            return try? decoder.decode(MapNode.self, from: data)
+        }
+        for c in changes {
+            switch c["change"] as? String {
+            case "add":
+                if let n = node(c["after"]) { m.nodes.removeAll { $0.id == n.id }; m.nodes.append(n) }
+            case "update":
+                if let n = node(c["after"]), let i = m.nodes.firstIndex(where: { $0.id == n.id }) { m.nodes[i] = n }
+            case "archive":
+                if let id = c["id"] as? String { m.nodes.removeAll { $0.id == id } }
+            case "question":
+                m.centralQuestion = c["after"] as? String ?? m.centralQuestion
+            default: break
+            }
+        }
+        if let activeTopic, !activeTopic.isEmpty { m.activeTopic = activeTopic }
+        return m
+    }
+}

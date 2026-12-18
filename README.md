@@ -12,7 +12,7 @@ Past sessions are saved automatically, and each has a one-screen recap. The Mac 
 
 **On the Mac:** evidence cards on the left, the live argument map on the right.
 
-![Theseus on the Mac](docs/images/mac.png)
+![Theseus on the Mac](docs/images/mac-demo.gif)
 
 **On the iPhone:** home, a live chat, and a saved chat's recap, map and cards.
 

@@ -63,4 +63,5 @@ The full list is in the [design notes](design.md#known-limitations). The ones yo
 | iPhone screens: Now, All points, Earlier topics, Pause and Resume | The Simulator, with a saved session (`-showLive`) |
 | Mac End button in the toolbar (disabled on a session that heard nothing new), and the shared card, map and title look | The app, with a saved run opened |
 | Phone Home, recap, map, cards and transcript with the shared look | The Simulator, with a saved session |
+| Mac `--playback` of a saved run (cards and map arriving over time), recorded as the README GIF | The app, no API calls |
 | Mic restart on an input change, Pause with a real mic, Resume after a call | **Not yet.** This needs a real iPhone: the on-phone checklist in [DEVELOPER.md](../DEVELOPER.md#testing) |
