@@ -1,7 +1,7 @@
 import SwiftUI
 
 /// Live: portrait, cards first. Top to bottom: status bar, the current topic, the cards (newest on top),
-/// the other topics as a short list, and the Ask button.
+/// every topic as a short list (the current one first, so a one-topic chat can still open its points), and the Ask button.
 struct LiveView: View {
     @EnvironmentObject var app: PhoneModel
     @ObservedObject var session: Session
@@ -77,13 +77,15 @@ struct LiveView: View {
     }
 
     @ViewBuilder private var topicsSection: some View {
-        let topics = session.map.topics.filter { $0.firstLine > 0 && $0.id != session.map.activeTopic }
+        let active = session.map.activeTopic
+        let heard = session.map.topics.filter { $0.firstLine > 0 }
+        let topics = heard.filter { $0.id == active } + heard.filter { $0.id != active }
         if !topics.isEmpty {
             VStack(alignment: .leading, spacing: 8) {
-                SectionLabel(text: "Topics so far", trailing: nil)
+                SectionLabel(text: "Topics", trailing: nil)
                 VStack(spacing: 0) {
                     ForEach(topics) { t in
-                        Button { openTopic = t } label: { TopicRow(map: session.map, topic: t) }
+                        Button { openTopic = t } label: { TopicRow(map: session.map, topic: t, isCurrent: t.id == active) }
                             .buttonStyle(.plain)
                         if t.id != topics.last?.id { Divider().padding(.leading, 12) }
                     }
@@ -250,6 +252,7 @@ struct TopicParts {
 struct TopicRow: View {
     var map: ArgumentMap
     var topic: MapNode
+    var isCurrent = false
 
     var body: some View {
         HStack(alignment: .top, spacing: 10) {
@@ -287,7 +290,7 @@ struct TopicRow: View {
     }
 
     private var subtitle: String {
-        var parts = [statusWord]
+        var parts = isCurrent ? ["Now", statusWord] : [statusWord]
         let gaps = map.subtree(topic.id).filter { map.node($0)?.type == .gap }.count
         if gaps > 0 { parts.append(gaps == 1 ? "1 gap" : "\(gaps) gaps") }
         if !topic.summary.isEmpty { parts.append(topic.summary) }
