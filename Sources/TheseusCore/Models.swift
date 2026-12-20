@@ -219,6 +219,7 @@ struct MapEditDTO: Decodable {
     var new_topic_id: String?    // new / tangent
     var new_topic_label: String?
     var topic_summary: String?   // rolling 1-2 sentence summary of the active topic ("" = unchanged)
+    var reasoning_flag: ReasoningFlagDTO?   // an obvious reasoning problem in the new lines (Reasoning.swift)
 }
 
 /// The per-topic merger: tidies one topic's subtree when the talk leaves it (or every ~10 minutes).

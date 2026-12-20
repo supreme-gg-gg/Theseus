@@ -28,6 +28,7 @@ struct ArgumentMapPanel: View {
                 } else {
                     MapCanvas(map: session.map,
                               collapsed: MapFocus.collapsed(session.map, userExpanded: userExpanded, userCollapsed: userCollapsed),
+                              flagged: Set(session.notes.byNode(session.map).keys),
                               selected: $selected, zoom: $zoom, fitRequest: fitRequest,
                               toggle: toggle)
                 }
@@ -112,6 +113,9 @@ struct NodeInspector: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
                 }
                 .font(.caption)
+            }
+            ForEach(session.notes.byNode(session.map)[node.id] ?? []) { note in
+                ReasoningNoteView(note: note, name: session.displayName) { session.dismissNote(note.id) }
             }
             if !node.cardId.isEmpty, let card = session.card(node.cardId) {
                 CardView(card: card, session: session, startExpanded: true, inline: true)

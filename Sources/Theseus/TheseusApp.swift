@@ -293,6 +293,7 @@ final class AppModel: ObservableObject {
         let text = (try? String(contentsOf: dir.appendingPathComponent("transcript.jsonl"), encoding: .utf8)) ?? ""
         let lines = text.split(separator: "\n").compactMap { try? decoder.decode(TranscriptLine.self, from: Data($0.utf8)) }
         let cards = (try? decoder.decode([Card].self, from: Data(contentsOf: dir.appendingPathComponent("cards.json")))) ?? []
+        let notes = Files.readJSON(dir.appendingPathComponent("notes.json"), as: [ReasoningNote].self) ?? []
         let finalMap = try? decoder.decode(ArgumentMap.self, from: Data(contentsOf: dir.appendingPathComponent("map.json")))
         let editText = (try? String(contentsOf: dir.appendingPathComponent("map-edits.jsonl"), encoding: .utf8)) ?? ""
         let edits: [(at: Date, changes: [[String: Any]], active: String?)] = editText.split(separator: "\n").compactMap { raw in
@@ -301,9 +302,9 @@ final class AppModel: ObservableObject {
             return (at, o["changes"] as? [[String: Any]] ?? [], o["active_topic"] as? String)
         }
         guard let start = lines.first?.at else { return }
-        enum Step { case line(TranscriptLine), card(Card), map([[String: Any]], String?) }
+        enum Step { case line(TranscriptLine), card(Card), note(ReasoningNote), map([[String: Any]], String?) }
         var steps: [(Date, Step)] = lines.map { ($0.at, .line($0)) } + cards.map { ($0.createdAt, .card($0)) }
-            + edits.map { ($0.at, .map($0.changes, $0.active)) }
+            + notes.filter { !$0.dismissed }.map { ($0.createdAt, .note($0)) } + edits.map { ($0.at, .map($0.changes, $0.active)) }
         steps.sort { $0.0 < $1.0 }
 
         let session = Session.create()
@@ -321,6 +322,7 @@ final class AppModel: ObservableObject {
                 switch step {
                 case .line(let l): session.playbackLine(l); self.transcriber.playbackHeard()
                 case .card(let c): session.playbackCard(c)
+                case .note(let n): session.playbackNote(n)
                 case .map(let changes, let active):
                     map = map.applying(changes: changes, activeTopic: active)
                     session.playbackMap(map)

@@ -25,8 +25,8 @@ struct SessionDetailView: View {
                     .padding(.vertical, 8)
                     switch tab {
                     case .recap: RecapView(recap: recap(session), cost: session.estimatedCost)
-                    case .map: ReadOnlyMapView(map: session.map)
-                    case .cards: CardsListView(cards: session.cards)
+                    case .map: ReadOnlyMapView(session: session)
+                    case .cards: CardsListView(session: session)
                     case .transcript: TranscriptView(session: session)
                     }
                 }
@@ -63,7 +63,7 @@ struct SessionDetailView: View {
 
     private var title: String {
         guard let s = session else { return summary.displayTitle }
-        return SessionSummary.make(meta: s.meta, lines: s.lines, cards: s.cards, map: s.map, dir: s.dir).displayTitle
+        return s.summary.displayTitle
     }
 
     private func reload() {
@@ -71,7 +71,7 @@ struct SessionDetailView: View {
         session = Session.open(dir: URL(fileURLWithPath: summary.path), review: true)
     }
 
-    private func recap(_ s: Session) -> Recap { Recap.make(meta: s.meta, lines: s.lines, cards: s.cards, map: s.map) }
+    private func recap(_ s: Session) -> Recap { s.recap }
 }
 
 /// The one-screen recap: central question, topics in order with where they ended up, open gaps and the cards.
@@ -140,6 +140,19 @@ struct RecapView: View {
                     }
                 }
             }
+            if !recap.notes.isEmpty {
+                Section(Recap.notesTitle) {
+                    ForEach(recap.notes) { n in
+                        HStack(alignment: .firstTextBaseline, spacing: 8) {
+                            Image(systemName: ReasoningNote.symbol).foregroundStyle(Color.reasoning)
+                            VStack(alignment: .leading, spacing: 3) {
+                                Text(n.headline).font(.subheadline.weight(.medium))
+                                Text("“\(n.quote)”").font(.caption).foregroundStyle(.secondary).lineLimit(2)
+                            }
+                        }
+                    }
+                }
+            }
         }
         .listStyle(.insetGrouped)
     }
@@ -158,19 +171,21 @@ struct RecapPoint: View {
 
 /// The whole map after the chat, read-only: drag to pan, pinch to zoom, tap a node for its summary.
 struct ReadOnlyMapView: View {
-    let map: ArgumentMap
+    @ObservedObject var session: Session
+    private var map: ArgumentMap { session.map }
     @State private var selected: String?
     @State private var zoom: CGFloat = 0.8
     @State private var expanded: Set<String> = []
     @State private var collapsedByUser: Set<String> = []
 
     var body: some View {
+        let notes = session.notes.byNode(map)
         if map.nodes.isEmpty {
             ContentUnavailableView("No map", systemImage: "point.3.connected.trianglepath.dotted",
                                    description: Text("This chat was too short to map."))
         } else {
             ZStack(alignment: .bottom) {
-                MapCanvas(map: map, collapsed: collapsed, selected: $selected, zoom: $zoom, fitRequest: 0,
+                MapCanvas(map: map, collapsed: collapsed, flagged: Set(notes.keys), selected: $selected, zoom: $zoom, fitRequest: 0,
                           toggle: { id, wasCollapsed in
                               if wasCollapsed { collapsedByUser.remove(id); expanded.insert(id) }
                               else { expanded.remove(id); collapsedByUser.insert(id) }
@@ -179,6 +194,9 @@ struct ReadOnlyMapView: View {
                     VStack(alignment: .leading, spacing: 4) {
                         Text(n.label).font(.headline)
                         if !n.summary.isEmpty { Text(n.summary).font(.subheadline) }
+                        ForEach(notes[id] ?? []) { note in
+                            ReasoningNoteView(note: note, name: session.displayName) { session.dismissNote(note.id) }
+                        }
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(12)
@@ -199,15 +217,20 @@ struct ReadOnlyMapView: View {
 }
 
 struct CardsListView: View {
-    let cards: [Card]
+    @ObservedObject var session: Session
     @State private var open: Card?
 
     var body: some View {
         ScrollView {
             LazyVStack(spacing: 10) {
-                if cards.isEmpty { Text("No cards in this chat.").foregroundStyle(.secondary).padding(.top, 40) }
-                ForEach(cards.sorted { $0.createdAt < $1.createdAt }) { c in
-                    PhoneCardView(card: c).onTapGesture { open = c }
+                let items = StackItem.merged(session.cards, session.notes.filter { !$0.dismissed }).reversed()
+                if items.isEmpty { Text("No cards in this chat.").foregroundStyle(.secondary).padding(.top, 40) }
+                ForEach(Array(items)) { item in
+                    switch item {
+                    case .card(let c): PhoneCardView(card: c).onTapGesture { open = c }
+                    case .note(let note):
+                        ReasoningNoteView(note: note, name: session.displayName) { session.dismissNote(note.id) }
+                    }
                 }
             }
             .padding(16)

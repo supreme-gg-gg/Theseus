@@ -8,6 +8,8 @@ final class Session: ObservableObject {
     @Published var meta: SessionMeta
     @Published private(set) var lines: [TranscriptLine] = []
     @Published private(set) var cards: [Card] = []
+    /// Reasoning notes (Reasoning.swift): suggestions, kept apart from the checked cards.
+    @Published private(set) var notes: [ReasoningNote] = []
     @Published private(set) var map = ArgumentMap()
 
     // Status, shown in the toolbar so a stalled assistant is obvious right away.
@@ -25,6 +27,8 @@ final class Session: ObservableObject {
     /// The claim being researched for an unprompted card, from triage, until the card lands or is dropped.
     /// The phone shows it as a placeholder so the stack reacts within seconds (never as a card: it isn't checked yet).
     @Published private(set) var checkingClaim: String?
+    /// What the reasoning-note calls cost in this run (part of `usage`), for the run report.
+    private(set) var reasoningUsage = Usage()
 
     let dir: URL
     let clock: SessionClock
@@ -48,6 +52,9 @@ final class Session: ObservableObject {
     private var mapMinInterval: TimeInterval { profile.mapMinInterval }
     private var mapMinNewWords: Int { profile.mapMinNewWords }
     private let askWindow: TimeInterval = 12
+    /// Reasoning notes are at least this far apart. Flags raised in between wait, up to `flagLifetime`.
+    private let noteCooldown: TimeInterval = 60
+    private let flagLifetime: TimeInterval = 240
     /// A short chat that has run past its length falls back to the Mac's merger and global-pass cadence.
     private var isLongChat: Bool {
         guard let after = profile.longChatAfter else { return true }
@@ -146,6 +153,7 @@ final class Session: ObservableObject {
             s.dismissedBeforeReview = Set(s.cards.filter(\.dismissed).map(\.id))
             for i in s.cards.indices { s.cards[i].dismissed = false }
         }
+        s.notes = s.loadSaved([ReasoningNote].self, "notes.json") ?? []   // dismissed notes stay dismissed: someone chose to
         s.map = s.loadSaved(ArgumentMap.self, "map.json") ?? ArgumentMap()
         s.usageByModel = s.loadSaved([String: Usage].self, "usage.json") ?? [:]
         s.usage = s.usageByModel.values.reduce(Usage(), +)
@@ -248,7 +256,7 @@ final class Session: ObservableObject {
     // MARK: Scheduler
 
     /// True while any model call is running or queued.
-    var isBusy: Bool { researchInFlight || mapInFlight || !pendingQuestions.isEmpty }
+    var isBusy: Bool { researchInFlight || mapInFlight || reasoningInFlight || !pendingQuestions.isEmpty }
 
     /// Run the scheduler once: expire cards, then start a proactive check or a map refresh if due.
     func tick() {
@@ -274,6 +282,7 @@ final class Session: ObservableObject {
                 Task { await self.updateMap() }
             }
         }
+        checkReasoningIfDue()
     }
 
     private func wordsSince(_ index: Int) -> Int {
@@ -293,6 +302,15 @@ final class Session: ObservableObject {
             }
         }
         if changed { saveCards() }
+        // Notes leave the column the same way (the newest stays); their map badge stays until dismissed.
+        let newestNote = notes.last { !$0.dismissed }?.id
+        var notesChanged = false
+        for i in notes.indices where !notes[i].dismissed && !notes[i].faded && notes[i].id != newestNote
+            && now.timeIntervalSince(notes[i].createdAt) > proactiveCardLifetime {
+            notes[i].faded = true
+            notesChanged = true
+        }
+        if notesChanged { saveNotes() }
     }
 
     /// Bring the map up to date with every line so far (the CLI calls this at the end of a replay).
@@ -312,6 +330,13 @@ final class Session: ObservableObject {
     func finishMap() async {
         guard !disableMap else { return }
         await flushMap()
+        // Flags still waiting (or raised by that last step) are reviewed now, so the recap has them.
+        let held = Task { await self.checkHeldFlags() }
+        await finalTidy()
+        await held.value
+    }
+
+    private func finalTidy() async {
         guard profile.tidyAtEnd, lines.count >= 12, map.topics.count > 0 else { return }
         while mapInFlight { try? await Task.sleep(nanoseconds: 100_000_000) }
         mapInFlight = true
@@ -538,14 +563,15 @@ final class Session: ObservableObject {
         do {
             seedOutlineTopics()
             let model = config.map()
+            let reasoning = reasoningOn
             let before = map
             let previousTopic = map.activeTopic
             let task = Prompts.mapTask(previous: map, cards: cards, lastLine: upTo)
             let (data, u, answeredBy) = try await timed("map") {
                 try await model.structured(
-                    system: Prompts.mapSystem(outline: meta.outline),
+                    system: Prompts.mapSystem(outline: meta.outline, reasoning: reasoning),
                     input: windowInput("Latest part of the discussion:", task: task, words: 400, markFrom: lastMapLine),
-                    schema: Prompts.mapEditSchema, effort: .low)
+                    schema: Prompts.mapEditSchema(reasoning: reasoning), effort: .low)
             }
             record(u, model: answeredBy)
             guard let dto = try? JSONDecoder().decode(MapEditDTO.self, from: data) else {
@@ -555,6 +581,7 @@ final class Session: ObservableObject {
             lastMapLine = upTo
             if upTo > from, let t = map.activeTopic { topicLines[t, default: []].append(contentsOf: (from + 1)...upTo) }
             commitMap(before, source: "live", route: dto.route)
+            if reasoning, let f = dto.reasoning_flag { raise(f, newFrom: from + 1) }
 
             // The talk left a topic: tidy the one it left. Or the active topic has grown for ten minutes.
             if let prev = previousTopic, prev != map.activeTopic, map.node(prev) != nil {
@@ -709,6 +736,112 @@ final class Session: ObservableObject {
         commitMap(before, source: "global", route: nil)
     }
 
+    // MARK: Reasoning notes (Reasoning.swift)
+
+    private var reasoningInFlight = false
+    private var lastNoteAt = Date.distantPast
+    private var heldFlags: [ReasoningFlag] = []
+
+    /// Notes are unprompted, so "Cards: Off" and the cost ceiling silence them too.
+    private var reasoningOn: Bool { config.reasoningNotes && meta.proactivity != .off && !overCostCeiling }
+
+    /// The map step noticed something in the new lines: have it reviewed now, or once the last note has had its time.
+    private func raise(_ dto: ReasoningFlagDTO, newFrom: Int) {
+        let quote = (dto.quote ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        let issue = (dto.issue ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !quote.isEmpty, !issue.isEmpty else { return }
+        let flag = ReasoningFlag(line: dto.line ?? 0, quote: quote, issue: issue, raisedAt: clock.now())
+        // Context lines were looked at last time, and a point already noted (or dismissed) isn't raised again.
+        guard let line = ReasoningRules.find(quote, near: dto.line, in: lines), line >= newFrom - 1 else {
+            onEvent?(.flag(flag, outcome: "not raised: the quote isn't in the new lines"))
+            return
+        }
+        guard !notes.contains(where: { ReasoningRules.overlaps($0.quote, quote) }) else {
+            onEvent?(.flag(flag, outcome: "not raised: already noted"))
+            return
+        }
+        heldFlags.append(flag)
+        checkReasoningIfDue()
+    }
+
+    private func checkReasoningIfDue() {
+        let now = clock.now()
+        heldFlags.removeAll { f in
+            let stale = now.timeIntervalSince(f.raisedAt) > flagLifetime
+            if stale { onEvent?(.flag(f, outcome: "not reviewed: the talk had moved on")) }
+            return stale
+        }
+        guard !heldFlags.isEmpty, !reasoningInFlight, !winding, !paused, reasoningOn,
+              now >= backoffUntil, now.timeIntervalSince(lastNoteAt) >= noteCooldown else { return }
+        let flag = heldFlags.removeFirst()
+        reasoningInFlight = true
+        Task {
+            await self.review(flag)
+            self.reasoningInFlight = false
+            self.checkReasoningIfDue()   // nothing came of it: the next one needn't wait
+        }
+    }
+
+    /// End of a session: review what is still waiting, at most two so the recap isn't kept waiting.
+    private func checkHeldFlags() async {
+        while reasoningInFlight { try? await Task.sleep(nanoseconds: 100_000_000) }
+        guard reasoningOn else { return }
+        reasoningInFlight = true
+        defer { reasoningInFlight = false }
+        for flag in heldFlags.suffix(2) { await review(flag) }
+        heldFlags = []
+    }
+
+    /// The card model looks at one flag, without web search, and writes the note or drops it.
+    private func review(_ flag: ReasoningFlag) async {
+        let cfg = config
+        let model = cfg.cards()
+        do {
+            let (data, u, answeredBy) = try await timed("reasoning") {
+                try await model.structured(
+                    system: Prompts.reasoningSystem(outline: meta.outline),
+                    input: windowInput("The discussion so far:", task: Prompts.reasoningTask(flag: flag, notes: notes, map: map), words: 1200),
+                    schema: Prompts.reasoningSchema, effort: .medium)
+            }
+            record(u, model: answeredBy)
+            reasoningUsage = reasoningUsage + u
+            guard let dto = try? JSONDecoder().decode(ReasoningNoteDTO.self, from: data) else {
+                throw LLMError(kind: .format, message: "The reasoning note came back as invalid JSON.")
+            }
+            // As with cards, a fallback model's judgement isn't shown.
+            let outcome = answeredBy == model.model
+                ? ReasoningRules.note(from: dto, lines: lines, existing: notes, at: clock.now())
+                : .dropped("written by a fallback model")
+            switch outcome {
+            case .note(var note):
+                let node = note.mapNodeId.map { map.aliases?[$0] ?? $0 }
+                note.mapNodeId = node.flatMap { $0 != map.rootId && map.node($0) != nil ? $0 : nil }
+                note.latency = clock.now().timeIntervalSince(flag.raisedAt)
+                lastNoteAt = clock.now()
+                notes.append(note)
+                saveNotes()
+                onEvent?(.flag(flag, outcome: "shown"))
+                onEvent?(.note(note, atLine: lines.count))
+            case .dropped(let why):
+                onEvent?(.flag(flag, outcome: why))
+            }
+            succeeded {}
+        } catch {
+            onEvent?(.flag(flag, outcome: "the review failed"))
+            failed(error) {}
+        }
+    }
+
+    func dismissNote(_ id: String) { setNote(id, dismissed: true) }
+    func restoreNote(_ id: String) { setNote(id, dismissed: false) }
+
+    private func setNote(_ id: String, dismissed: Bool) {
+        guard let i = notes.firstIndex(where: { $0.id == id }) else { return }
+        notes[i].dismissed = dismissed
+        if !dismissed { notes[i].faded = false; notes[i].createdAt = clock.now() }
+        saveNotes()
+    }
+
     // MARK: Cards
 
     /// The model's show_cards input as cards, with the accuracy rules applied. Returns the cards and how
@@ -835,13 +968,14 @@ final class Session: ObservableObject {
 
     func saveMeta() { saved(Files.writeJSON(meta, to: dir.appendingPathComponent("meta.json")), "the session"); saveSummary() }
     private func saveCards() { saved(Files.writeJSON(cards, to: dir.appendingPathComponent("cards.json")), "the cards"); saveSummary() }
+    private func saveNotes() { saved(Files.writeJSON(notes, to: dir.appendingPathComponent("notes.json")), "the reasoning notes"); saveSummary() }
     private func saveMap() { saved(Files.writeJSON(map, to: dir.appendingPathComponent("map.json")), "the map"); saveSummary() }
     /// The session list's entry (summary.json): title, length, topics, card count.
     private func saveSummary() {
         saved(Files.writeJSON(summary, to: dir.appendingPathComponent("summary.json")), "the session summary")
     }
-    var summary: SessionSummary { SessionSummary.make(meta: meta, lines: lines, cards: cards, map: map, dir: dir, cost: estimatedCost) }
-    var recap: Recap { Recap.make(meta: meta, lines: lines, cards: cards, map: map) }
+    var summary: SessionSummary { SessionSummary.make(meta: meta, lines: lines, cards: cards, notes: notes, map: map, dir: dir, cost: estimatedCost) }
+    var recap: Recap { Recap.make(meta: meta, lines: lines, cards: cards, notes: notes, map: map) }
 
     func rename(_ title: String) {
         let t = title.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -886,6 +1020,9 @@ enum EngineEvent {
     case callStarted(kind: String, atLine: Int)
     case callFinished(kind: String, atLine: Int, seconds: Double, error: String?)
     case card(Card, atLine: Int)
+    case note(ReasoningNote, atLine: Int)
+    /// A reasoning flag from the map step and what came of it.
+    case flag(ReasoningFlag, outcome: String)
     case map(ArgumentMap, upToLine: Int)
 }
 
@@ -907,6 +1044,13 @@ extension Session {
         c.createdAt = clock.now()   // fades from now, not from when the run was recorded
         c.dismissed = false
         cards.append(c)
+    }
+
+    func playbackNote(_ note: ReasoningNote) {
+        var n = note
+        n.createdAt = clock.now()
+        n.faded = false
+        notes.append(n)
     }
 
     func playbackMap(_ m: ArgumentMap) { map = m }

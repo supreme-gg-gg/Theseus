@@ -35,6 +35,17 @@ A standard argument-mapping structure, adapted for live speech:
 | Wake phrase | *hey / hi / ok* + *Theseus*; after *hey*, also mishearings like "thesis" or "these us" (alone they are ordinary words). With fewer than 3 words after it, Theseus waits 12 s for the question. **⌃⌥Space** is the reliable path: whatever was being said when it is pressed is kept as an ordinary line, and the next line is the question. On the iPhone, hold Ask and speak; after letting go, Theseus waits about 3 s for the line. At most 2 questions are researched at once; more wait their turn. | `wake` regex in `Session.swift` |
 | Accuracy | A card shows only sources that this turn's web search returned. An unprompted card needs at least one, medium or high confidence, and high confidence to say "disputed"; when a dispute would hinge on a number or name speech recognition may have misheard, it shows the figure as a plain data card instead. Answers to questions always show, with "Couldn't verify: treat with care" on both apps when confidence is low. | `Session.cards(from:…)`, `PromptText.swift` |
 
+## Reasoning notes
+
+A third feature next to the map and the evidence cards: a note that a step in someone's argument doesn't follow (a common fallacy, an unstated assumption, a speaker contradicting themselves, numbers that don't add up). A card is a checked fact with sources. A note is a suggestion, so it looks different (purple, "Reasoning · False dilemma", no verdict) and always has a Dismiss button. Disagreement, opinions and values get no note.
+
+- **On demand, not on a timer.** The live map step already reads every new stretch of talk; its output has one extra field, `reasoning_flag`, usually empty. Only when it is filled does the card model (Opus, no web search) review that line and either write the note or drop it.
+- **Pacing:** notes are at least 60 s apart; a flag raised in between waits up to 4 minutes. At End, up to 2 waiting flags are reviewed for the recap. Cards: Off and the phone's cost ceiling silence notes too, and without the map there are none.
+- **Rules in code** (`ReasoningRules`): high confidence only; the quote must really be in the transcript, word for word apart from case, punctuation and "um"; a contradiction needs two quotes from the same labelled speaker; a sum needs two numbers, and an easily misheard one (fifteen / fifty) must have been said twice; the same point isn't noted twice, even after it was dismissed.
+- **On the map:** the node gets a purple bubble, apart from the round evidence badge. A folded topic shows it for a note on anything inside. Dismissing the note removes it from the column, the map and the recap (All cards can bring it back on the Mac).
+- **On screen:** at most 2 notes in the Mac's column, fading like unpinned cards (the badge stays); on the phone they stay in the stack.
+- **Off switch:** Settings → Reasoning notes; `replay --reasoning off`.
+
 ## On the iPhone
 
 The phone runs the same engine with the short-chat profile (`EngineProfile.shortChat`), tuned for 5–30 minute chats where people glance at the phone now and then:

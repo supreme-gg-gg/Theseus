@@ -100,6 +100,7 @@ struct SessionRow: View {
                 Text(summary.createdAt, format: .dateTime.month(.abbreviated).day().hour().minute())
                 if summary.minutes >= 1 { Text("· \(Int(summary.minutes.rounded())) min") }
                 if summary.cards > 0 { Text("· \(summary.cards) card\(summary.cards == 1 ? "" : "s")") }
+                if let n = summary.notes { Text("· \(n) note\(n == 1 ? "" : "s")") }
             }
             .font(.caption).foregroundStyle(.secondary)
             if !summary.topics.isEmpty {
@@ -161,6 +162,7 @@ struct RecapView: View {
                     }
                     if let followUp = recap.followUp { Text(followUp).font(.callout).foregroundStyle(.secondary) }
                     if !recap.checked.isEmpty { checkedList }
+                    if !recap.notes.isEmpty { notesList }
                 }
                 .padding(20)
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -199,6 +201,21 @@ struct RecapView: View {
             VStack(alignment: .leading, spacing: 3) {
                 Label(status.title, systemImage: status.symbol).font(.caption.weight(.semibold)).foregroundStyle(status.color)
                 ForEach(items, id: \.self) { Text($0).font(.callout).padding(.leading, 20) }
+            }
+        }
+    }
+
+    private var notesList: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text(Recap.notesTitle).font(.headline)
+            ForEach(recap.notes) { n in
+                HStack(alignment: .firstTextBaseline, spacing: 8) {
+                    Image(systemName: ReasoningNote.symbol).foregroundStyle(Color.reasoning)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(n.headline).font(.callout.weight(.medium))
+                        Text("L\(n.line): “\(n.quote)”").font(.caption).foregroundStyle(.secondary).lineLimit(2)
+                    }
+                }
             }
         }
     }

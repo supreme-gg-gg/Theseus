@@ -14,7 +14,7 @@ ARGS   ?=
 ENVARG := $(if $(wildcard .env),--env-file "$(abspath .env)")
 
 .DEFAULT_GOAL := help
-.PHONY: help build test app release run open library replay score test-replay test-live test-live-phone test-live-long test-report icon clean
+.PHONY: help ios test-ios build test app release run open library replay score test-replay test-live test-live-phone test-live-long test-report icon clean
 
 help: ## List the targets
 	@grep -E '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*## "} {printf "  make %-15s %s\n", $$1, $$2}'

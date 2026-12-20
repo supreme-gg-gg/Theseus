@@ -66,7 +66,18 @@ extension Prompts {
     /// Node types the map model may use. ("evidence" nodes are gone: evidence is a badge on the claim.)
     static let mapNodeTypes = ["thread", "claim", "pro", "con", "question", "gap"]
 
-    static let mapEditSchema: [String: Any] = [
+    /// The live map step's schema, with `reasoning_flag` when reasoning notes are on.
+    static func mapEditSchema(reasoning: Bool) -> [String: Any] {
+        guard reasoning else { return mapEditSchema }
+        var s = mapEditSchema
+        var props = s["properties"] as? [String: Any] ?? [:]
+        props["reasoning_flag"] = reasoningFlagSchema
+        s["properties"] = props
+        s["required"] = (s["required"] as? [String] ?? []) + ["reasoning_flag"]
+        return s
+    }
+
+    private static let mapEditSchema: [String: Any] = [
         "type": "object",
         "additionalProperties": false,
         "required": ["route", "route_topic_id", "new_topic_id", "new_topic_label", "central_question", "current_node_id", "topic_summary", "ops"],
