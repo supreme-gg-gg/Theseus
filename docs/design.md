@@ -54,7 +54,7 @@ The phone runs the same engine with the short-chat profile (`EngineProfile.short
 
 | | Mac | iPhone |
 |---|---|---|
-| Layout | Map beside the cards | Portrait: the current topic with its latest 4 points (All points opens its outline), cards, then up to 3 earlier topics (Show all for the rest); the full map is in the chat's detail |
+| Layout | Map beside the cards | Portrait: the current topic with its latest 4 points (Show All Points opens its outline), cards, then up to 3 earlier topics (Show All for the rest); the full map is in the chat's detail |
 | Map step | about every 40 s | about every 20 s |
 | Unprompted cards | Balanced: every 30 s at most, 2 searches | Balanced: every 45 s at most, 1 search; cards stay until the chat ends |
 | Card model | Opus | Opus (Sonnet made a wrong card in the Dec 17 test) |

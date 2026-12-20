@@ -84,7 +84,7 @@ Don't bring these back:
 
 1. Run `make build`, `make ios` and `make test`.
 2. Take screenshots of every screen you touched, on **both** apps, in **light and dark**. No paid calls are needed:
-   - Mac: `build/Theseus.app/Contents/MacOS/Theseus --env-file <empty file> --library <temp dir> --open <copy of a run> --record-frames <dir> --appearance dark`, with `--show recap|outline|settings|ask` or `-showTranscript YES`. Stop it with `kill <pid>`, then check that `<dir>/crash.txt` doesn't exist. Toolbar glass can look blank in these pictures.
+   - Mac: `build/Theseus.app/Contents/MacOS/Theseus --env-file <empty file> --library <temp dir> --open <copy of a run> --record-frames <dir> --appearance dark`, with `--show recap|outline|settings|ask` or `-showTranscript YES`. Stop it with `kill <pid>`, then check that `<dir>/crash.txt` doesn't exist. The window is in the background, so its toolbar is drawn greyed out; that is how macOS shows any window that isn't in front.
    - iPhone: a debug build in the Simulator with `-showLive <run copy>`, `-openLatest recap|map|cards|transcript` or `-showSettings`, and `xcrun simctl ui <device> appearance dark`.
 3. Look at them critically: cramped text, uneven margins, cut-off words, things that don't line up, low contrast.
 4. Check the list in section 2 again, and say in your report what you saw on screen and what you only compiled.
