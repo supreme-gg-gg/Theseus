@@ -115,8 +115,9 @@ enum ReasoningRules {
         guard !headline.isEmpty, !detail.isEmpty, let kind = ReasoningKind(rawValue: clean(dto.kind)) else {
             return .dropped("incomplete note")
         }
-        guard Confidence(rawValue: clean(dto.confidence)) == .high else {
-            return .dropped("not high confidence (\(clean(dto.confidence))): “\(headline)”")
+        // Medium is fine: a note is a suggestion anyone can dismiss, unlike a card.
+        guard let confidence = Confidence(rawValue: clean(dto.confidence)), confidence != .low else {
+            return .dropped("low confidence: “\(headline)”")
         }
         guard dto.hinges_on_misheard_word != true else { return .dropped("hinges on a word or number that may be misheard") }
 
@@ -124,7 +125,7 @@ enum ReasoningRules {
         guard let found = find(clean(dto.quote), near: dto.line, in: lines) else { return .dropped("quote not in the transcript: “\(clean(dto.quote))”") }
         let speaker = lines.first { $0.n == found }?.speaker
         var note = ReasoningNote(id: "note-" + UUID().uuidString.prefix(8).lowercased(), createdAt: now, kind: kind,
-                                 headline: headline, detail: detail, quote: unquoted(clean(dto.quote)), line: found, speaker: speaker)
+                                 headline: headline, detail: detail, quote: unquoted(clean(dto.quote)), line: found, speaker: speaker, confidence: confidence)
 
         var quotes = [note.quote]
         if kind == .contradiction {

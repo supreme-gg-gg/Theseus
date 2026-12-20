@@ -38,8 +38,11 @@ final class ReasoningRulesTests: XCTestCase {
         XCTAssertEqual(n?.kicker, "Reasoning · Correlation as causation")
     }
 
-    func testNeedsHighConfidenceAndAYes() {
-        XCTAssertNil(note(dto { $0.confidence = "medium" }))
+    func testNeedsAYesAndMoreThanLowConfidence() {
+        XCTAssertEqual(note(dto())?.confidence, .high)
+        XCTAssertEqual(note(dto { $0.confidence = "medium" })?.confidence, .medium)
+        XCTAssertNil(note(dto { $0.confidence = "low" }))
+        XCTAssertNil(note(dto { $0.confidence = "medium"; $0.quote = "Crime dropped because of the law" }), "the other rules still apply")
         XCTAssertNil(note(dto { $0.confidence = nil }))
         XCTAssertNil(note(dto { $0.show = false }))
         XCTAssertNil(note(dto { $0.detail = " " }))
@@ -52,8 +55,8 @@ final class ReasoningRulesTests: XCTestCase {
         let no = try JSONDecoder().decode(ReasoningNoteDTO.self, from: Data(#"{"show":false,"reason":"Only an opinion."}"#.utf8))
         XCTAssertEqual(no.reason, "Only an opinion.")
         XCTAssertEqual(ReasoningRules.note(from: no, lines: talk, existing: [], at: Date()), .dropped("the reviewer said no"))
-        let unsure = ReasoningRules.note(from: dto { $0.confidence = "medium" }, lines: talk, existing: [], at: Date())
-        XCTAssertEqual(unsure, .dropped("not high confidence (medium): “Assumes the drop was caused by the law”"))
+        let unsure = ReasoningRules.note(from: dto { $0.confidence = "low" }, lines: talk, existing: [], at: Date())
+        XCTAssertEqual(unsure, .dropped("low confidence: “Assumes the drop was caused by the law”"))
     }
 
     // MARK: Quotes
