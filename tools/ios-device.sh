@@ -39,8 +39,15 @@ fi
 [ -n "$IPHONE" ] || { echo "No single iPhone found on a cable. Plug it in, unlock it, tap Trust if asked, and run this again."; exit 2; }
 
 echo "Building for $IPHONE (team $TEAM)…"
-xcodebuild -project iOS/Theseus.xcodeproj -scheme Theseus -destination 'generic/platform=iOS' -derivedDataPath "$DD" \
-  -allowProvisioningUpdates DEVELOPMENT_TEAM="$TEAM" build -quiet
+build() {
+  xcodebuild -project iOS/Theseus.xcodeproj -scheme Theseus -destination 'generic/platform=iOS' -derivedDataPath "$DD" \
+    DEVELOPMENT_TEAM="$TEAM" build -quiet "$@"
+}
+# Signing needs the Apple account only when the saved profile is missing or has expired.
+if ! build; then
+  echo "Trying again with your Apple account, in case the signing needs renewing…"
+  build -allowProvisioningUpdates || { echo "The build failed. If the errors above are about signing or your account: Xcode > Settings > Accounts, sign in again, then rerun."; exit 1; }
+fi
 APP="$DD/Build/Products/Debug-iphoneos/Theseus.app"
 UNTIL=$(security cms -D -i "$APP/embedded.mobileprovision" 2>/dev/null | plutil -extract ExpirationDate raw - || true)
 [ "${1:-}" = "--check" ] && { echo "Ready: $APP (opens until $UNTIL). Nothing was installed."; exit 0; }
