@@ -52,6 +52,7 @@ You need an iPhone on iOS 27, a Mac with Xcode 27, and a Claude API key. The app
 | **Past sessions**  | The sidebar lists them by day. Search, click to reopen, right-click to rename or delete.                                                                    |
 | **End (⇧⌘E)**      | Stops listening, finishes the map and shows the recap. Listen continues the session later.                                                                  |
 | **Recap (⌘R)**     | One screen per session: the central question, each topic with what was agreed, contested and open, and every checked claim. **Copy as Markdown** for notes. |
+| **Share** | In the recap, the Session menu, or by right-clicking a session: AirDrop the whole session to your iPhone or another Mac and continue it there. |
 
 Sessions are stored in `~/Documents/Theseus Sessions/`. Relaunching within 30 minutes of the last line carries on the same session; otherwise a new one starts, and pressing Listen on a past session continues it.
 
@@ -63,6 +64,7 @@ Sessions are stored in `~/Documents/Theseus Sessions/`. Relaunching within 30 mi
 | **Ask**            | Hold the Ask button and speak, or tap it to type.                                                                                |
 | **Card frequency** | Settings: Off, Quiet or Balanced.                                                                                                |
 | **Past chats**     | Home lists them by day, with search. Each opens on its recap, with Map, Cards and Transcript tabs; tap a speaker to rename them. |
+| **Share, Continue** | Share session sends the whole chat to your Mac with AirDrop. **Continue this chat** picks up any saved chat, including one sent from the Mac. |
 | **Interruptions**  | A call or Siri pauses listening; it resumes by itself, or tap **Resume**.                                                        |
 
 Chats are stored in the app's Documents folder (visible in the Files app).

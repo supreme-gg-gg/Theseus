@@ -55,13 +55,19 @@ Other phone behaviour: **Pause** stops the mic and the engine (no calls, nothing
 
 ## Speakers and live lines
 
-On the Mac, Settings → Microphones picks the input and the setup: **one shared microphone** (the default, for a Mac's built-in mic) with optional on-device speaker labels, or **a microphone for each person** on a multi-channel interface. Labels are prefixed to each line in prompts (`L12 [0:04:10] Ben: …`), so the map and cards can say who holds which position. The iPhone always listens with its own mic (even with AirPods connected, since a headset mic hears only its wearer) with on-device speaker labels. Labels stay with their voices across a pause or a microphone restart within a session, and start again from Speaker 1 in a new one. In continuous speech a line is cut at the last sentence end once it passes about 30 words, so cards and the map don't wait for a pause. When the audio input changes while listening (a headset plugged in, the default mic switched), the microphone restarts by itself; if it keeps changing, listening stops with an error.
+On the Mac, Settings → Microphones picks the input and the setup: **one shared microphone** (the default, for a Mac's built-in mic) with optional on-device speaker labels, or **a microphone for each person** on a multi-channel interface. Labels are prefixed to each line in prompts (`L12 [0:04:10] Ben: …`), so the map and cards can say who holds which position. The iPhone always listens with its own mic (even with AirPods connected, since a headset mic hears only its wearer) with on-device speaker labels. Labels stay with their voices across a pause or a microphone restart within a session, and start again from Speaker 1 in a new one; a saved session that is continued numbers new voices on from its last one. In continuous speech a line is cut at the last sentence end once it passes about 30 words, so cards and the map don't wait for a pause. When the audio input changes while listening (a headset plugged in, the default mic switched), the microphone restarts by itself; if it keeps changing, listening stops with an error.
 
 ## Past sessions and recap
 
 Every session saves itself as it goes, including a small `summary.json` index entry (title, date, length, card count, central question, topic names, plus the estimated cost and median card latency for tuning) and `usage.json` (tokens and cost per model). The sidebar reads only the summaries, so it stays fast with many sessions; sessions with no lines aren't listed. Reopening a session restores it as it ended, with every card shown; pressing Listen continues it, and its cards fade as usual from then on. On launch the Mac carries on the newest session if its last line was under 30 minutes ago, and otherwise starts a new one.
 
 The recap is built from the map and cards with no model call: central question, each topic with its summary and its agreed / contested / unresolved / unexplored points, outline topics never discussed, and every checked claim with its verdict and source. `Recap.swift` is shared by both apps. On the iPhone the recap is the first tab of each chat, next to Map, Cards and Transcript.
+
+### Moving a session between devices
+
+**Share** sends a whole session as one `.theseus` file (AirDrop, or any other way to send a file); opening it on the other device adds it to the library with its full transcript, cards and map, and Listen (Mac) or Continue this chat (iPhone) goes on from there. There is no sync: each hand-over is one file. A Mac session with something new in it is ended first, so the file holds its finished map. Sent back, a session updates the copy it came from. If both copies were continued separately, both are kept.
+
+After a break, speaker detection can't know the voices it heard before, so new voices are numbered on from the last one used ("Speaker 3") rather than risk putting words under someone else's name. Breaks of over 5 minutes don't count towards a session's length, and the phone's cost ceiling counts only what was spent since the session was opened there.
 
 ## Known limitations
 

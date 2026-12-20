@@ -28,5 +28,41 @@
     <string>Theseus listens to the discussion so it can research claims and map the argument.</string>
     <key>NSSpeechRecognitionUsageDescription</key>
     <string>Theseus transcribes the discussion on this Mac to research what you talk about and hear "Hey Theseus".</string>
+    <key>UTExportedTypeDeclarations</key>
+    <array>
+        <dict>
+            <key>UTTypeIdentifier</key>
+            <string>app.theseus.session</string>
+            <key>UTTypeDescription</key>
+            <string>Theseus Session</string>
+            <key>UTTypeConformsTo</key>
+            <array>
+                <string>public.data</string>
+                <string>public.content</string>
+            </array>
+            <key>UTTypeTagSpecification</key>
+            <dict>
+                <key>public.filename-extension</key>
+                <array>
+                    <string>theseus</string>
+                </array>
+            </dict>
+        </dict>
+    </array>
+    <key>CFBundleDocumentTypes</key>
+    <array>
+        <dict>
+            <key>CFBundleTypeName</key>
+            <string>Theseus Session</string>
+            <key>CFBundleTypeRole</key>
+            <string>Editor</string>
+            <key>LSHandlerRank</key>
+            <string>Owner</string>
+            <key>LSItemContentTypes</key>
+            <array>
+                <string>app.theseus.session</string>
+            </array>
+        </dict>
+    </array>
 </dict>
 </plist>
