@@ -89,7 +89,7 @@ struct NodeInspector: View {
     let close: () -> Void
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
+        VStack(alignment: .leading, spacing: Space.small) {
             HStack(alignment: .top) {
                 Text(node.label).font(.headline)
                 Spacer()
@@ -108,7 +108,7 @@ struct NodeInspector: View {
             let folded = session.map.folded(into: node.id)
             if !folded.isEmpty {
                 DisclosureGroup("\(folded.count) related point\(folded.count == 1 ? "" : "s") folded in") {
-                    VStack(alignment: .leading, spacing: 4) {
+                    VStack(alignment: .leading, spacing: Space.small) {
                         ForEach(folded) { f in
                             Text("• \(f.label)\(f.firstLine > 0 ? "  (L\(f.firstLine))" : "")")
                                 .font(.caption).foregroundStyle(.secondary)
@@ -128,7 +128,7 @@ struct NodeInspector: View {
                 Button {
                     session.ask("Check this claim: \(node.summary.isEmpty ? node.label : node.summary)")
                 } label: {
-                    Label("Check this claim", systemImage: "magnifyingglass")
+                    Label("Check This Claim", systemImage: "magnifyingglass")
                 }
             }
         }

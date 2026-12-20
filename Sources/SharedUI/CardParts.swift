@@ -26,6 +26,16 @@ struct UnverifiedLabel: View {
     }
 }
 
+/// Something went wrong: red symbol, plain words.
+struct ErrorLabel: View {
+    let text: String
+    var body: some View {
+        Label { Text(text) } icon: { Image(systemName: "xmark.octagon.fill").foregroundStyle(.red) }
+            .labelStyle(.symbolAndText)
+            .font(.footnote)
+    }
+}
+
 /// Where a claim stands: a coloured symbol and a plain word.
 struct StatusLabel: View {
     let status: ClaimStatus

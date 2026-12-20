@@ -46,7 +46,7 @@ struct SettingsView: View {
                     case .idle: EmptyView()
                     case .testing: HStack { ProgressView(); Text("Testing…").foregroundStyle(.secondary) }
                     case .ok: Label { Text("The key works.") } icon: { Image(systemName: "checkmark.circle.fill").foregroundStyle(.green) }
-                    case .failed(let e): Label { Text(e).font(.footnote) } icon: { Image(systemName: "xmark.octagon.fill").foregroundStyle(.red) }
+                    case .failed(let e): ErrorLabel(text: e)
                     }
                 } header: {
                     Text("Claude API Key")

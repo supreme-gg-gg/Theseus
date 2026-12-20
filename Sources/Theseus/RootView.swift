@@ -142,6 +142,7 @@ struct SessionView: View {
 
 struct LevelMeter: View {
     var level: Float
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     var body: some View {
         GeometryReader { g in
             ZStack(alignment: .leading) {
@@ -151,7 +152,7 @@ struct LevelMeter: View {
                 Capsule().fill(.primary.opacity(0.8)).frame(width: max(2, g.size.width * CGFloat(level)))
             }
         }
-        .animation(.linear(duration: 0.1), value: level)
+        .animation(.unlessReduced(reduceMotion, .linear(duration: 0.1)), value: level)
     }
 }
 
@@ -272,6 +273,7 @@ struct OutlineSheet: View {
             title = session.meta.title
         }
     }
+
     private func loadFile() {
         let p = NSOpenPanel()
         p.allowedContentTypes = [.plainText, .init(filenameExtension: "md") ?? .plainText]

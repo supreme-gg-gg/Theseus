@@ -508,21 +508,40 @@ final class AppModel: ObservableObject {
     }
 
     private func save(_ window: NSWindow, to url: URL) {
-        guard let view = window.contentView?.superview ?? window.contentView,
-              let rep = view.bitmapImageRepForCachingDisplay(in: view.bounds) else { return }
-        view.cacheDisplay(in: view.bounds, to: rep)
-        // Vibrant areas (sidebar, toolbar) come out see-through in a cached display; flatten onto the window's
+        // Corners, and vibrant areas in a cached display, come out see-through; flatten onto the window's
         // plain colour so every frame is opaque (a GIF made from them otherwise shows holes).
-        guard let cg = rep.cgImage,
-              let ctx = CGContext(data: nil, width: cg.width, height: cg.height, bitsPerComponent: 8, bytesPerRow: 0,
+        // Always the window's own size: while Mission Control shrinks the window, the window server's picture shrinks
+        // too, and frames of different sizes don't make a video.
+        let width = Int(window.frame.width * window.backingScaleFactor), height = Int(window.frame.height * window.backingScaleFactor)
+        guard let cg = composited(window) ?? cached(window),
+              let ctx = CGContext(data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: 0,
                                   space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue)
         else { return }
         let dark = window.effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
         ctx.setFillColor(CGColor(gray: dark ? 0.12 : 1, alpha: 1))
-        ctx.fill(CGRect(x: 0, y: 0, width: cg.width, height: cg.height))
-        ctx.draw(cg, in: CGRect(x: 0, y: 0, width: cg.width, height: cg.height))
+        let whole = CGRect(x: 0, y: 0, width: width, height: height)
+        ctx.fill(whole)
+        ctx.draw(cg, in: whole)
         guard let flat = ctx.makeImage(),
               let png = NSBitmapImageRep(cgImage: flat).representation(using: .png, properties: [:]) else { return }
         try? png.write(to: url)
+    }
+
+    /// The window as the window server draws it, glass and toolbar symbols included. An app may read its own windows
+    /// without the Screen Recording permission. The call is no longer in the SDK (its replacement, ScreenCaptureKit,
+    /// always needs the permission), so it is looked up by name; nil if a later system drops it.
+    private func composited(_ window: NSWindow) -> CGImage? {
+        typealias Capture = @convention(c) (CGRect, UInt32, UInt32, UInt32) -> Unmanaged<CGImage>?
+        guard let f = dlsym(UnsafeMutableRawPointer(bitPattern: -2), "CGWindowListCreateImage") else { return nil }
+        // kCGWindowListOptionIncludingWindow; kCGWindowImageBoundsIgnoreFraming | kCGWindowImageBestResolution
+        return unsafeBitCast(f, to: Capture.self)(.null, 1 << 3, UInt32(window.windowNumber), 1 | 1 << 3)?.takeRetainedValue()
+    }
+
+    /// The window's views drawn again: glass, and symbols on it, can be missing.
+    private func cached(_ window: NSWindow) -> CGImage? {
+        guard let view = window.contentView?.superview ?? window.contentView,
+              let rep = view.bitmapImageRepForCachingDisplay(in: view.bounds) else { return nil }
+        view.cacheDisplay(in: view.bounds, to: rep)
+        return rep.cgImage
     }
 }

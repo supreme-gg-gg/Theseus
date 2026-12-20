@@ -327,7 +327,7 @@ struct MapNodeView: View {
     private var notYet: Bool { node.type != .root && node.firstLine == 0 && node.type != .gap }
 
     var body: some View {
-        HStack(spacing: 6) {
+        HStack(spacing: Space.small) {
             RoundedRectangle(cornerRadius: 2).fill(tint).frame(width: 4)
             VStack(alignment: .leading, spacing: 1) {
                 Text(node.label)

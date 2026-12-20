@@ -92,7 +92,7 @@ struct RecapView: View {
     var body: some View {
         List {
             Section {
-                VStack(alignment: .leading, spacing: 6) {
+                VStack(alignment: .leading, spacing: Space.small) {
                     Text(recap.title).font(.title2.weight(.bold))
                     Text("\(recap.date.formatted(date: .abbreviated, time: .shortened)) · \(recap.stats)\(cost.map { $0 > 0 ? String(format: " · about $%.2f", $0) : "" } ?? "")")
                         .font(.subheadline).foregroundStyle(.secondary)
@@ -108,7 +108,7 @@ struct RecapView: View {
             }
             ForEach(recap.topics) { t in
                 Section {
-                    VStack(alignment: .leading, spacing: 6) {
+                    VStack(alignment: .leading, spacing: Space.small) {
                         HStack {
                             Text(t.label).font(.headline)
                             DriftLabel(drift: t.drift)
@@ -133,7 +133,7 @@ struct RecapView: View {
             if !recap.checked.isEmpty {
                 Section("Checked During the Talk") {
                     ForEach(recap.checked) { c in
-                        HStack(alignment: .firstTextBaseline, spacing: 8) {
+                        HStack(alignment: .firstTextBaseline, spacing: Space.small) {
                             Image(systemName: c.verdict.symbol ?? "info.circle.fill").foregroundStyle(c.verdict.color)
                             VStack(alignment: .leading, spacing: 3) {
                                 Text(c.headline).font(.subheadline.weight(.medium))
@@ -149,7 +149,7 @@ struct RecapView: View {
             if !recap.notes.isEmpty {
                 Section(Recap.notesTitle) {
                     ForEach(recap.notes) { n in
-                        HStack(alignment: .firstTextBaseline, spacing: 8) {
+                        HStack(alignment: .firstTextBaseline, spacing: Space.small) {
                             Image(systemName: ReasoningNote.symbol).foregroundStyle(Color.reasoning)
                             VStack(alignment: .leading, spacing: 3) {
                                 Text(n.headline).font(.subheadline.weight(.medium))
@@ -171,13 +171,13 @@ struct ContinueRow: View {
 
     var body: some View {
         if let p = app.setupProgress {
-            VStack(alignment: .leading, spacing: 6) {
+            VStack(alignment: .leading, spacing: Space.small) {
                 ProgressView(value: p.fraction)
                 Text("Getting ready: downloading \(p.what). This happens once.").font(.footnote).foregroundStyle(.secondary)
             }
         } else {
             Button { app.startListening(continuing: dir) } label: { Label("Continue This Chat", systemImage: "waveform") }
-            if let e = app.setupError { Text(e).font(.footnote).foregroundStyle(.red) }
+            if let e = app.setupError { ErrorLabel(text: e) }
         }
     }
 }
@@ -186,7 +186,7 @@ struct RecapPoint: View {
     var status: ClaimStatus
     var text: String
     var body: some View {
-        HStack(alignment: .firstTextBaseline, spacing: 6) {
+        HStack(alignment: .firstTextBaseline, spacing: Space.small) {
             Image(systemName: status.symbol).foregroundStyle(status.color).font(.caption).accessibilityLabel(status.title)
             Text(text).font(.footnote)
         }
@@ -293,7 +293,7 @@ struct TranscriptView: View {
     var body: some View {
         List(session.lines) { line in
             VStack(alignment: .leading, spacing: 2) {
-                HStack(spacing: 6) {
+                HStack(spacing: Space.small) {
                     if let sp = line.speaker {
                         Button(session.displayName(sp)) { renaming = sp; name = session.displayName(sp) }
                             .font(.caption.weight(.semibold))

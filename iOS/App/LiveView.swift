@@ -127,8 +127,13 @@ struct LiveView: View {
                 }
                 .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: Corner.card, style: .continuous))
                 if all.count > Self.topicsShown {
-                    Button(showAllTopics ? "Show Fewer" : "Show All \(all.count)") { showAllTopics.toggle() }
-                        .font(.footnote.weight(.medium))
+                    Button { showAllTopics.toggle() } label: {
+                        Text(showAllTopics ? "Show Fewer" : "Show All \(all.count)")
+                            .font(.footnote.weight(.medium))
+                            .frame(minHeight: 44)
+                            .contentShape(Rectangle())
+                            .padding(.vertical, -Space.small)
+                    }
                         .buttonStyle(.borderless)
                 }
             }
@@ -211,8 +216,9 @@ struct CurrentTopicPanel: View {
                     Button { openAll(t) } label: {
                         Text(points.count > Self.pointsShown ? "Show All \(points.count) Points" : "Show All Points")
                             .font(.footnote.weight(.medium))
-                            .frame(minHeight: 32, alignment: .bottom)
+                            .frame(minHeight: 44)
                             .contentShape(Rectangle())
+                            .padding(.vertical, -Space.small)   // a finger-sized target without a taller gap
                     }
                     .buttonStyle(.borderless)
                 }
@@ -245,7 +251,7 @@ struct PointRow: View {
     var flagged = false
 
     var body: some View {
-        HStack(alignment: .firstTextBaseline, spacing: 8) {
+        HStack(alignment: .firstTextBaseline, spacing: Space.small) {
             Image(systemName: symbol).foregroundStyle(color).font(.caption).frame(width: 16).accessibilityLabel(kind)
             Text(node.label).font(compact ? .footnote : .subheadline).lineLimit(compact ? 2 : nil)
             if flagged { ReasoningBadge() }

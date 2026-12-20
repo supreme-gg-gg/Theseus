@@ -13,7 +13,7 @@ struct TranscriptPanel: View {
             }
             ScrollViewReader { proxy in
                 ScrollView {
-                    LazyVStack(alignment: .leading, spacing: 6) {
+                    LazyVStack(alignment: .leading, spacing: Space.small) {
                         ForEach(session.lines) { line in
                             LineRow(line: line, start: session.meta.createdAt,
                                     speaker: line.speaker.map { session.displayName($0) }, speakerID: line.speaker,
@@ -58,7 +58,7 @@ struct LineRow: View {
     @State private var newName = ""
 
     var body: some View {
-        HStack(alignment: .firstTextBaseline, spacing: 6) {
+        HStack(alignment: .firstTextBaseline, spacing: Space.small) {
             Text("L\(line.n)")
                 .font(.caption2.monospacedDigit())
                 .foregroundStyle(.tertiary)
@@ -76,7 +76,7 @@ struct LineRow: View {
                                     .onSubmit { rename?(newName); renaming = false }
                                 Button("Rename") { rename?(newName); renaming = false }
                             }
-                            .padding(10)
+                            .padding(Space.medium)
                         }
                 }
                 Text(line.text)
@@ -143,7 +143,7 @@ struct SettingsView: View {
                 case nil: EmptyView()
                 case "": HStack { ProgressView().controlSize(.small); Text("Testing…").foregroundStyle(.secondary) }
                 case "ok": Label { Text("The key works.") } icon: { Image(systemName: "checkmark.circle.fill").foregroundStyle(.green) }
-                case let error?: Label { Text(error) } icon: { Image(systemName: "xmark.octagon.fill").foregroundStyle(.red) }
+                case let error?: ErrorLabel(text: error)
                 }
             } header: {
                 Text("Claude API Key")
@@ -177,7 +177,7 @@ struct SettingsView: View {
                 Toggle("Reasoning notes", isOn: $reasoningNotes)
                 Text("Points out a step in an argument that doesn’t seem to follow. A suggestion, not a checked fact: dismiss any you don’t find useful. Only shown when the menu beside Cards is set to Eager.")
                     .font(.caption).foregroundStyle(.secondary)
-                Text("Ask directly: say “Hey Theseus, …”, press ⌃⌥Space and speak, or type in the Ask box (⌘K).")
+                Text("Ask directly: say “Hey Theseus, …”, press ⌃⌥Space and speak, or type in the field under the cards (⌘K).")
                     .font(.caption).foregroundStyle(.secondary)
             }
             // DEV ONLY: model choice is for testing; remove for production (see DEVELOPER.md, "Developer-only UI").

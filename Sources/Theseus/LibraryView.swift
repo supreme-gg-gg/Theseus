@@ -101,7 +101,7 @@ struct SessionRow: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 3) {
             Text(summary.displayTitle).font(.body.weight(.medium)).lineLimit(2)
-            HStack(spacing: 6) {
+            HStack(spacing: Space.small) {
                 Text(summary.createdAt, format: .dateTime.month(.abbreviated).day().hour().minute())
                 if summary.minutes >= 1 { Text("· \(Int(summary.minutes.rounded())) min") }
                 if summary.cards > 0 { Text("· \(summary.cards) card\(summary.cards == 1 ? "" : "s")") }
@@ -142,10 +142,10 @@ struct RecapView: View {
                 .font(.callout).foregroundStyle(.secondary)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(20)
+            .padding(Space.large)
             Divider()
             ScrollView {
-                VStack(alignment: .leading, spacing: 22) {
+                VStack(alignment: .leading, spacing: Space.large) {
                     if !recap.centralQuestion.isEmpty && recap.centralQuestion != recap.title && recap.centralQuestion != "Discussion" {
                         Label(recap.centralQuestion, systemImage: "questionmark.circle")
                             .font(.headline)
@@ -155,8 +155,8 @@ struct RecapView: View {
                     }
                     ForEach(recap.topics) { t in topic(t) }
                     if !recap.notDiscussed.isEmpty {
-                        VStack(alignment: .leading, spacing: 6) {
-                            Text("Planned but not discussed").font(.headline)
+                        VStack(alignment: .leading, spacing: Space.small) {
+                            Text("Planned but Not Discussed").font(.headline)
                             ForEach(recap.notDiscussed, id: \.self) { Text("• \($0)").foregroundStyle(.secondary) }
                         }
                     }
@@ -164,7 +164,7 @@ struct RecapView: View {
                     if !recap.checked.isEmpty { checkedList }
                     if !recap.notes.isEmpty { notesList }
                 }
-                .padding(20)
+                .padding(Space.large)
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
             Divider()
@@ -177,7 +177,7 @@ struct RecapView: View {
                 Spacer()
                 Button("Done") { dismiss() }.keyboardShortcut(.defaultAction)
             }
-            .padding(20)
+            .padding(Space.large)
         }
         .frame(minWidth: 640, idealWidth: 720, minHeight: 520, idealHeight: 760)
     }
@@ -190,8 +190,8 @@ struct RecapView: View {
     }
 
     private func topic(_ t: Recap.Topic) -> some View {
-        VStack(alignment: .leading, spacing: 8) {
-            HStack(spacing: 8) {
+        VStack(alignment: .leading, spacing: Space.small) {
+            HStack(spacing: Space.small) {
                 Text(t.label).font(.title3.weight(.semibold))
                 DriftLabel(drift: t.drift)
                 Spacer()
@@ -220,10 +220,10 @@ struct RecapView: View {
     }
 
     private var notesList: some View {
-        VStack(alignment: .leading, spacing: 8) {
+        VStack(alignment: .leading, spacing: Space.small) {
             Text(Recap.notesTitle).font(.headline)
             ForEach(recap.notes) { n in
-                HStack(alignment: .firstTextBaseline, spacing: 8) {
+                HStack(alignment: .firstTextBaseline, spacing: Space.small) {
                     Image(systemName: ReasoningNote.symbol).foregroundStyle(Color.reasoning)
                     VStack(alignment: .leading, spacing: 2) {
                         Text(n.headline).font(.callout.weight(.medium))
@@ -235,10 +235,10 @@ struct RecapView: View {
     }
 
     private var checkedList: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Text("Checked during the talk").font(.headline)
+        VStack(alignment: .leading, spacing: Space.small) {
+            Text("Checked During the Talk").font(.headline)
             ForEach(recap.checked) { c in
-                HStack(alignment: .firstTextBaseline, spacing: 8) {
+                HStack(alignment: .firstTextBaseline, spacing: Space.small) {
                     Image(systemName: c.verdict.symbol ?? "info.circle.fill").foregroundStyle(c.verdict.color)
                     VStack(alignment: .leading, spacing: 2) {
                         Text(c.headline).font(.callout.weight(.medium))
@@ -246,7 +246,7 @@ struct RecapView: View {
                     }
                     Spacer()
                     if let u = c.url, let url = URL(string: u) {
-                        Link(destination: url) { Label("Open source", systemImage: "arrow.up.right.square").labelStyle(.iconOnly) }.help(u)
+                        Link(destination: url) { Label("Open Source", systemImage: "arrow.up.right.square").labelStyle(.iconOnly) }.help(u)
                     }
                 }
             }

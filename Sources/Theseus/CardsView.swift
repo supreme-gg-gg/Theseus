@@ -96,8 +96,9 @@ struct AskRow: View {
         VStack(alignment: .leading, spacing: Space.small) {
             HStack(spacing: Space.small) {
                 if armed {
-                    Label("Listening for your question…", systemImage: "ear").font(.subheadline.weight(.semibold))
-                        .foregroundStyle(.tint)
+                    Label { Text("Listening for your question…") } icon: { Image(systemName: "ear").foregroundStyle(.tint) }
+                        .labelStyle(.symbolAndText)
+                        .font(.subheadline.weight(.semibold))
                 } else {
                     StatusIndicator(session: session, transcriber: transcriber)
                 }
@@ -150,7 +151,7 @@ struct CardView: View {
                     .help(card.pinned ? "Unpin" : "Pin: keep on screen")
                     .opacity(hovering || card.pinned ? 1 : 0)
                     Button { session.dismiss(card.id) } label: { Label("Hide", systemImage: "eye.slash").labelStyle(.iconOnly) }
-                        .help("Hide (it stays under All cards)")
+                        .help("Hide (it stays under All Cards)")
                         .opacity(hovering ? 1 : 0)
                 }
             }
@@ -189,9 +190,9 @@ struct CardView: View {
                 }
             }
             if sourcesOpen {
-                VStack(alignment: .leading, spacing: 4) {
+                VStack(alignment: .leading, spacing: Space.small) {
                     ForEach(card.sources, id: \.url) { s in
-                        HStack(spacing: 5) {
+                        HStack(spacing: Space.small) {
                             Image(systemName: "link").foregroundStyle(.tertiary)
                             if let url = URL(string: s.url) {
                                 Link(s.title, destination: url).lineLimit(1).truncationMode(.tail).multilineTextAlignment(.leading)
