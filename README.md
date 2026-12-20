@@ -38,7 +38,7 @@ To try it without talking, open **Developer → Replay Transcript File…** and 
 
 You need an iPhone on iOS 27, a Mac with Xcode 27, and a Claude API key. The app isn't on the App Store: you build it onto your own phone.
 
-1. Open `iOS/Theseus.xcodeproj` in Xcode, pick your team under **Signing & Capabilities**, choose your iPhone and press Run. The first time, turn on **Developer Mode** on the phone (Settings → Privacy & Security).
+1. Open `iOS/Theseus.xcodeproj` in Xcode, pick your team under **Signing & Capabilities**, choose your iPhone and press Run. Later installs need only `make ios-device` with the phone on a cable. The first time, turn on **Developer Mode** on the phone (Settings → Privacy & Security).
 2. On the phone, open **Settings** in the app, paste your key and tap **Save**. It stays in the phone's Keychain.
 3. Tap **Listen**. The first time, the app downloads Apple's speech model and the speaker-label model (a progress bar shows), and iOS asks for the microphone. Keep the phone unlocked during a chat: with the screen locked it keeps transcribing, but cards and the map pause until you unlock it. If you switch to another app, cards arrive as notifications.
 

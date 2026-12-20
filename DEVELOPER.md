@@ -15,6 +15,7 @@ Everything goes through `make`. Run `make` alone to list the targets.
 | `make replay FILE=<file> [OUT=<dir>] [ARGS="…"]` | Replay a transcript or recording (below). |
 | `make score RUN=<dir> REF=<reference.md>` | Score a run's map against a reference tree (below). |
 | `make ios` | Build the iPhone app for the Simulator (below). |
+| `make ios-device` | Build, install and open the app on an iPhone connected by cable. Keeps its chats and API key. `tools/ios-device.sh --check` does everything but install. |
 | `make test-ios` / `make test-live-phone` | iPhone tests (see Testing). |
 | `make icon` | Rebuild `Resources/AppIcon.icns` from `Resources/Icon/AppIcon-1024.png`. |
 | `make clean` | Remove build outputs. Keeps `runs/`. |
