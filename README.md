@@ -28,27 +28,27 @@ make run
 
 This builds `build/Theseus.app` and opens it. Then:
 
-1. **Add your API key.** Open **Theseus → Settings… (⌘,)**, paste the key and click **Save to Keychain**. An `ant auth login` sign-in or `ANTHROPIC_API_KEY` in the environment also work.
+1. **Add your API key.** Open **Theseus → Settings… (⌘,)**, paste the key and click **Save and Test**. An `ant auth login` sign-in or `ANTHROPIC_API_KEY` in the environment also work.
 2. **Press Listen.** macOS asks for Microphone access the first time. Speech-to-text runs on your Mac, and the first run downloads Apple's English speech model.
 3. **Optionally paste an outline** with the **Outline** button. It sets the central question and makes the off-track judgement sharper.
 
-To try it without talking, open **Developer → Replay Transcript File…** and pick `samples/sample-discussion.txt`.
+To try it without talking, turn on **Show developer tools** in Settings, then open **Developer → Replay Transcript File…** and pick `samples/sample-discussion.txt`.
 
 ## Get started on the iPhone
 
 You need an iPhone on iOS 27, a Mac with Xcode 27, and a Claude API key. The app isn't on the App Store: you build it onto your own phone.
 
 1. Open `iOS/Theseus.xcodeproj` in Xcode, pick your team under **Signing & Capabilities**, choose your iPhone and press Run. Later installs need only `make ios-device` with the phone on a cable. The first time, turn on **Developer Mode** on the phone (Settings → Privacy & Security).
-2. On the phone, open **Settings** in the app, paste your key and tap **Save**. It stays in the phone's Keychain.
+2. On the phone, open **Settings** in the app, paste your key and tap **Save and Test**. It stays in the phone's Keychain.
 3. Tap **Listen**. The first time, the app downloads Apple's speech model and the speaker-label model (a progress bar shows), and iOS asks for the microphone. Keep the phone unlocked during a chat: with the screen locked it keeps transcribing, but cards and the map pause until you unlock it. If you switch to another app, cards arrive as notifications.
 
 ## Using it on the Mac
 
 |                    |                                                                                                                                                             |
 | ------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **Ask Theseus**    | Say "Hey Theseus, …", press **⌃⌥Space** and speak, or type in the Ask box (**⌘K**).                                                                         |
-| **Card frequency** | The picker in the toolbar: Off, Quiet, Balanced or Eager.                                                                                                   |
-| **Map**            | Drag to pan, pinch to zoom, **Fit** to see it all. Other topics fold to `+N`; click to open. Click a node for its summary, line and card.                   |
+| **Ask Theseus**    | Say "Hey Theseus, …", press **⌃⌥Space** and speak, or type in the field under the cards (**⌘K**).                                                                         |
+| **Card frequency** | The menu beside **Cards** (or in the Session menu): Off, Quiet, Balanced or Eager.                                                                                                   |
+| **Map**            | Drag to pan, pinch to zoom, **Zoom to Fit** (⌘0) to see it all. Other topics fold to `+N`; click to open. Click a node for its summary, line and card.                   |
 | **Past sessions**  | The sidebar lists them by day. Search, click to reopen, right-click to rename or delete.                                                                    |
 | **End (⇧⌘E)**      | Stops listening, finishes the map and shows the recap. Listen continues the session later.                                                                  |
 | **Recap (⌘R)**     | One screen per session: the central question, each topic with what was agreed, contested and open, and every checked claim. **Copy as Markdown** for notes. |
@@ -60,11 +60,11 @@ Sessions are stored in `~/Documents/Theseus Sessions/`. Relaunching within 30 mi
 
 |                    |                                                                                                                                  |
 | ------------------ | -------------------------------------------------------------------------------------------------------------------------------- |
-| **Live screen**    | The current topic on top with its latest points (**All points** opens the rest), cards newest first, then earlier topics. **Pause** stops the mic and the checking until **Resume**; **End** finishes the chat. |
-| **Ask**            | Hold the Ask button and speak, or tap it to type.                                                                                |
+| **Live screen**    | The current topic on top with its latest points (**Show All Points** opens the rest), cards newest first, then earlier topics. **Pause** stops the mic and the checking until **Resume**; **End** finishes the chat. |
+| **Ask**            | Hold the wide button and speak, or tap the keyboard button to type.                                                                                |
 | **Card frequency** | Settings: Off, Quiet or Balanced.                                                                                                |
 | **Past chats**     | Home lists them by day, with search. Each opens on its recap, with Map, Cards and Transcript tabs; tap a speaker to rename them. |
-| **Share, Continue** | Share session sends the whole chat to your Mac with AirDrop. **Continue this chat** picks up any saved chat, including one sent from the Mac. |
+| **Share, Continue** | **Share Session** sends the whole chat to your Mac with AirDrop. **Continue This Chat** picks up any saved chat, including one sent from the Mac. |
 | **Interruptions**  | A call or Siri pauses listening; it resumes by itself, or tap **Resume**.                                                        |
 
 Chats are stored in the app's Documents folder (visible in the Files app).

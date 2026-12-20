@@ -6,12 +6,12 @@ struct PhoneCardView: View {
     var card: Card
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
+        VStack(alignment: .leading, spacing: Space.small) {
             CardKicker(card: card)
             if let q = card.question {
                 Text("“\(q)”").font(.caption).foregroundStyle(.secondary).lineLimit(2)
             }
-            Text(card.headline).font(.body.weight(.semibold)).fixedSize(horizontal: false, vertical: true)
+            Text(card.headline).font(.headline).fixedSize(horizontal: false, vertical: true)
             if !card.detail.isEmpty {
                 Text(card.detail).font(.subheadline).foregroundStyle(.secondary).lineLimit(4)
             }
@@ -26,49 +26,22 @@ struct PhoneCardView: View {
                     .lineLimit(1)
             }
         }
-        .padding(12)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(card.isAnswer ? AnyShapeStyle(Color.accentColor.opacity(0.10)) : AnyShapeStyle(Color(.secondarySystemGroupedBackground)),
-                    in: RoundedRectangle(cornerRadius: 14))
-        .overlay(alignment: .leading) {
-            RoundedRectangle(cornerRadius: 2).fill(card.verdict.color).frame(width: 3).padding(.vertical, 12)
-        }
-        .contentShape(Rectangle())
-    }
-}
-
-/// The card's header, as on the Mac: the verdict's symbol and "Fact check · Supported" in its colour.
-struct CardKicker: View {
-    var card: Card
-    var body: some View {
-        HStack(spacing: 6) {
-            Image(systemName: card.symbol)
-            Text(card.kicker)
-            Spacer(minLength: 0)
-        }
-        .font(.caption.weight(.semibold))
-        .foregroundStyle(card.verdict.color)
-    }
-}
-
-/// The Mac's low-confidence warning.
-struct UnverifiedLabel: View {
-    var body: some View {
-        Label(Card.unverifiedNote, systemImage: "exclamationmark.triangle.fill")
-            .font(.caption.weight(.semibold))
-            .foregroundStyle(.orange)
+        .multilineTextAlignment(.leading)
+        .cardFrame(card)
     }
 }
 
 struct CardDetailView: View {
     var card: Card
+    /// Hides the card from the live chat; nil after the chat.
+    var hide: ((String) -> Void)? = nil
     @Environment(\.dismiss) private var dismiss
 
     var body: some View {
         NavigationStack {
             List {
                 Section {
-                    VStack(alignment: .leading, spacing: 8) {
+                    VStack(alignment: .leading, spacing: Space.small) {
                         CardKicker(card: card)
                         if let q = card.question {
                             Text("“\(q)”").font(.subheadline).foregroundStyle(.secondary)
@@ -102,29 +75,13 @@ struct CardDetailView: View {
                 }
             }
             .navigationBarTitleDisplayMode(.inline)
-            .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
+            .toolbar {
+                if let hide {
+                    ToolbarItem(placement: .cancellationAction) { Button("Hide") { hide(card.id); dismiss() } }
+                }
+                ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } }
+            }
         }
         .presentationDetents([.medium, .large])
-    }
-}
-
-/// A card on its way: what is being checked or answered, before there is anything to show.
-struct PendingCardView: View {
-    var title: String
-    var text: String
-
-    var body: some View {
-        HStack(alignment: .firstTextBaseline, spacing: 8) {
-            ProgressView().controlSize(.small)
-            VStack(alignment: .leading, spacing: 2) {
-                Text(title).font(.caption.weight(.semibold)).foregroundStyle(.secondary)
-                Text(text).font(.subheadline).foregroundStyle(.secondary).lineLimit(2)
-            }
-            Spacer(minLength: 0)
-        }
-        .padding(12)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Color(.secondarySystemGroupedBackground).opacity(0.6), in: RoundedRectangle(cornerRadius: 14))
-        .overlay(RoundedRectangle(cornerRadius: 14).strokeBorder(Color.secondary.opacity(0.2), style: StrokeStyle(lineWidth: 1, dash: [4, 3])))
     }
 }

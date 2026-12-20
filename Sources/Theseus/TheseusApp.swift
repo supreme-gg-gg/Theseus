@@ -7,6 +7,7 @@ import UniformTypeIdentifiers
 enum Entry {
     static func main() {
         if CLI.runIfRequested() { return }
+        TestLaunch.prepare()
         TheseusApp.main()
     }
 }
@@ -14,6 +15,8 @@ enum Entry {
 struct TheseusApp: App {
     @NSApplicationDelegateAdaptor(AppDelegate.self) private var delegate
     @StateObject private var app = AppModel()
+    @AppStorage("showTranscript") private var showTranscript = false
+    @AppStorage("showDeveloper") private var showDeveloper = false
 
     var body: some Scene {
         WindowGroup("Theseus") {
@@ -38,37 +41,55 @@ struct TheseusApp: App {
                     }
                 }
             }
+            CommandGroup(before: .sidebar) {
+                Button(showTranscript ? "Hide Transcript" : "Show Transcript") { showTranscript.toggle() }
+                    .keyboardShortcut("t", modifiers: [.command, .control])
+                Divider()
+                Button("Zoom In") { app.mapZoom.send(.in) }.keyboardShortcut("+", modifiers: [.command])
+                Button("Zoom Out") { app.mapZoom.send(.out) }.keyboardShortcut("-", modifiers: [.command])
+                Button("Zoom to Fit") { app.mapZoom.send(.fit) }.keyboardShortcut("0", modifiers: [.command])
+                Divider()
+            }
             CommandMenu("Session") {
                 Button("Recap") { app.showRecapRequest += 1 }
                     .keyboardShortcut("r", modifiers: [.command])
-                Button("Start / Pause Listening") { app.toggleListening() }
+                Button("Outline…") { app.showOutlineRequest += 1 }
+                    .keyboardShortcut("o", modifiers: [.command, .option])
+                Divider()
+                Button(app.isListening ? "Pause Listening" : "Start Listening") { app.toggleListening() }
                     .keyboardShortcut("l", modifiers: [.command])
                 Button("End Session") { app.end() }
                     .keyboardShortcut("e", modifiers: [.command, .shift])
                     .disabled(!app.canEnd)
                 Button(app.needsEndToShare ? "End and Share…" : "Share Session…") { app.shareOpenSession() }
                     .disabled(app.ending || app.session.lines.isEmpty)
+                Divider()
+                CardFrequencyPicker(session: app.session)
                 Button("Ask Theseus…") { app.focusAskRequest += 1 }
                     .keyboardShortcut("k", modifiers: [.command])
-                Button("Listen for a Question (⌃⌥Space)") { app.hotkeyPressed() }
+                // The global hotkey takes this shortcut first; the menu shows it.
+                Button("Ask Out Loud") { app.hotkeyPressed() }
+                    .keyboardShortcut(.space, modifiers: [.control, .option])
             }
-            // DEV ONLY: remove this menu for production (see README, "Developer-only UI").
-            CommandMenu("Developer") {
-                Button("Open Run Folder…") { app.pickRunFolder() }
-                    .keyboardShortcut("o", modifiers: [.command, .shift])
-                Button("Replay Transcript File…") { app.pickTranscriptForReplay() }
-                Button("Replay Audio File…") { app.pickAudioForReplay() }
-                Picker("Replay Speed", selection: $app.replaySpeed) {
-                    Text("1×").tag(1.0); Text("2×").tag(2.0); Text("4×").tag(4.0); Text("8×").tag(8.0)
+            // DEV ONLY: remove this menu for production (see DEVELOPER.md, "Developer-only UI"). Off unless turned on in Settings.
+            if showDeveloper {
+                CommandMenu("Developer") {
+                    Button("Open Run Folder…") { app.pickRunFolder() }
+                        .keyboardShortcut("o", modifiers: [.command, .shift])
+                    Button("Replay Transcript File…") { app.pickTranscriptForReplay() }
+                    Button("Replay Audio File…") { app.pickAudioForReplay() }
+                    Picker("Replay Speed", selection: $app.replaySpeed) {
+                        Text("1×").tag(1.0); Text("2×").tag(2.0); Text("4×").tag(4.0); Text("8×").tag(8.0)
+                    }
+                    Button("Stop Replay") { app.stopReplay() }
+                    Divider()
+                    Button("Show Estimated Cost") {
+                        let a = NSAlert()
+                        a.messageText = String(format: "Estimated cost so far: $%.2f", app.session.estimatedCost)
+                        a.runModal()
+                    }
+                    Button("Reveal Session Folder in Finder") { NSWorkspace.shared.activateFileViewerSelecting([app.session.dir]) }
                 }
-                Button("Stop Replay") { app.stopReplay() }
-                Divider()
-                Button("Show Estimated Cost") {
-                    let a = NSAlert()
-                    a.messageText = String(format: "Estimated cost so far: $%.2f", app.session.estimatedCost)
-                    a.runModal()
-                }
-                Button("Reveal Session Folder in Finder") { NSWorkspace.shared.activateFileViewerSelecting([app.session.dir]) }
             }
         }
         Settings { SettingsView() }
@@ -78,8 +99,16 @@ struct TheseusApp: App {
 final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationDidFinishLaunching(_ notification: Notification) {
         // Needed when launched as a bare SwiftPM executable rather than a bundle.
-        NSApp.setActivationPolicy(.regular)
-        NSApp.activate(ignoringOtherApps: true)
+        NSApp.setActivationPolicy(TestLaunch.isOn ? .accessory : .regular)
+        if TestLaunch.isOn {
+            NSApp.windows.forEach { $0.orderBack(nil) }   // behind whatever the person at the Mac is doing
+        } else {
+            NSApp.activate(ignoringOtherApps: true)
+        }
+        // `--appearance light|dark`, for screenshots whatever the Mac is set to.
+        if let i = CommandLine.arguments.firstIndex(of: "--appearance"), i + 1 < CommandLine.arguments.count {
+            NSApp.appearance = NSAppearance(named: CommandLine.arguments[i + 1] == "dark" ? .darkAqua : .aqua)
+        }
     }
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { true }
 }
@@ -91,6 +120,10 @@ final class AppModel: ObservableObject {
     let transcriber = Transcriber()
     @Published var focusAskRequest = 0
     @Published var showRecapRequest = 0
+    @Published var showOutlineRequest = 0
+    enum MapZoom { case `in`, out, fit }
+    /// View > Zoom In, Zoom Out, Zoom to Fit.
+    let mapZoom = PassthroughSubject<MapZoom, Never>()
     @Published private(set) var replayingTranscript = false
     /// End was pressed: running calls land, then the map gets its final pass.
     @Published private(set) var ending = false
@@ -151,9 +184,7 @@ final class AppModel: ObservableObject {
         transcriber.objectWillChange.sink { [weak self] _ in self?.objectWillChange.send() }.store(in: &cancellables)
         // `--record-frames <dir>` saves a PNG of the window twice a second (stitched into a video with
         // ffmpeg). An app may capture its own window without the Screen Recording permission.
-        if let i = CommandLine.arguments.firstIndex(of: "--record-frames"), i + 1 < CommandLine.arguments.count {
-            FrameRecorder.shared.start(dir: URL(fileURLWithPath: CommandLine.arguments[i + 1]))
-        }
+        if let dir = TestLaunch.framesDir { FrameRecorder.shared.start(dir: dir) }
         // `--playback <run folder>` shows a saved run as it happened, for demo recordings with no API calls
         // (`--playback-speed N`, default 2). Pair it with `--record-frames`.
         if let i = args.firstIndex(of: "--playback"), i + 1 < args.count {
@@ -468,22 +499,49 @@ final class AppModel: ObservableObject {
     }
 
     private func snap(_ dir: URL) {
-        guard let window = NSApp.windows.first(where: { $0.isVisible && $0.contentView != nil && $0.frame.width > 600 }),
-              let view = window.contentView?.superview ?? window.contentView,
-              let rep = view.bitmapImageRepForCachingDisplay(in: view.bounds) else { return }
-        view.cacheDisplay(in: view.bounds, to: rep)
-        // Vibrant areas (sidebar, toolbar) come out see-through in a cached display; flatten onto white so
-        // every frame is opaque (a GIF made from them otherwise shows holes).
-        guard let cg = rep.cgImage,
-              let ctx = CGContext(data: nil, width: cg.width, height: cg.height, bitsPerComponent: 8, bytesPerRow: 0,
+        let windows = NSApp.windows.filter { $0.isVisible && $0.contentView != nil && $0.frame.width > 400 }
+        guard let main = windows.first(where: { !$0.isSheet && $0.frame.width > 600 }) else { return }
+        n += 1
+        save(main, to: dir.appendingPathComponent(String(format: "f%05d.png", n)))
+        // A sheet or the Settings window, when one is open: always the latest state, beside the numbered frames.
+        for (i, w) in windows.filter({ $0 !== main }).enumerated() { save(w, to: dir.appendingPathComponent("panel-\(i + 1).png")) }
+    }
+
+    private func save(_ window: NSWindow, to url: URL) {
+        // Corners, and vibrant areas in a cached display, come out see-through; flatten onto the window's
+        // plain colour so every frame is opaque (a GIF made from them otherwise shows holes).
+        // Always the window's own size: while Mission Control shrinks the window, the window server's picture shrinks
+        // too, and frames of different sizes don't make a video.
+        let width = Int(window.frame.width * window.backingScaleFactor), height = Int(window.frame.height * window.backingScaleFactor)
+        guard let cg = composited(window) ?? cached(window),
+              let ctx = CGContext(data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: 0,
                                   space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue)
         else { return }
-        ctx.setFillColor(CGColor(gray: 1, alpha: 1))
-        ctx.fill(CGRect(x: 0, y: 0, width: cg.width, height: cg.height))
-        ctx.draw(cg, in: CGRect(x: 0, y: 0, width: cg.width, height: cg.height))
+        let dark = window.effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
+        ctx.setFillColor(CGColor(gray: dark ? 0.12 : 1, alpha: 1))
+        let whole = CGRect(x: 0, y: 0, width: width, height: height)
+        ctx.fill(whole)
+        ctx.draw(cg, in: whole)
         guard let flat = ctx.makeImage(),
               let png = NSBitmapImageRep(cgImage: flat).representation(using: .png, properties: [:]) else { return }
-        n += 1
-        try? png.write(to: dir.appendingPathComponent(String(format: "f%05d.png", n)))
+        try? png.write(to: url)
+    }
+
+    /// The window as the window server draws it, glass and toolbar symbols included. An app may read its own windows
+    /// without the Screen Recording permission. The call is no longer in the SDK (its replacement, ScreenCaptureKit,
+    /// always needs the permission), so it is looked up by name; nil if a later system drops it.
+    private func composited(_ window: NSWindow) -> CGImage? {
+        typealias Capture = @convention(c) (CGRect, UInt32, UInt32, UInt32) -> Unmanaged<CGImage>?
+        guard let f = dlsym(UnsafeMutableRawPointer(bitPattern: -2), "CGWindowListCreateImage") else { return nil }
+        // kCGWindowListOptionIncludingWindow; kCGWindowImageBoundsIgnoreFraming | kCGWindowImageBestResolution
+        return unsafeBitCast(f, to: Capture.self)(.null, 1 << 3, UInt32(window.windowNumber), 1 | 1 << 3)?.takeRetainedValue()
+    }
+
+    /// The window's views drawn again: glass, and symbols on it, can be missing.
+    private func cached(_ window: NSWindow) -> CGImage? {
+        guard let view = window.contentView?.superview ?? window.contentView,
+              let rep = view.bitmapImageRepForCachingDisplay(in: view.bounds) else { return nil }
+        view.cacheDisplay(in: view.bounds, to: rep)
+        return rep.cgImage
     }
 }

@@ -6,6 +6,7 @@ struct SettingsView: View {
     @Environment(\.dismiss) private var dismiss
     @AppStorage("cardFrequency") private var frequency = CardFrequency.balanced.rawValue
     @State private var key = ""
+    @State private var confirmRemove = false
     @State private var testState: TestState = .idle
 
     enum TestState: Equatable { case idle, testing, ok, failed(String) }
@@ -19,18 +20,21 @@ struct SettingsView: View {
                 Section {
                     if app.hasKey && key.isEmpty {
                         LabeledContent("API key", value: keySource)
-                        Button("Test key") { Task { await test() } }
-                        Button("Remove key", role: .destructive) {
+                        Button("Test Key") { Task { await test() } }
+                        Button("Remove Key…", role: .destructive) { confirmRemove = true }
+                        .confirmationDialog("Remove the saved API key?", isPresented: $confirmRemove, titleVisibility: .visible) {
+                        Button("Remove Key", role: .destructive) {
                             Keychain.saveKey("", account: Keychain.anthropicAccount)
                             app.refreshKey()
                             testState = .idle
+                        }
                         }
                     } else {
                         SecureField("Paste your Claude API key", text: $key)
                             .textContentType(.password)
                             .autocorrectionDisabled()
                             .textInputAutocapitalization(.never)
-                        Button("Save and test") {
+                        Button("Save and Test") {
                             Keychain.saveKey(key, account: Keychain.anthropicAccount)
                             key = ""
                             app.refreshKey()
@@ -41,22 +45,19 @@ struct SettingsView: View {
                     switch testState {
                     case .idle: EmptyView()
                     case .testing: HStack { ProgressView(); Text("Testing…").foregroundStyle(.secondary) }
-                    case .ok: Label("The key works.", systemImage: "checkmark.circle.fill").foregroundStyle(.green)
-                    case .failed(let e): Label(e, systemImage: "xmark.octagon.fill").foregroundStyle(.red).font(.footnote)
+                    case .ok: Label { Text("The key works.") } icon: { Image(systemName: "checkmark.circle.fill").foregroundStyle(.green) }
+                    case .failed(let e): ErrorLabel(text: e)
                     }
                 } header: {
-                    Text("Claude API key")
+                    Text("Claude API Key")
                 } footer: {
-                    Text("Create one at console.anthropic.com. It is kept in this phone's Keychain and only sent to the Claude API.")
+                    Text("Create one at [console.anthropic.com](https://console.anthropic.com/settings/keys). It is kept in this phone's Keychain and only sent to the Claude API.")
                 }
 
                 Section {
-                    Picker("Cards", selection: $frequency) {
+                    Picker("Card Frequency", selection: $frequency) {
                         ForEach(CardFrequency.allCases) { Text($0.title).tag($0.rawValue) }
                     }
-                    .pickerStyle(.segmented)
-                } header: {
-                    Text("Card frequency")
                 } footer: {
                     Text("Balanced: at most one card every 45 seconds. Quiet: fewer. Off: only answers to questions you ask.")
                 }

@@ -101,7 +101,7 @@ struct SessionRow: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 3) {
             Text(summary.displayTitle).font(.body.weight(.medium)).lineLimit(2)
-            HStack(spacing: 6) {
+            HStack(spacing: Space.small) {
                 Text(summary.createdAt, format: .dateTime.month(.abbreviated).day().hour().minute())
                 if summary.minutes >= 1 { Text("· \(Int(summary.minutes.rounded())) min") }
                 if summary.cards > 0 { Text("· \(summary.cards) card\(summary.cards == 1 ? "" : "s")") }
@@ -132,32 +132,20 @@ struct RecapView: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            HStack(alignment: .firstTextBaseline) {
-                VStack(alignment: .leading, spacing: 4) {
-                    Text(recap.title).font(.title2.weight(.semibold)).lineLimit(2)
-                    HStack(spacing: 6) {
-                        Text(recap.date, format: .dateTime.weekday(.wide).month().day().hour().minute())
-                        Text("· \(recap.stats)")
-                        if let cost, cost > 0 { Text(String(format: "· about $%.2f", cost)) }
-                    }
-                    .font(.callout).foregroundStyle(.secondary)
+            VStack(alignment: .leading, spacing: Space.small) {
+                Text(recap.title).font(.title2.weight(.semibold)).lineLimit(2)
+                HStack(spacing: Space.small) {
+                    Text(recap.date, format: .dateTime.weekday(.wide).month().day().hour().minute())
+                    Text("· \(recap.stats)")
+                    if let cost, cost > 0 { Text(String(format: "· about $%.2f", cost)) }
                 }
-                Spacer()
-                Button {
-                    NSPasteboard.general.clearContents()
-                    NSPasteboard.general.setString(recap.markdown, forType: .string)
-                    copied = true
-                } label: { Label(copied ? "Copied" : "Copy as Markdown", systemImage: copied ? "checkmark" : "doc.on.doc") }
-                if let share {
-                    Button { share() } label: { Label(shareTitle, systemImage: "square.and.arrow.up") }
-                        .help("Send the whole session to your iPhone or another Mac, to continue it there")
-                }
-                Button("Done") { dismiss() }.keyboardShortcut(.defaultAction)
+                .font(.callout).foregroundStyle(.secondary)
             }
-            .padding(20)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(Space.large)
             Divider()
             ScrollView {
-                VStack(alignment: .leading, spacing: 22) {
+                VStack(alignment: .leading, spacing: Space.large) {
                     if !recap.centralQuestion.isEmpty && recap.centralQuestion != recap.title && recap.centralQuestion != "Discussion" {
                         Label(recap.centralQuestion, systemImage: "questionmark.circle")
                             .font(.headline)
@@ -167,8 +155,8 @@ struct RecapView: View {
                     }
                     ForEach(recap.topics) { t in topic(t) }
                     if !recap.notDiscussed.isEmpty {
-                        VStack(alignment: .leading, spacing: 6) {
-                            Text("Planned but not discussed").font(.headline)
+                        VStack(alignment: .leading, spacing: Space.small) {
+                            Text("Planned but Not Discussed").font(.headline)
                             ForEach(recap.notDiscussed, id: \.self) { Text("• \($0)").foregroundStyle(.secondary) }
                         }
                     }
@@ -176,22 +164,36 @@ struct RecapView: View {
                     if !recap.checked.isEmpty { checkedList }
                     if !recap.notes.isEmpty { notesList }
                 }
-                .padding(20)
+                .padding(Space.large)
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
+            Divider()
+            HStack {
+                Button(action: copy) { Label(copied ? "Copied" : "Copy as Markdown", systemImage: copied ? "checkmark" : "doc.on.doc") }
+                if let share {
+                    Button { share() } label: { Label(shareTitle, systemImage: "square.and.arrow.up") }
+                        .help("Send the whole session to your iPhone or another Mac, to continue it there")
+                }
+                Spacer()
+                Button("Done") { dismiss() }.keyboardShortcut(.defaultAction)
+            }
+            .padding(Space.large)
         }
         .frame(minWidth: 640, idealWidth: 720, minHeight: 520, idealHeight: 760)
     }
 
+    private func copy() {
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString(recap.markdown, forType: .string)
+        copied = true
+        Task { try? await Task.sleep(for: .seconds(2)); copied = false }
+    }
+
     private func topic(_ t: Recap.Topic) -> some View {
-        VStack(alignment: .leading, spacing: 8) {
-            HStack(spacing: 8) {
+        VStack(alignment: .leading, spacing: Space.small) {
+            HStack(spacing: Space.small) {
                 Text(t.label).font(.title3.weight(.semibold))
-                if t.drift != .onTrack {
-                    Text(t.drift == .tangent ? "Tangent" : "Off track")
-                        .font(.caption).padding(.horizontal, 6).padding(.vertical, 2)
-                        .background(Capsule().fill(Color.orange.opacity(0.18)))
-                }
+                DriftLabel(drift: t.drift)
                 Spacer()
                 Text("from L\(t.firstLine)").font(.caption).foregroundStyle(.secondary)
                     .help("Where this topic started in the transcript")
@@ -202,26 +204,26 @@ struct RecapView: View {
             bullets(.unresolved, t.open)
             bullets(.notExplored, t.gaps)
         }
-        .padding(14)
+        .padding(Space.large)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(RoundedRectangle(cornerRadius: 10).fill(Color.secondary.opacity(0.07)))
+        .background(.quinary, in: RoundedRectangle(cornerRadius: Corner.card, style: .continuous))
     }
 
     @ViewBuilder
     private func bullets(_ status: ClaimStatus, _ items: [String]) -> some View {
         if !items.isEmpty {
             VStack(alignment: .leading, spacing: 3) {
-                Label(status.title, systemImage: status.symbol).font(.caption.weight(.semibold)).foregroundStyle(status.color)
+                StatusLabel(status: status).font(.caption.weight(.semibold))
                 ForEach(items, id: \.self) { Text($0).font(.callout).padding(.leading, 20) }
             }
         }
     }
 
     private var notesList: some View {
-        VStack(alignment: .leading, spacing: 8) {
+        VStack(alignment: .leading, spacing: Space.small) {
             Text(Recap.notesTitle).font(.headline)
             ForEach(recap.notes) { n in
-                HStack(alignment: .firstTextBaseline, spacing: 8) {
+                HStack(alignment: .firstTextBaseline, spacing: Space.small) {
                     Image(systemName: ReasoningNote.symbol).foregroundStyle(Color.reasoning)
                     VStack(alignment: .leading, spacing: 2) {
                         Text(n.headline).font(.callout.weight(.medium))
@@ -233,10 +235,10 @@ struct RecapView: View {
     }
 
     private var checkedList: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Text("Checked during the talk").font(.headline)
+        VStack(alignment: .leading, spacing: Space.small) {
+            Text("Checked During the Talk").font(.headline)
             ForEach(recap.checked) { c in
-                HStack(alignment: .firstTextBaseline, spacing: 8) {
+                HStack(alignment: .firstTextBaseline, spacing: Space.small) {
                     Image(systemName: c.verdict.symbol ?? "info.circle.fill").foregroundStyle(c.verdict.color)
                     VStack(alignment: .leading, spacing: 2) {
                         Text(c.headline).font(.callout.weight(.medium))
@@ -244,7 +246,7 @@ struct RecapView: View {
                     }
                     Spacer()
                     if let u = c.url, let url = URL(string: u) {
-                        Link(destination: url) { Image(systemName: "arrow.up.right.square") }.help(u)
+                        Link(destination: url) { Label("Open Source", systemImage: "arrow.up.right.square").labelStyle(.iconOnly) }.help(u)
                     }
                 }
             }

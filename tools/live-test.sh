@@ -42,24 +42,25 @@ open -n "$APP" --args --env-file "$WORK/.env" --library "$WORK/library" \
 PID=""
 for _ in $(seq 1 30); do PID=$(pgrep -f -- "--record-frames $WORK/frames" || true); [ -n "$PID" ] && break; sleep 1; done
 [ -n "$PID" ] || { echo "The app did not start"; exit 1; }
+# SIGTERM asks the app to quit; it forces itself out after 5 s, so this never leaves a crash report.
 quit() { kill "$PID" 2>/dev/null || true; rm -f "$WORK/.env"; }
 trap quit EXIT
 # Wait for the first window snapshot, then give the speech model a few seconds to start listening
 # (--listen starts it about 1 s after launch).
-for _ in $(seq 1 60); do [ -n "$(ls "$WORK/frames" 2>/dev/null | head -1)" ] && break; sleep 1; done
+for _ in $(seq 1 60); do [ -n "$(ls "$WORK/frames" 2>/dev/null | grep '^f[0-9]' | head -1)" ] && break; sleep 1; done
 [ -d "$WORK/frames" ] || { echo "The app opened no window in 60 s. A macOS permission prompt may be waiting on screen (Microphone): allow it, then run again."; exit 1; }
 sleep 8
-OFFSET=$(python3 -c "import os; print(len(os.listdir('$WORK/frames')) * 0.5)")
+OFFSET=$(python3 -c "import os; print(sum(f.startswith('f') for f in os.listdir('$WORK/frames')) * 0.5)")
 echo "Playing into $DEVICE (audio starts ${OFFSET} s into the recording)"
 sox -q "$OUT/clip.wav" -t coreaudio "$DEVICE"
-kill -0 "$PID" 2>/dev/null || { echo "The app quit during the clip"; exit 1; }
+kill -0 "$PID" 2>/dev/null || { echo "The app quit during the clip"; cat "$WORK/frames/crash.txt" 2>/dev/null; exit 1; }
 sleep "$TAIL"
 quit; trap - EXIT
 sleep 2
 mv "$WORK/library" "$WORK/frames" "$OUT/"
 rmdir "$WORK" 2>/dev/null || true
 
-FRAMES=$(ls "$OUT/frames" | wc -l | tr -d ' ')
+FRAMES=$(ls "$OUT/frames" | grep -c '^f[0-9]' || true)
 echo "Recorded $FRAMES frames"
 ffmpeg -nostdin -hide_banner -loglevel error -y -framerate 2 -i "$OUT/frames/f%05d.png" \
     -itsoffset "$OFFSET" -i "$OUT/clip.wav" -map 0:v -map 1:a \

@@ -1,7 +1,7 @@
 import SwiftUI
 
-/// Live: portrait, cards first. Top to bottom: status bar, the current topic, the cards (newest on top),
-/// earlier topics as a short list, and the Ask button.
+/// Live: portrait, cards first. Top to bottom: the time and state with Pause and End in the toolbar, the current
+/// topic, the cards (newest on top), earlier topics as a short list, and Ask in a bar at the bottom.
 struct LiveView: View {
     @EnvironmentObject var app: PhoneModel
     @ObservedObject var session: Session
@@ -10,32 +10,49 @@ struct LiveView: View {
     @State private var typing = false
     @State private var showAllTopics = false
     private static let topicsShown = 3
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
-        VStack(spacing: 0) {
-            LiveTopBar(session: session)
+        NavigationStack {
             ScrollView {
-                VStack(alignment: .leading, spacing: 14) {
+                VStack(alignment: .leading, spacing: Space.large) {
                     if let banner { BannerView(text: banner.text, symbol: banner.symbol) }
                     CurrentTopicPanel(map: session.map, lines: session.lines.count, flagged: flagged) { openTopic = $0 }
                     cardsSection
                     topicsSection
                 }
-                .padding(.horizontal, 16)
-                .padding(.vertical, 12)
+                .padding(Space.large)
             }
-            AskBar(session: session, typing: $typing)
+            .background(Color(.systemGroupedBackground))
+            .scrollEdgeEffectStyle(.hard, for: .bottom)   // cards scroll under Ask without showing through its words
+            .safeAreaBar(edge: .bottom) { AskBar(session: session, typing: $typing) }
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar { toolbar }
         }
-        .background(Color(.systemGroupedBackground))
-        .sheet(item: $openCard) { CardDetailView(card: $0) }
+        .sheet(item: $openCard) { CardDetailView(card: $0) { session.dismiss($0) } }
         .sheet(item: $openTopic) { TopicOutlineView(map: session.map, topic: $0, flagged: flagged) }
         .sheet(isPresented: $typing) { TypeQuestionView(session: session) }
         .overlay {
             if app.ending {
                 ProgressView("Writing the recap…")
-                    .padding(24)
-                    .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 14))
+                    .padding(Space.large * 1.5)
+                    .background(.regularMaterial, in: RoundedRectangle(cornerRadius: Corner.card, style: .continuous))
             }
+        }
+    }
+
+    @ToolbarContentBuilder private var toolbar: some ToolbarContent {
+        ToolbarItem(placement: .topBarLeading) {
+            if app.canResume {
+                Button { app.resumeListening() } label: { Label("Resume", systemImage: "play.fill") }
+            } else {
+                Button { app.pause() } label: { Label("Pause", systemImage: "pause.fill") }
+                    .disabled(app.ending || !app.isListening)
+            }
+        }
+        ToolbarItem(placement: .principal) { LiveStatus(session: session) }
+        ToolbarItem(placement: .topBarTrailing) {
+            Button("End") { app.end() }.disabled(app.ending)
         }
     }
 
@@ -58,23 +75,27 @@ struct LiveView: View {
 
     @ViewBuilder private var cardsSection: some View {
         let cards = visibleCards
-        VStack(alignment: .leading, spacing: 8) {
-            SectionLabel(text: "Cards", trailing: nil)
-            ForEach(session.pendingQuestions, id: \.self) { q in PendingCardView(title: "Answering", text: q) }
-            if let claim = session.checkingClaim { PendingCardView(title: "Checking", text: claim) }
+        VStack(alignment: .leading, spacing: Space.medium) {
+            SectionLabel(text: "Cards")
+            ForEach(session.pendingQuestions, id: \.self) { q in PendingCard(title: "Answering", text: q) }
+            if let claim = session.checkingClaim { PendingCard(title: "Checking", text: claim) }
             if cards.isEmpty && session.pendingQuestions.isEmpty && session.checkingClaim == nil {
-                Text(session.meta.proactivity == .off
-                     ? "Cards are off. Hold Ask to ask a question."
-                     : "Cards appear here when something said is worth checking.")
-                    .font(.subheadline)
-                    .foregroundStyle(.secondary)
-                    .padding(.vertical, 6)
+                VStack(alignment: .leading, spacing: Space.small) {
+                    Text(session.meta.proactivity == .off
+                         ? "Cards are off. Hold the button below to ask a question."
+                         : "Cards appear here when something said is worth checking.")
+                    Text("\(app.isListening ? PhoneAudio.inputName.map { "Listening with \($0). " } ?? "" : "")Only text is kept, never audio.")
+                        .font(.footnote)
+                }
+                .font(.subheadline)
+                .foregroundStyle(.secondary)
             }
             ForEach(cards) { item in
                 Group {
                     switch item {
                     case .card(let card):
-                        PhoneCardView(card: card).onTapGesture { openCard = card }
+                        Button { openCard = card } label: { PhoneCardView(card: card) }
+                            .buttonStyle(.pressable)
                             .contextMenu {
                                 Button { session.dismiss(card.id) } label: { Label("Hide", systemImage: "eye.slash") }
                             }
@@ -85,7 +106,7 @@ struct LiveView: View {
                     .transition(.move(edge: .top).combined(with: .opacity))
             }
         }
-        .animation(.snappy, value: cards.map(\.id))
+        .animation(.unlessReduced(reduceMotion, .snappy), value: cards.map(\.id))
     }
 
     @ViewBuilder private var topicsSection: some View {
@@ -95,19 +116,24 @@ struct LiveView: View {
             .sorted { $0.firstLine > $1.firstLine }
         let topics = showAllTopics ? all : Array(all.prefix(Self.topicsShown))
         if !all.isEmpty {
-            VStack(alignment: .leading, spacing: 8) {
-                SectionLabel(text: "Earlier topics", trailing: nil)
+            VStack(alignment: .leading, spacing: Space.medium) {
+                SectionLabel(text: "Earlier Topics")
                 VStack(spacing: 0) {
                     ForEach(topics) { t in
                         Button { openTopic = t } label: { TopicRow(map: session.map, topic: t) }
-                            .buttonStyle(.plain)
-                        if t.id != topics.last?.id { Divider().padding(.leading, 12) }
+                            .buttonStyle(.pressable)
+                        if t.id != topics.last?.id { Divider().padding(.leading, Space.medium) }
                     }
                 }
-                .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 12))
+                .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: Corner.card, style: .continuous))
                 if all.count > Self.topicsShown {
-                    Button(showAllTopics ? "Show fewer" : "Show all \(all.count)") { showAllTopics.toggle() }
-                        .font(.footnote.weight(.medium))
+                    Button { showAllTopics.toggle() } label: {
+                        Text(showAllTopics ? "Show Fewer" : "Show All \(all.count)")
+                            .font(.footnote.weight(.medium))
+                            .frame(minHeight: 44)
+                            .contentShape(Rectangle())
+                            .padding(.vertical, -Space.small)
+                    }
                         .buttonStyle(.borderless)
                 }
             }
@@ -115,49 +141,23 @@ struct LiveView: View {
     }
 }
 
-struct LiveTopBar: View {
+/// The toolbar's title: how long the chat has run, and whether the mic is on.
+struct LiveStatus: View {
     @EnvironmentObject var app: PhoneModel
     @ObservedObject var session: Session
 
     var body: some View {
-        VStack(spacing: 4) {
-            HStack(spacing: 10) {
-                TimelineView(.periodic(from: .now, by: 1)) { ctx in
-                    Text(elapsed(ctx.date)).font(.headline.monospacedDigit())
-                }
-                HStack(spacing: 6) {
-                    Circle().fill(app.isListening ? Color.red : Color.secondary)
-                        .frame(width: 9, height: 9)
-                        .opacity(app.isListening ? 1 : 0.5)
-                    Text(app.isListening ? "Listening" : "Paused").font(.subheadline).foregroundStyle(.secondary)
-                }
-                Spacer()
-                if app.canResume {
-                    Button { app.resumeListening() } label: { Label("Resume", systemImage: "play.fill") }
-                        .buttonStyle(.bordered)
-                } else {
-                    Button { app.pause() } label: { Label("Pause", systemImage: "pause.fill") }
-                        .buttonStyle(.bordered)
-                        .disabled(app.ending || !app.isListening)
-                }
-                Button("End") { app.end() }
-                    .buttonStyle(.borderedProminent)
-                    .tint(.red)
-                    .disabled(app.ending)
+        VStack(spacing: 0) {
+            TimelineView(.periodic(from: .now, by: 1)) { ctx in
+                Text(elapsed(ctx.date)).font(.headline.monospacedDigit())
             }
-            .labelStyle(.titleAndIcon)
-            Text(caption)
-                .font(.caption2)
-                .foregroundStyle(.secondary)
+            Label { Text(app.isListening ? "Listening" : "Paused").foregroundStyle(.secondary) } icon: {
+                Image(systemName: app.isListening ? "waveform" : "pause.fill").foregroundStyle(app.isListening ? Color.green : .secondary)
+            }
+            .labelStyle(.symbolAndText)
+            .font(.caption)
         }
-        .padding(.horizontal, 16)
-        .padding(.vertical, 8)
-        .background(.bar)
-    }
-
-    private var caption: String {
-        if app.paused { return "Paused: the mic is off and nothing is checked until you resume." }
-        return "Theseus is listening\(PhoneAudio.inputName.map { " with \($0)" } ?? ""). Only text is kept, never audio."
+        .accessibilityElement(children: .combine)
     }
 
     private func elapsed(_ now: Date) -> String {
@@ -170,18 +170,8 @@ struct LiveTopBar: View {
 
 struct SectionLabel: View {
     var text: String
-    var trailing: String?
     var body: some View {
-        HStack {
-            Text(text.uppercased()).font(.caption.weight(.semibold)).foregroundStyle(.secondary)
-            Spacer()
-            if let trailing {
-                HStack(spacing: 4) {
-                    ProgressView().controlSize(.mini)
-                    Text(trailing).font(.caption).foregroundStyle(.secondary)
-                }
-            }
-        }
+        Text(text).font(.headline).accessibilityAddTraits(.isHeader)
     }
 }
 
@@ -189,11 +179,12 @@ struct BannerView: View {
     var text: String
     var symbol: String
     var body: some View {
-        Label(text, systemImage: symbol)
+        Label { Text(text) } icon: { Image(systemName: symbol).foregroundStyle(.orange) }
+            .labelStyle(.symbolAndText)
             .font(.footnote)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(10)
-            .background(Color.orange.opacity(0.15), in: RoundedRectangle(cornerRadius: 10))
+            .padding(Space.medium)
+            .background(Color.cardBackground, in: RoundedRectangle(cornerRadius: Corner.card, style: .continuous))
     }
 }
 
@@ -209,25 +200,25 @@ struct CurrentTopicPanel: View {
     static let pointsShown = 4
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            SectionLabel(text: "Now", trailing: nil)
+        VStack(alignment: .leading, spacing: Space.small) {
+            Text("Now").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
             if let id = map.activeTopic, let t = map.node(id) {
                 Text(t.label).font(.title3.weight(.semibold))
-                if !t.summary.isEmpty {
-                    Text(t.summary).font(.subheadline).foregroundStyle(.secondary).lineLimit(2)
-                }
                 let points = map.points(in: id)
+                if !t.summary.isEmpty {
+                    Text(t.summary).font(.subheadline).foregroundStyle(.secondary).lineLimit(points.isEmpty ? 3 : 1)
+                }
                 if !points.isEmpty {
-                    VStack(alignment: .leading, spacing: 6) {
+                    VStack(alignment: .leading, spacing: Space.small) {
                         ForEach(points.suffix(Self.pointsShown), id: \.id) { PointRow(node: $0, compact: true, flagged: flagged.contains($0.id)) }
                     }
                     .padding(.top, 2)
                     Button { openAll(t) } label: {
-                        HStack(spacing: 4) {
-                            Text(points.count > Self.pointsShown ? "All \(points.count) points" : "All points")
-                            Image(systemName: "chevron.right").font(.caption2.weight(.semibold))
-                        }
-                        .font(.footnote.weight(.medium))
+                        Text(points.count > Self.pointsShown ? "Show All \(points.count) Points" : "Show All Points")
+                            .font(.footnote.weight(.medium))
+                            .frame(minHeight: 44)
+                            .contentShape(Rectangle())
+                            .padding(.vertical, -Space.small)   // a finger-sized target without a taller gap
                     }
                     .buttonStyle(.borderless)
                 }
@@ -236,13 +227,10 @@ struct CurrentTopicPanel: View {
                     .font(.subheadline)
                     .foregroundStyle(.secondary)
             }
-            if !map.centralQuestion.isEmpty && map.centralQuestion != "Discussion" {
-                Text(map.centralQuestion).font(.caption).foregroundStyle(.tertiary).lineLimit(2)
-            }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(14)
-        .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 14))
+        .padding(Space.large)
+        .background(Color.cardBackground, in: RoundedRectangle(cornerRadius: Corner.card, style: .continuous))
     }
 }
 
@@ -263,26 +251,30 @@ struct PointRow: View {
     var flagged = false
 
     var body: some View {
-        HStack(alignment: .firstTextBaseline, spacing: 8) {
-            Image(systemName: symbol).foregroundStyle(color).font(.caption).frame(width: 16)
+        HStack(alignment: .firstTextBaseline, spacing: Space.small) {
+            Image(systemName: symbol).foregroundStyle(color).font(.caption).frame(width: 16).accessibilityLabel(kind)
             Text(node.label).font(compact ? .footnote : .subheadline).lineLimit(compact ? 2 : nil)
             if flagged { ReasoningBadge() }
-            if let tag {
-                Spacer(minLength: 4)
-                Text(tag.text)
-                    .font(.caption2.weight(.medium))
-                    .padding(.horizontal, 6).padding(.vertical, 2)
-                    .background(tag.color.opacity(0.15), in: Capsule())
-                    .foregroundStyle(tag.color)
-                    .fixedSize()
+            if let status {
+                Spacer(minLength: Space.small)
+                StatusLabel(status: status).font(.caption).fixedSize()
             }
         }
     }
 
     /// Claims carry where the sides stand; an unjudged claim and other kinds carry none.
-    private var tag: (text: String, color: Color)? {
-        guard node.type == .claim, let status = ClaimStatus(node.status) else { return nil }
-        return (status.title, status.color)
+    private var status: ClaimStatus? { node.type == .claim ? ClaimStatus(node.status) : nil }
+
+    /// What VoiceOver says for the symbol.
+    private var kind: String {
+        switch node.type {
+        case .pro: return "For"
+        case .con: return "Against"
+        case .evidence: return "Evidence"
+        case .question: return "Question"
+        case .gap: return "Not raised yet"
+        default: return "Point"
+        }
     }
 
     private var symbol: String {
@@ -308,17 +300,17 @@ struct TopicRow: View {
     var topic: MapNode
 
     var body: some View {
-        HStack(alignment: .top, spacing: 10) {
-            Circle().fill(statusColor).frame(width: 8, height: 8).padding(.top, 6)
+        HStack(alignment: .firstTextBaseline, spacing: Space.medium) {
+            Image(systemName: statusSymbol).foregroundStyle(statusColor).font(.subheadline).frame(width: 18).accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 2) {
                 Text(topic.label).font(.subheadline.weight(.medium)).foregroundStyle(.primary)
                 Text(subtitle).font(.caption).foregroundStyle(.secondary).lineLimit(2)
             }
             Spacer(minLength: 0)
-            Image(systemName: "chevron.right").font(.caption).foregroundStyle(.tertiary).padding(.top, 4)
+            Image(systemName: "chevron.right").font(.caption).foregroundStyle(.tertiary).accessibilityHidden(true)
         }
-        .padding(.horizontal, 12)
-        .padding(.vertical, 10)
+        .padding(Space.medium)
+        .frame(minHeight: 44)
         .contentShape(Rectangle())
     }
 
@@ -327,6 +319,11 @@ struct TopicRow: View {
     private var statusWord: String {
         if topic.drift == .tangent { return "Tangent" }
         return status?.title ?? "Discussed"
+    }
+
+    private var statusSymbol: String {
+        if topic.drift == .tangent { return "arrow.triangle.branch" }
+        return status?.symbol ?? "text.bubble"
     }
 
     private var statusColor: Color {
@@ -376,42 +373,86 @@ struct TopicOutlineView: View {
 
 // MARK: Ask
 
-/// Hold to ask out loud (the next thing said is the question); tap to type one.
+/// Hold the wide button and speak; the next thing said is the question. The keyboard button types one.
 struct AskBar: View {
     @EnvironmentObject var app: PhoneModel
     @ObservedObject var session: Session
     @Binding var typing: Bool
-    @GestureState private var holding = false
+    @State private var holding = false
+    @State private var hold: Task<Void, Never>?
+    @State private var letGoAt = Date.distantPast
+
+    private var active: Bool { holding || session.askArmedUntil != nil }
 
     var body: some View {
-        let armed = session.askArmedUntil != nil
-        HStack(spacing: 10) {
-            Label(holding ? "Ask now… then let go" : armed ? "Listening for your question…" : "Hold to ask", systemImage: "mic.fill")
-                .font(.body.weight(.semibold))
-                .frame(maxWidth: .infinity)
-                .padding(.vertical, 14)
-                .background((armed || holding ? Color.accentColor : Color(.tertiarySystemFill)), in: Capsule())
-                .foregroundStyle(armed || holding ? Color.white : Color.primary)
-                .gesture(
-                    LongPressGesture(minimumDuration: 0.25)
-                        .sequenced(before: DragGesture(minimumDistance: 0))
-                        .updating($holding) { value, state, _ in
-                            if case .second(true, _) = value { state = true }
-                        }
-                        .onChanged { value in
-                            if case .second(true, _) = value, session.askArmedUntil == nil { app.armQuestion() }
-                        }
-                        .onEnded { _ in app.releaseQuestion() }
-                )
-                .simultaneousGesture(TapGesture().onEnded { typing = true })
-                .accessibilityLabel("Ask")
-                .accessibilityHint("Hold and speak a question, or tap to type one")
+        HStack(spacing: Space.medium) {
+            // A quick tap (or VoiceOver) listens for the next line without holding.
+            Button { if !holding, Date().timeIntervalSince(letGoAt) > 0.3 { app.armQuestion() } } label: {
+                Label(holding ? "Ask, Then Let Go" : active ? "Listening for Your Question…" : "Hold to Ask", systemImage: active ? "waveform" : "mic.fill")
+                    .font(.body.weight(.semibold))
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.8)
+            }
+            .buttonStyle(HoldButtonStyle(active: active, pressed: pressed))
+            .accessibilityLabel(active ? "Listening for your question" : "Ask out loud")
+            .accessibilityHint("The next thing you say is the question")
+
+            Button { typing = true } label: {
+                Label("Type a Question", systemImage: "keyboard").labelStyle(.iconOnly)
+                    .font(.body.weight(.semibold))
+                    .frame(width: 52, height: 52)
+                    .contentShape(Circle())
+            }
+            .buttonStyle(.plain)
+            .glassEffect(.regular.interactive(), in: .circle)
         }
-        .padding(.horizontal, 16)
-        .padding(.vertical, 10)
-        .background(.bar)
+        .padding(.horizontal, Space.large)
+        .padding(.vertical, Space.small)
+        .disabled(app.ending)
         .sensoryFeedback(.impact(weight: .light), trigger: holding)
     }
+
+    private func pressed(_ down: Bool) {
+        hold?.cancel()
+        if down {
+            hold = Task { @MainActor in
+                try? await Task.sleep(for: .seconds(0.25))
+                guard !Task.isCancelled else { return }
+                holding = true
+                app.armQuestion()
+            }
+        } else if holding {
+            holding = false
+            letGoAt = Date()
+            app.releaseQuestion()
+        }
+    }
+}
+
+/// A full-width glass capsule that reports press and release.
+private struct HoldButtonStyle: ButtonStyle {
+    let active: Bool
+    let pressed: (Bool) -> Void
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .foregroundStyle(active ? Color.white : .primary)
+            .frame(maxWidth: .infinity, minHeight: 52)
+            .contentShape(Capsule())
+            .glassEffect(active ? .regular.tint(.accentColor).interactive() : .regular.interactive(), in: .capsule)
+            .onChange(of: configuration.isPressed) { _, down in pressed(down) }
+    }
+}
+
+/// Content that is itself a button (a card, a row): dims while pressed.
+struct PressableStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label.opacity(configuration.isPressed ? 0.6 : 1)
+    }
+}
+
+extension ButtonStyle where Self == PressableStyle {
+    static var pressable: PressableStyle { .init() }
 }
 
 struct TypeQuestionView: View {

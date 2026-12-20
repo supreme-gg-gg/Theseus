@@ -36,15 +36,14 @@ struct HomeView: View {
                     }
                 }
             }
-            .navigationTitle("Theseus")
+            .navigationTitle("Chats")
             .searchable(text: $query, prompt: "Search titles, topics, transcripts")
             .navigationDestination(for: SessionSummary.self) { s in
                 SessionDetailView(summary: s).id("\(s.path) \(app.recapRequests)")
             }
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {
-                    Button { app.settingsReason = nil; app.showSettings = true } label: { Image(systemName: "gearshape") }
-                        .accessibilityLabel("Settings")
+                    Button { app.settingsReason = nil; app.showSettings = true } label: { Label("Settings", systemImage: "gearshape") }
                 }
             }
             .onChange(of: app.recapFor) { _, s in
@@ -97,39 +96,35 @@ struct ListenButton: View {
     @EnvironmentObject var app: PhoneModel
 
     var body: some View {
-        VStack(spacing: 12) {
+        VStack(spacing: Space.medium) {
             Button { app.startListening() } label: {
                 Image(systemName: "waveform")
-                    .font(.system(size: 44, weight: .semibold))
+                    .font(.largeTitle.weight(.semibold)).imageScale(.large)
                     .foregroundStyle(.white)
                     .frame(width: 132, height: 132)
                     .background(Circle().fill(Color.accentColor.gradient))
                     .shadow(color: Color.accentColor.opacity(0.35), radius: 14, y: 6)
             }
-            .buttonStyle(.plain)
+            .buttonStyle(.pressable)
             .disabled(app.setupProgress != nil)
             .accessibilityLabel("Listen")
             Text("Listen").font(.title3.weight(.semibold))
             if let p = app.setupProgress {
-                VStack(spacing: 6) {
+                VStack(spacing: Space.small) {
                     ProgressView(value: p.fraction)
                     Text("Getting ready: downloading \(p.what). This happens once.")
                         .font(.footnote).foregroundStyle(.secondary)
                 }
-                .padding(.horizontal, 48)
+                .padding(.horizontal, Space.large * 3)
             } else if let e = app.setupError {
-                Text(e)
-                    .font(.footnote)
-                    .foregroundStyle(.red)
-                    .multilineTextAlignment(.center)
-                    .padding(.horizontal, 32)
+                ErrorLabel(text: e).padding(.horizontal, Space.large * 2)
             } else {
                 Text(app.hasKey ? "Tap when the conversation starts. Only text is kept, never audio."
                                 : "Add your Claude API key in Settings first.")
                     .font(.footnote)
                     .foregroundStyle(.secondary)
                     .multilineTextAlignment(.center)
-                    .padding(.horizontal, 32)
+                    .padding(.horizontal, Space.large * 2)
             }
         }
     }
@@ -141,7 +136,7 @@ struct SessionRow: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 3) {
             Text(summary.displayTitle).font(.body.weight(.medium)).lineLimit(2)
-            HStack(spacing: 6) {
+            HStack(spacing: Space.small) {
                 Text(summary.createdAt.formatted(date: .omitted, time: .shortened))
                 Text("·")
                 Text("\(max(1, Int(summary.minutes.rounded()))) min")

@@ -29,7 +29,9 @@ App launch flags (after `open build/Theseus.app --args`):
 - `--open <session dir>` opens a session or run folder. `--library <dir>` uses another folder as the session library.
 - `--env-file <path>` takes the API key from a `.env` file and never reads the Keychain. The make targets pass it when `.env` exists, so rebuilt apps don't trigger Keychain prompts.
 - `--input-device "<name>"` listens to another input (a USB interface, or the BlackHole loopback for test audio). `--listen` starts listening on launch. `--input-file <audio>` feeds a recording into the live speech path instead of the mic (`--input-speed N`).
-- `--record-frames <dir>` saves a PNG of the window twice a second, for scripted demo videos. `-showTranscript YES` opens the transcript panel.
+- `--record-frames <dir>` saves a PNG of the window as it looks on screen twice a second (no Screen Recording permission needed; the window is in the background, so its toolbar is greyed out), for scripted demo videos, tests and screenshots (an open sheet or Settings goes to `panel-1.png`). `-showTranscript YES` opens the transcript panel.
+- With `--record-frames` the app counts as a **test launch** (`TestLaunch.swift`): it stays in the background without taking focus, doesn't offer to reopen windows, quits cleanly on `kill <pid>` (forced after 5 s if it is stuck), and writes a crash to `<dir>/crash.txt` and exits instead of showing "Theseus quit unexpectedly". Use it for every scripted launch, and check for `crash.txt` afterwards.
+- `--show recap|outline|settings|ask` opens that on launch, and `--appearance light|dark` sets the look, for screenshots.
 - `--playback <run folder>` shows a saved run as if it were happening: its lines, cards and map edits arrive at their recorded times (`--playback-speed N`, default 2). Frames are saved opaque, and the GIF uses no transparency, so it shows the same in every viewer, with no API calls and no microphone. Use it with `--record-frames` for the README GIF:
 
   ```bash
@@ -175,7 +177,7 @@ The map and card design is in [docs/design.md](docs/design.md).
 
 ## Code layout
 
-`Sources/TheseusCore/` is the engine, shared by the Mac and iPhone apps (no AppKit or UIKit). `Sources/SharedUI/` is SwiftUI shared by both (the map canvas). `Sources/Theseus/` is the Mac app and CLI; `iOS/App/` is the iPhone app.
+`Sources/TheseusCore/` is the engine, shared by the Mac and iPhone apps (no AppKit or UIKit). `Sources/SharedUI/` is SwiftUI shared by both (the map canvas, the parts of a card, colours and spacing). `Sources/Theseus/` is the Mac app and CLI; `iOS/App/` is the iPhone app.
 
 | File | What it does |
 |---|---|
@@ -197,11 +199,13 @@ The map and card design is in [docs/design.md](docs/design.md).
 | `SharedUI/ReasoningViews.swift` | The reasoning note and its map badge, and the merged card and note column, for both apps. |
 | `iOS/App/` | The iPhone app: Home and library, Live, recap and session detail, Settings, audio session and the debug replay input. |
 | `RootView.swift`, `CardsView.swift`, `TranscriptPanel.swift`, `TheseusApp.swift` | Window, toolbar, cards, transcript, Settings, menus. |
+| `TestLaunch.swift` | How the app behaves when a script runs it (`--record-frames`). |
 | `Support.swift` | The Mac's global hotkey. |
 | `Tests/TheseusTests/` | Offline unit tests (`make test`). |
 
 ## Developer-only UI (remove before a real release)
 
+- **Settings → Show developer tools** (off by default) shows the two below.
 - The **Developer** menu: open run folder, replay transcript or audio file, replay speed, estimated cost, reveal session folder.
-- **Settings → Developer: models**.
+- The model fields in **Settings → Developer**.
 - Typed input in the transcript panel, if the panel stays at all.
