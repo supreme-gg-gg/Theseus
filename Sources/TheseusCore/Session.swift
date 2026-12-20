@@ -58,10 +58,12 @@ final class Session: ObservableObject {
     /// A short chat that has run past its length falls back to the Mac's merger and global-pass cadence.
     private var isLongChat: Bool {
         guard let after = profile.longChatAfter else { return true }
-        return clock.now().timeIntervalSince(meta.createdAt) > after
+        return Self.talkTime(lines) > after
     }
     /// The short-chat cost ceiling turns unprompted cards off; asking still works.
-    var overCostCeiling: Bool { profile.costCeiling.map { estimatedCost >= $0 } ?? false }
+    /// It counts what was spent since the session was opened here, so a long Mac session can go on on the phone.
+    var overCostCeiling: Bool { profile.costCeiling.map { estimatedCost - costWhenOpened >= $0 } ?? false }
+    private var costWhenOpened = 0.0
     private var proactiveCardLifetime: Double { config.proactiveCardLifetime }
     /// CLI --no-map: research cards only.
     var disableMap = false
@@ -79,6 +81,13 @@ final class Session: ObservableObject {
     /// Asked questions are still answered.
     var paused = false
     private var writeFailureReported = false
+    /// Its folder was replaced by a copy from another device: this one must not save anything more.
+    private(set) var abandoned = false
+    /// Sessions open in this process, so a folder that is replaced can be let go of (`abandonOpen`).
+    private static let openSessions = NSHashTable<Session>.weakObjects()
+    /// Set when a saved session is opened: talk time before that, and the highest "Speaker n" it used.
+    private(set) var continued: (at: Date, talkedBefore: TimeInterval)?
+    private var speakerOffset = 0
 
     // "Hey Theseus" plus common speech-recognition mishearings. The mishearings ("thesis", "these us") are
     // ordinary words, so they only count after "hey"; "hi" and "ok" need the exact name.
@@ -111,6 +120,7 @@ final class Session: ObservableObject {
         self.clock = clock
         self.fixedConfig = config
         self.lastTidyAt = meta.createdAt
+        Self.openSessions.add(self)
         try? FileManager.default.createDirectory(at: self.dir, withIntermediateDirectories: true)
         if let tickInterval {
             timer = Timer.scheduledTimer(withTimeInterval: tickInterval, repeats: true) { [weak self] _ in
@@ -121,18 +131,22 @@ final class Session: ObservableObject {
 
     static func create(title: String = "", dir: URL? = nil, clock: SessionClock = SystemClock(), config: EngineConfig? = nil,
                        tickInterval: TimeInterval? = 2) -> Session {
-        let f = DateFormatter()
-        f.locale = Locale(identifier: "en_US_POSIX")   // 24-hour ids even where the phone uses a 12-hour clock
-        f.dateFormat = "yyyy-MM-dd HH.mm.ss"
-        let stamp = f.string(from: Date())
-        // The suffix keeps two sessions started in the same second apart; ids still sort by time.
-        let id = stamp + "-" + UUID().uuidString.prefix(4).lowercased()
+        let id = newSessionId()
+        let stamp = id.dropLast(5)
         let s = Session(meta: SessionMeta(id: id, title: title.isEmpty ? "Discussion \(stamp)" : title,
                                           createdAt: clock.now(), outline: "", proactivity: .balanced),
                         dir: dir, clock: clock, config: config, tickInterval: tickInterval)
         s.createdHere = true
         s.saveMeta()
         return s
+    }
+
+    /// "2026-12-19 20.15.00-ab12". The suffix keeps two sessions started in the same second apart; ids still sort by time.
+    static func newSessionId() -> String {
+        let f = DateFormatter()
+        f.locale = Locale(identifier: "en_US_POSIX")   // 24-hour ids even where the phone uses a 12-hour clock
+        f.dateFormat = "yyyy-MM-dd HH.mm.ss"
+        return f.string(from: Date()) + "-" + UUID().uuidString.prefix(4).lowercased()
     }
 
     /// Open a session folder anywhere, e.g. a command-line run in runs/<name>/.
@@ -157,6 +171,9 @@ final class Session: ObservableObject {
         s.map = s.loadSaved(ArgumentMap.self, "map.json") ?? ArgumentMap()
         s.usageByModel = s.loadSaved([String: Usage].self, "usage.json") ?? [:]
         s.usage = s.usageByModel.values.reduce(Usage(), +)
+        s.costWhenOpened = s.estimatedCost
+        s.continued = (s.clock.now(), talkTime(s.lines))
+        s.speakerOffset = s.lines.compactMap { $0.speaker.flatMap(detectedSpeaker) }.max() ?? 0
         s.lastResearchLine = s.lines.count
         s.lastMapLine = s.lines.count
         return s
@@ -181,8 +198,35 @@ final class Session: ObservableObject {
     func close() {
         timer?.invalidate()
         timer = nil
-        if !lines.isEmpty { saveSummary() }
+        if abandoned { return }
+        // Only if it heard something: a copy that was just looked at may be older than what is on disk by now.
+        if !lines.isEmpty { if linesAddedHere > 0 { saveSummary() } }
         else if createdHere { try? FileManager.default.removeItem(at: dir) }
+    }
+
+    /// Lets go of every open copy of the session in this folder: they start nothing and save nothing from now on.
+    static func abandonOpen(at dir: URL, except keep: Session? = nil) {
+        let path = SessionSummary.canonicalPath(dir)
+        for s in openSessions.allObjects where s !== keep && SessionSummary.canonicalPath(s.dir) == path {
+            s.abandoned = true
+            s.winding = true
+            s.timer?.invalidate()
+            s.timer = nil
+        }
+    }
+
+    /// Seconds of conversation: a break of more than 5 minutes between lines (the session was stopped and
+    /// continued later, maybe on another device) doesn't count.
+    nonisolated static func talkTime(_ lines: [TranscriptLine]) -> TimeInterval {
+        zip(lines, lines.dropFirst()).reduce(0) { total, pair in
+            let gap = pair.1.at.timeIntervalSince(pair.0.at)
+            return gap > 0 && gap <= 300 ? total + gap : total
+        }
+    }
+
+    /// 2 for "Speaker 2", the label speaker detection gives; nil for a name.
+    nonisolated static func detectedSpeaker(_ label: String) -> Int? {
+        label.hasPrefix("Speaker ") ? Int(label.dropFirst("Speaker ".count)) : nil
     }
 
     /// A reviewed past session gets a new line: it is live again, so cards fade as usual.
@@ -240,6 +284,10 @@ final class Session: ObservableObject {
         }
 
         if isReview { continueLive() }
+        // Speaker detection starts again from Speaker 1 when a saved session is continued, and that may be someone
+        // else now: number on, so nobody's words go under the name given to another voice earlier.
+        var speaker = speaker
+        if source == .mic, speakerOffset > 0, let n = speaker.flatMap(Self.detectedSpeaker) { speaker = "Speaker \(n + speakerOffset)" }
         let line = TranscriptLine(n: lines.count + 1, at: clock.now(), text: text, source: source, ask: isAsk, speaker: speaker)
         lines.append(line)
         linesAddedHere += 1
@@ -960,8 +1008,9 @@ final class Session: ObservableObject {
     var estimatedCost: Double { usageByModel.values.reduce(0) { $0 + $1.cost } }
 
     /// Reports the first failed write of the session (a full disk, a folder that went away) in the status line.
-    private func saved(_ ok: Bool, _ what: String) {
-        guard !ok, !writeFailureReported else { return }
+    /// The write itself is skipped once the session was replaced by a copy from another device.
+    private func saved(_ write: @autoclosure () -> Bool, _ what: String) {
+        guard !abandoned, !write(), !writeFailureReported else { return }
         writeFailureReported = true
         reportError("Couldn't save \(what) to \(dir.path). Check that the disk has space.")
     }

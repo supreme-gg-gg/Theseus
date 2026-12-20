@@ -27,7 +27,12 @@ final class PhoneModel: ObservableObject {
     @Published private(set) var live: Session?
     @Published private(set) var ending = false
     /// Shown after End: the session folder to open as a recap.
-    @Published var recapFor: SessionSummary?
+    @Published var recapFor: SessionSummary? { didSet { if recapFor != nil { recapRequests += 1 } } }
+    /// Counts those, so a chat that is already on screen is read again from disk.
+    private(set) var recapRequests = 0
+    /// Something to tell the user about a shared session: over Home, or over the live chat.
+    @Published var notice: (title: String, text: String)?
+    @Published var liveNotice: (title: String, text: String)?
     @Published var showSettings = false
     @Published var settingsReason: String?
     @Published private(set) var hasKey = false
@@ -75,6 +80,10 @@ final class PhoneModel: ObservableObject {
         refreshKey()
         // Debug builds: `-replay <file>` starts a chat that plays a transcript in (the Simulator has no speech recognition).
         #if DEBUG
+        // `-receive <file>`: open a .theseus file as AirDrop would.
+        if let path = Self.argument("-receive"), !path.isEmpty {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { self.receive(URL(fileURLWithPath: path)) }
+        }
         // Screenshot hooks: `-showSettings`, `-openLatest [recap|map|cards|transcript]`.
         if Self.argument("-showSettings") != nil {
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { self.showSettings = true }
@@ -90,7 +99,9 @@ final class PhoneModel: ObservableObject {
         if let path = Self.argument("-replay") {
             Task { @MainActor [weak self] in
                 try? await Task.sleep(for: .seconds(1))
-                self?.startListening(replayFile: URL(fileURLWithPath: path))
+                // `-continueLatest` plays it into the newest saved chat instead of a new one.
+                let into = Self.argument("-continueLatest") == nil ? nil : self?.library.first.map { URL(fileURLWithPath: $0.path) }
+                self?.startListening(continuing: into, replayFile: URL(fileURLWithPath: path))
             }
         }
         // On-device tests: `-audioFile <path in Documents>` feeds a recording into the live speech path instead of
@@ -142,14 +153,49 @@ final class PhoneModel: ObservableObject {
         refreshLibrary()
     }
 
+    /// A .theseus file was opened (AirDrop, Files): save it and show its recap, ready to continue.
+    func receive(_ url: URL) {
+        let scoped = url.startAccessingSecurityScopedResource()
+        defer {
+            // iOS leaves a copy of a received file in Documents/Inbox; the library has it now.
+            if url.deletingLastPathComponent().lastPathComponent == "Inbox" { try? FileManager.default.removeItem(at: url) }
+            if scoped { url.stopAccessingSecurityScopedResource() }
+        }
+        do {
+            guard let data = try? Data(contentsOf: url) else { throw SessionFile.Problem.damaged }
+            let file = try SessionFile.decode(data)
+            if let live, live.meta.id == file.meta.id {
+                liveNotice = ("This chat is open now", "End it first, then open the file again.")
+                return
+            }
+            let got = try file.install()
+            refreshLibrary()
+            guard let summary = SessionSummary.load(dir: got.dir) else { throw SessionFile.Problem.damaged }
+            if live != nil {
+                liveNotice = ("Chat added", "“\(summary.displayTitle)” is in your list. This chat goes on.")
+                return
+            }
+            showSettings = false
+            recapFor = summary
+            if got.outcome == .separate {
+                notice = ("Saved as a separate chat",
+                          "The copy on this iPhone was continued too, so both are kept. This one is “\(summary.displayTitle)”.")
+            }
+        } catch {
+            let problem = (title: "Couldn't open “\(url.lastPathComponent)”", text: error.localizedDescription)
+            if live != nil { liveNotice = problem } else { notice = problem }
+        }
+    }
+
     // MARK: Listening
 
     var cardFrequency: CardFrequency {
         CardFrequency(rawValue: UserDefaults.standard.string(forKey: "cardFrequency") ?? "") ?? .balanced
     }
 
-    /// Listen: a new chat. Without an API key, Settings opens instead and says why.
-    func startListening(replayFile: URL? = nil) {
+    /// Listen: a new chat, or `continuing` a saved one where it ended (its folder).
+    /// Without an API key, Settings opens instead and says why.
+    func startListening(continuing dir: URL? = nil, replayFile: URL? = nil) {
         guard live == nil else { return }
         refreshKey()
         guard hasKey else {
@@ -162,20 +208,30 @@ final class PhoneModel: ObservableObject {
             askedForNotifications = true
             Task {
                 _ = try? await UNUserNotificationCenter.current().requestAuthorization(options: [.alert])
-                startListening()
+                startListening(continuing: dir)
             }
             return
         }
         // First chat: download the speech (and speaker-label) models with progress, before listening.
         if replayFile == nil, !modelsReady {
             guard setupProgress == nil else { return }
-            Task { await prepareModels() }
+            Task { await prepareModels(continuing: dir) }
             return
         }
-        let session = Session.create()
+        let session: Session
+        if let dir {
+            guard let saved = Session.open(dir: dir, review: true) else {
+                notice = ("Couldn't continue this chat", "Its files couldn't be read.")
+                return
+            }
+            session = saved
+            Session.abandonOpen(at: dir, except: saved)   // the recap under the live screen is reopened at the end
+        } else {
+            session = Session.create()
+        }
         session.setProactivity(cardFrequency.proactivity)
         live = session
-        seenCards = []
+        seenCards = Set(session.cards.map(\.id))
         session.$cards
             .sink { [weak self] cards in self?.cardsChanged(cards) }
             .store(in: &liveCancellables)
@@ -205,7 +261,7 @@ final class PhoneModel: ObservableObject {
             // Let running calls land (an answer, a card being checked), but don't keep the recap waiting long.
             let deadline = Date().addingTimeInterval(20)
             while session.isBusy && Date() < deadline { try? await Task.sleep(for: .milliseconds(200)) }
-            await session.finishMap()
+            if session.linesAddedHere > 0 { await session.finishMap() }   // continued but nothing said: nothing to pay for
             session.close()
             liveCancellables = []
             live = nil
@@ -267,12 +323,12 @@ final class PhoneModel: ObservableObject {
     }
     #endif
 
-    private func prepareModels() async {
+    private func prepareModels(continuing dir: URL?) async {
         setupError = nil
         let speakers = Transcriber.diarizationEnabled
         if await ModelSetup.speechModelInstalled(), !speakers || ModelSetup.speakerModelReady {
             modelsReady = true
-            startListening()
+            startListening(continuing: dir)
             return
         }
         setupProgress = (0, "the speech model")
@@ -285,7 +341,7 @@ final class PhoneModel: ObservableObject {
             }
             setupProgress = nil
             modelsReady = true
-            startListening()
+            startListening(continuing: dir)
         } catch {
             setupProgress = nil
             setupError = "Couldn't get the speech models ready: \(error.localizedDescription) Check your connection and tap Listen to try again."

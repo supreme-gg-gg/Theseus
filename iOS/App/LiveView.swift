@@ -161,7 +161,9 @@ struct LiveTopBar: View {
     }
 
     private func elapsed(_ now: Date) -> String {
-        let s = max(0, Int(now.timeIntervalSince(session.meta.createdAt)))
+        // A continued chat counts on from its talk time, without the break in between.
+        let since = session.continued.map { now.timeIntervalSince($0.at) + $0.talkedBefore } ?? now.timeIntervalSince(session.meta.createdAt)
+        let s = max(0, Int(since))
         return s >= 3600 ? String(format: "%d:%02d:%02d", s / 3600, s / 60 % 60, s % 60) : String(format: "%d:%02d", s / 60, s % 60)
     }
 }

@@ -20,6 +20,12 @@ struct TheseusApp: App {
             RootView()
                 .environmentObject(app)
                 .frame(minWidth: 1150, minHeight: 700)
+                // A .theseus file (AirDrop, Finder) opens in this window, not in a new one.
+                .handlesExternalEvents(preferring: ["*"], allowing: ["*"])
+                .onOpenURL { app.receive($0) }
+                .alert(app.notice?.title ?? "", isPresented: Binding(get: { app.notice != nil }, set: { if !$0 { app.notice = nil } })) {
+                    Button("OK") { app.notice = nil }
+                } message: { Text(app.notice?.text ?? "") }
         }
         .windowToolbarStyle(.unified(showsTitle: true))
         .commands {
@@ -40,6 +46,8 @@ struct TheseusApp: App {
                 Button("End Session") { app.end() }
                     .keyboardShortcut("e", modifiers: [.command, .shift])
                     .disabled(!app.canEnd)
+                Button(app.needsEndToShare ? "End and Share…" : "Share Session…") { app.shareOpenSession() }
+                    .disabled(app.ending || app.session.lines.isEmpty)
                 Button("Ask Theseus…") { app.focusAskRequest += 1 }
                     .keyboardShortcut("k", modifiers: [.command])
                 Button("Listen for a Question (⌃⌥Space)") { app.hotkeyPressed() }
@@ -93,6 +101,9 @@ final class AppModel: ObservableObject {
     private var hotKey: GlobalHotKey?
     private var replayTask: Task<Void, Never>?
     private var cancellables = Set<AnyCancellable>()
+
+    /// Something to tell the user about a shared session.
+    @Published var notice: (title: String, text: String)?
 
     /// Past sessions, newest first (the sidebar).
     @Published private(set) var library: [SessionSummary] = []
@@ -211,7 +222,9 @@ final class AppModel: ObservableObject {
         transcriber.stop()
         transcriber.resetSpeakers()
         let old = session
-        if old.winding {
+        if old.abandoned {
+            old.close()   // replaced by a copy from another device: nothing to finish
+        } else if old.winding {
             // Being ended: End's task finishes and closes it.
         } else if old.linesAddedHere > 0 {
             old.stopStartingWork()
@@ -249,6 +262,64 @@ final class AppModel: ObservableObject {
         if s.path == SessionSummary.canonicalPath(session.dir) { newSession() }
         try? FileManager.default.trashItem(at: url, resultingItemURL: nil)
         refreshLibrary()
+    }
+
+    // MARK: Sharing with the iPhone
+
+    /// The open session heard something new: it is ended first, so the file holds its last cards and finished map.
+    var needsEndToShare: Bool { canEnd || isListening }
+
+    /// Share the open session. One with something new is ended first; its recap then offers Share.
+    func shareOpenSession() {
+        guard !ending else { return }
+        if canEnd { end(); return }
+        if isListening { transcriber.stop() }
+        share(session.summary)
+    }
+
+    /// The system share menu (AirDrop, Messages, …) with the session as one .theseus file.
+    func share(_ s: SessionSummary) {
+        do {
+            let url = try SessionFile.export(dir: URL(fileURLWithPath: s.path))
+            guard let window = NSApp.keyWindow ?? NSApp.mainWindow, let view = window.contentView else { return }
+            let at = view.convert(window.mouseLocationOutsideOfEventStream, from: nil)
+            let inside = view.bounds.contains(at) ? at : CGPoint(x: view.bounds.midX, y: view.bounds.midY)
+            NSSharingServicePicker(items: [url]).show(relativeTo: CGRect(origin: inside, size: CGSize(width: 1, height: 1)),
+                                                      of: view, preferredEdge: .minY)
+        } catch {
+            notice = ("Couldn't share this session", error.localizedDescription)
+        }
+    }
+
+    /// A .theseus file was opened: save it to the library and show it, ready for Listen to continue.
+    func receive(_ url: URL) {
+        let scoped = url.startAccessingSecurityScopedResource()
+        defer { if scoped { url.stopAccessingSecurityScopedResource() } }
+        do {
+            guard let data = try? Data(contentsOf: url) else { throw SessionFile.Problem.damaged }
+            let file = try SessionFile.decode(data)
+            let busy = isListening || ending
+            if busy, file.meta.id == session.meta.id {
+                notice = ("This session is open and listening", "End it first, then open the file again.")
+                return
+            }
+            let got = try file.install()
+            refreshLibrary()
+            let title = SessionSummary.load(dir: got.dir)?.displayTitle ?? file.meta.title
+            if busy {
+                notice = ("Session added", "“\(title)” is in the sidebar. This session keeps listening.")
+                return
+            }
+            guard let next = Session.open(dir: got.dir, review: true) else { throw SessionFile.Problem.damaged }
+            switchTo(next)
+            if got.outcome == .separate { notice = Self.separateNotice(title) }
+        } catch {
+            notice = ("Couldn't open “\(url.lastPathComponent)”", error.localizedDescription)
+        }
+    }
+
+    private static func separateNotice(_ title: String) -> (title: String, text: String) {
+        ("Saved as a separate session", "The copy on this Mac was continued too, so both are kept. This one is “\(title)”.")
     }
 
     /// Show a past session or command-line run (a folder with meta.json, transcript.jsonl, cards.json, map.json).

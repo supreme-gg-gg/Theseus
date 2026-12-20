@@ -38,7 +38,9 @@ struct HomeView: View {
             }
             .navigationTitle("Theseus")
             .searchable(text: $query, prompt: "Search titles, topics, transcripts")
-            .navigationDestination(for: SessionSummary.self) { s in SessionDetailView(summary: s) }
+            .navigationDestination(for: SessionSummary.self) { s in
+                SessionDetailView(summary: s).id("\(s.path) \(app.recapRequests)")
+            }
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {
                     Button { app.settingsReason = nil; app.showSettings = true } label: { Image(systemName: "gearshape") }

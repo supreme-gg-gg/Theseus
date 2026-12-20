@@ -240,16 +240,17 @@ final class Transcriber: ObservableObject {
         do {
             if file == nil { try Self.prepareAudioSession?() }
             let engine = AVAudioEngine()
-            let input = engine.inputNode
+            // A recording (`--input-file`) never touches the mic, so it doesn't ask for it either.
+            let input = file == nil ? engine.inputNode : nil
             #if os(macOS)
             // `--input-device "<name>"` (or the inputDevice setting) listens to another input, such as
             // a USB interface or the BlackHole loopback used to feed test audio in as if it were live.
             if let name = Self.inputDeviceName {
                 guard let id = Self.audioDevice(named: name) else { return fail("No audio input named “\(name)”.") }
-                try input.auAudioUnit.setDeviceID(id)
+                try input?.auAudioUnit.setDeviceID(id)
             }
             #endif
-            let micFormat = file?.processingFormat ?? input.outputFormat(forBus: 0)
+            guard let micFormat = file?.processingFormat ?? input?.outputFormat(forBus: 0) else { return fail("No microphone input found.") }
             #if DEBUG
             NSLog("[Theseus] input format %@", micFormat.description)
             #endif
@@ -301,7 +302,7 @@ final class Transcriber: ObservableObject {
             if let file {
                 fileFeed = Self.feed(file, speed: Self.fileInput?.speed ?? 1, into: tap)
             } else {
-                try input.__installTap(onBus: 0, bufferSize: 2048, format: micFormat, error: (), block: tap)
+                try input?.__installTap(onBus: 0, bufferSize: 2048, format: micFormat, error: (), block: tap)
                 tapped = engine
                 engine.prepare()
                 try engine.start()
