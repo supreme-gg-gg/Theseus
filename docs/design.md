@@ -29,7 +29,7 @@ A standard argument-mapping structure, adapted for live speech:
 | Question | Default | Where to change it |
 |---|---|---|
 | Cards on screen | 4 at once, pinned first then newest. Proactive cards fade after 3 minutes unless pinned, but the 2 newest always stay; answers to direct questions stay until dismissed. The clock icon shows every card. | Settings |
-| How proactive | A cheap Haiku check looks for one claim worth a card, then Opus researches it. **Balanced:** a check at most every 30 s, after 25+ new words. **Quiet:** 75 s / 50 words. **Eager:** 20 s / 15 words. **Off:** direct questions only. A hedge like "don't quote me" triggers a check within ~10 s. | Toolbar picker; `Proactivity.pacing` in `Models.swift` |
+| How proactive | A cheap Haiku check looks for one claim worth a card, then Opus researches it. **Balanced:** a check at most every 30 s, after 25+ new words. **Quiet:** 75 s / 50 words. **Eager:** 20 s / 15 words, plus [reasoning notes](#reasoning-notes). **Off:** direct questions only. A hedge like "don't quote me" triggers a check within ~10 s. | Toolbar picker; `Proactivity.pacing` in `Models.swift` |
 | Card budget | At most 2 (Quiet), 4 (Balanced) or 7 (Eager) unprompted cards per 10 minutes. | `Proactivity` in `Models.swift` |
 | Research depth | 2 web searches per proactive card, 3 per direct question. | `Session.swift` |
 | Wake phrase | *hey / hi / ok* + *Theseus*; after *hey*, also mishearings like "thesis" or "these us" (alone they are ordinary words). With fewer than 3 words after it, Theseus waits 12 s for the question. **⌃⌥Space** is the reliable path: whatever was being said when it is pressed is kept as an ordinary line, and the next line is the question. On the iPhone, hold Ask and speak; after letting go, Theseus waits about 3 s for the line. At most 2 questions are researched at once; more wait their turn. | `wake` regex in `Session.swift` |
@@ -39,13 +39,14 @@ A standard argument-mapping structure, adapted for live speech:
 
 A third feature next to the map and the evidence cards: a note that a step in someone's argument doesn't follow (a common fallacy, an unstated assumption, a speaker contradicting themselves, numbers that don't add up). A card is a checked fact with sources. A note is a suggestion, so it looks different (purple, "Reasoning · False dilemma", no verdict) and always has a Dismiss button. Disagreement, opinions and values get no note.
 
+- **Only on Eager.** Pointing out a gap in someone's argument is the most forward thing Theseus does, so Off, Quiet and Balanced never do it; the map step isn't even asked for flags. The iPhone has no Eager level, so it makes no notes, but it shows the ones in a session shared from the Mac.
 - **On demand, not on a timer.** The live map step already reads every new stretch of talk; its output has one extra field, `reasoning_flag`, usually empty. Only when it is filled does the card model (Opus, no web search) review that line and either write the note or drop it.
 - **The bar:** would most listeners who haven't picked a side agree the argument takes a leap? It needn't be a named fallacy; the card model decides. Three limits always hold: the speaker means it, the problem is in the reasoning rather than the facts or values, and nobody has already pointed it out. It gives a one-sentence reason for every review, logged in a replay's `events.jsonl` and `summary.md`.
-- **Pacing:** notes are at least 60 s apart; a flag raised in between waits up to 4 minutes. At End, up to 2 waiting flags are reviewed for the recap. Cards: Off and the phone's cost ceiling silence notes too, and without the map there are none.
+- **Pacing:** notes are at least 60 s apart; a flag raised in between waits up to 4 minutes. At End, up to 2 waiting flags are reviewed for the recap. A cost ceiling silences notes too, and without the map there are none.
 - **Rules in code** (`ReasoningRules`): medium or high confidence; the quote must really be in the transcript, word for word apart from case, punctuation and "um"; a contradiction needs two quotes from the same labelled speaker; a sum needs two numbers, and an easily misheard one (fifteen / fifty) must have been said twice; the same point isn't noted twice, even after it was dismissed.
 - **On the map:** the node gets a purple bubble, apart from the round evidence badge. A folded topic shows it for a note on anything inside. Dismissing the note removes it from the column, the map and the recap (All cards can bring it back on the Mac).
 - **On screen:** at most 2 notes in the Mac's column, fading like unpinned cards (the badge stays); on the phone they stay in the stack.
-- **Off switch:** Settings → Reasoning notes; `replay --reasoning off`.
+- **Off switch:** Mac Settings → Reasoning notes; `replay --reasoning off`.
 
 ## On the iPhone
 
@@ -59,6 +60,7 @@ The phone runs the same engine with the short-chat profile (`EngineProfile.short
 | Card model | Opus | Opus (Sonnet made a wrong card in the Dec 17 test) |
 | Regrouping | Topic merger every ~10 min, global tidy every ~10 min and once at **End** (or when a session is left without End) | First central question after 3 min, one global tidy at End; Mac cadence after 20 min |
 | Gaps per topic | 2 | 1 |
+| Reasoning notes | On Eager | None (no Eager level) |
 | Cost ceiling | none | Unprompted cards stop at $2.50 per chat |
 
 The search counts differ on purpose for now (1 per unprompted card and 2 per question on the phone, against 2 and 3 on the Mac): matching them needs a new cost target for the phone and a benchmark rerun first. Everything you see is otherwise the same on both apps: the card header and colours, the "Re:" line, tinted answers, "Hide", the Checking placeholder, claim-status colours (agreed green, contested orange, unresolved blue, not explored yellow), speaker colours and the recap's sections come from shared code in `Sources/SharedUI/Style.swift` and `Recap.swift`.

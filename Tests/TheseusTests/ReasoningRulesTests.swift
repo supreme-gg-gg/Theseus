@@ -150,6 +150,22 @@ final class ReasoningRulesTests: XCTestCase {
         XCTAssertNil(edit.reasoning_flag, "replies without the field still decode")
     }
 
+    @MainActor func testOnlyOnEagerAndWhenSwitchedOn() {
+        XCTAssertEqual(Proactivity.allCases.filter(\.showsReasoningNotes), [.eager])
+        for on in [true, false] {
+            var config = EngineConfig.fromDefaults()
+            config.reasoningNotes = on
+            let dir = FileManager.default.temporaryDirectory.appendingPathComponent("theseus-eager-\(UUID().uuidString)")
+            defer { try? FileManager.default.removeItem(at: dir) }
+            let s = Session.create(dir: dir, config: config, tickInterval: nil)
+            for p in Proactivity.allCases {
+                s.setProactivity(p)
+                XCTAssertEqual(s.reasoningOn, on && p == .eager, "\(p.rawValue), setting \(on)")
+            }
+            s.close()
+        }
+    }
+
     func testBadgeFollowsFoldedNodeAndGoesWhenDismissed() {
         var map = ArgumentMap()
         map.nodes = [MapNode(id: "c-kept", parent: "", type: .claim, label: "Law cut crime", summary: "", drift: .onTrack,

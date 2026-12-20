@@ -120,7 +120,7 @@ make replay FILE=samples/external/shapiro-destiny-35min.txt OUT=runs/my-test ARG
 
 The run report also gives the median card latency: seconds from the newest line the check had heard to the card. In step mode that is model time only; use `--speed` or a live run for the real figure.
 
-Replay options (pass through `ARGS`): `--model` (research), `--map-model`, `--proactivity off|quiet|balanced|eager`, `--outline FILE`, `--lines A-B`, `--no-map`, `--reasoning on|off`, `--speed N`, `--quiet`. The exit code is 0 when every call succeeded and 3 when any failed.
+Replay options (pass through `ARGS`): `--model` (research), `--map-model`, `--proactivity off|quiet|balanced|eager`, `--outline FILE`, `--lines A-B`, `--no-map`, `--reasoning on|off` (notes also need `--proactivity eager`), `--speed N`, `--quiet`. The exit code is 0 when every call succeeded and 3 when any failed.
 
 - **Step mode (default):** time is simulated. Each line advances the clock by how long it takes to say (about 150 words a minute, or the real timestamps for audio). After each line the scheduler runs and the replay waits for every call that line triggered. Pacing rules behave as live, runs are comparable, and a run goes as fast as the model answers.
 - **Real-time mode (`--speed 4`):** the transcript plays at 4x and calls take their real time, so you can see whether cards arrive late.
@@ -137,7 +137,7 @@ In the app, **Developer → Open Run Folder… (⇧⌘O)** or `make open RUN=…
 ### Test inputs
 
 - `samples/sample-discussion.txt`: a short, sprawling made-up debate with hedged claims, a "Hey Theseus" question, a tangent and an off-track break.
-- `samples/reasoning-test.txt`: a made-up 5-minute debate with five planted reasoning problems among ordinary disagreement; the answer key is `samples/reference/reasoning-test.md`.
+- `samples/reasoning-test.txt`: a made-up 5-minute debate with five planted reasoning problems among ordinary disagreement; the answer key is `samples/reference/reasoning-test.md`. Notes only show on Eager: `make replay FILE=samples/reasoning-test.txt ARGS="--proactivity eager"`.
 - `tools/make-replay.py` turns a public transcript page into a replay file (one utterance per line, speaker names dropped, long turns split as the live recogniser would). Output goes to `samples/external/`, which is gitignored because the transcripts belong to their publishers.
 
 ```bash

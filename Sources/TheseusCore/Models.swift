@@ -155,6 +155,8 @@ enum Proactivity: String, Codable, CaseIterable, Identifiable {
         case .eager: return 7
         }
     }
+    /// Reasoning notes are the most forward thing Theseus does, so only the highest level has them.
+    var showsReasoningNotes: Bool { self == .eager }
 }
 
 struct SessionMeta: Codable, Identifiable, Hashable {

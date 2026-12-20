@@ -131,7 +131,7 @@ struct SessionView: View {
                 ForEach(Proactivity.allCases) { Text($0.title).tag($0) }
             }
             .pickerStyle(.menu)
-            .help("How often Theseus shows cards on its own. Direct questions always work.")
+            .help("How often Theseus shows cards on its own. Eager also points out gaps in reasoning. Direct questions always work.")
 
             TextField("Ask Theseus", text: $question, prompt: Text("Ask Theseus…  ⌘K"))
                 .textFieldStyle(.roundedBorder)

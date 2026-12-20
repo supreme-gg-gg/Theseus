@@ -29,7 +29,7 @@ enum CLI {
                                 which is deterministic and as fast as the model allows
           --lines A-B           only replay lines A to B (1-based, inclusive)
           --no-map              skip argument-map updates (faster, research cards only)
-          --reasoning on|off    reasoning notes (default: on; they need the map)
+          --reasoning on|off    reasoning notes (default: on; they need --proactivity eager and the map)
           --env-file FILE       read API keys from FILE (default: ./.env if present)
           --quiet               don't print progress
       theseus score <run-dir> --reference samples/reference/<clip>.md [--judge model]

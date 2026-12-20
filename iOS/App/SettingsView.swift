@@ -5,7 +5,6 @@ struct SettingsView: View {
     @EnvironmentObject var app: PhoneModel
     @Environment(\.dismiss) private var dismiss
     @AppStorage("cardFrequency") private var frequency = CardFrequency.balanced.rawValue
-    @AppStorage("reasoningNotes") private var reasoningNotes = true
     @State private var key = ""
     @State private var testState: TestState = .idle
 
@@ -60,12 +59,6 @@ struct SettingsView: View {
                     Text("Card frequency")
                 } footer: {
                     Text("Balanced: at most one card every 45 seconds. Quiet: fewer. Off: only answers to questions you ask.")
-                }
-
-                Section {
-                    Toggle("Reasoning notes", isOn: $reasoningNotes)
-                } footer: {
-                    Text("Points out a step in an argument that doesn’t seem to follow. A suggestion, not a checked fact: dismiss any you don’t find useful.")
                 }
 
                 if let last = app.library.first(where: { $0.costUSD != nil }), let cost = last.costUSD {

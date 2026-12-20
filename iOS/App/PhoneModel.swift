@@ -4,7 +4,7 @@ import SwiftUI
 import UIKit
 import UserNotifications
 
-/// Card frequency on the phone (Settings): the Mac's levels without Eager. Balanced is stored as "normal",
+/// Card frequency on the phone (Settings): the Mac's levels without Eager, so no reasoning notes. Balanced is stored as "normal",
 /// its name before v0.5, so a saved choice carries over.
 enum CardFrequency: String, CaseIterable, Identifiable {
     case off, quiet, balanced = "normal"

@@ -790,8 +790,8 @@ final class Session: ObservableObject {
     private var lastNoteAt = Date.distantPast
     private var heldFlags: [ReasoningFlag] = []
 
-    /// Notes are unprompted, so "Cards: Off" and the cost ceiling silence them too.
-    private var reasoningOn: Bool { config.reasoningNotes && meta.proactivity != .off && !overCostCeiling }
+    /// Only on Eager. Otherwise the map step isn't asked for flags either, so nothing is spent on them.
+    var reasoningOn: Bool { config.reasoningNotes && meta.proactivity.showsReasoningNotes && !overCostCeiling }
 
     /// The map step noticed something in the new lines: have it reviewed now, or once the last note has had its time.
     private func raise(_ dto: ReasoningFlagDTO, newFrom: Int) {
