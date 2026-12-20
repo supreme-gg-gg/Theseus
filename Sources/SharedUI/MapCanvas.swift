@@ -31,7 +31,8 @@ enum MapFocus {
 // MARK: - Layout
 
 struct MapLayout {
-    static let nodeW: CGFloat = 250, nodeH: CGFloat = 60, colW: CGFloat = 290, rowH: CGFloat = 72, pad: CGFloat = 40
+    /// At the standard text size; `compute` scales them with the user's.
+    static let nodeW: CGFloat = 250, nodeH: CGFloat = 62, colW: CGFloat = 290, rowH: CGFloat = 74, pad: CGFloat = 40
 
     struct Placed { let node: MapNode; let depth: Int; let frame: CGRect; let childCount: Int }
     var placed: [String: Placed] = [:]
@@ -40,7 +41,9 @@ struct MapLayout {
     var size: CGSize = .zero
 
     /// Left-to-right tidy tree: leaves get consecutive rows, parents are centred on their children.
-    static func compute(_ map: ArgumentMap, collapsed: Set<String>) -> MapLayout {
+    /// `scale` grows the nodes with the text size.
+    static func compute(_ map: ArgumentMap, collapsed: Set<String>, scale: CGFloat = 1) -> MapLayout {
+        let nodeW = nodeW * scale, nodeH = nodeH * scale, colW = colW * scale, rowH = rowH * scale
         var layout = MapLayout()
         guard let root = map.nodes.first(where: { $0.type == .root }) ?? map.nodes.first else { return layout }
         var children: [String: [MapNode]] = [:]
@@ -107,6 +110,13 @@ struct MapCanvas: View {
     let toggle: (String, Bool) -> Void
     /// Live map: the camera follows the talk. A finished session's map (the phone's Map tab) stays where the user puts it.
     var follow = true
+    /// Where it opens: the whole map, or (the phone) the first topic at full size.
+    var opensOnFirstTopic = false
+
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    /// 1 at the standard text size. Capped: past 1.6x a node is wider than a phone.
+    @ScaledMetric(relativeTo: .body) private var rawTextScale: CGFloat = 1
+    private var textScale: CGFloat { min(1.6, max(1, rawTextScale)) }
 
     @State private var position = ScrollPosition()
     @State private var offset: CGPoint = .zero
@@ -118,7 +128,7 @@ struct MapCanvas: View {
     @State private var pendingTopic: String?
 
     var body: some View {
-        let layout = MapLayout.compute(map, collapsed: collapsed)
+        let layout = MapLayout.compute(map, collapsed: collapsed, scale: textScale)
         GeometryReader { geo in
             ScrollView([.horizontal, .vertical]) {
                 ZStack(alignment: .topLeading) {
@@ -170,14 +180,14 @@ struct MapCanvas: View {
                     }
                     .onEnded { _ in zoomStart = nil }
             )
-            .onAppear { viewport = geo.size; if geo.size.width > 100 { fit(layout) } }
+            .onAppear { viewport = geo.size; if geo.size.width > 100 { open(layout) } }
             .onChange(of: geo.size) { _, s in
                 viewport = s
-                if !didFit, s.width > 100 { fit(layout) }   // the first size can be a placeholder
+                if !didFit, s.width > 100 { open(layout) }   // the first size can be a placeholder
                 // The panel grew or shrank (focus mode, a panel opened): re-frame the active topic.
                 else if follow, let t = map.activeTopic, Date().timeIntervalSince(lastInteraction) > 15 { frameTopic(t, layout) }
             }
-            .onChange(of: fitRequest) { fit(layout) }
+            .onChange(of: fitRequest) { fit(layout, smallest: 0.3) }   // asked for: the whole map, however small
             .onChange(of: map.currentNodeId) { _, new in if follow { keepVisible(new, layout) } }
             .onChange(of: map.activeTopic) { _, new in if follow { scheduleTopicMove(new) } }
             .onChange(of: layout.size) { _, _ in layoutChanged(layout) }
@@ -209,7 +219,7 @@ struct MapCanvas: View {
         pendingTopic = topic
         DispatchQueue.main.asyncAfter(deadline: .now() + Self.hold) {
             guard pendingTopic == topic, map.activeTopic == topic, Date().timeIntervalSince(lastInteraction) > 15 else { return }
-            let l = MapLayout.compute(map, collapsed: collapsed)
+            let l = MapLayout.compute(map, collapsed: collapsed, scale: textScale)
             frameTopic(topic, l)
         }
     }
@@ -218,7 +228,7 @@ struct MapCanvas: View {
         guard let p = layout.placed[id] else { return }
         let x = p.frame.midX * zoom - viewport.width / 2
         let y = p.frame.midY * zoom - viewport.height / 2
-        withAnimation(.easeInOut(duration: 0.4)) { position.scrollTo(point: CGPoint(x: max(0, x), y: max(0, y))) }
+        withAnimation(.unlessReduced(reduceMotion, .easeInOut(duration: 0.4))) { position.scrollTo(point: CGPoint(x: max(0, x), y: max(0, y))) }
     }
 
     /// Frames the whole topic (the topic and everything under it) in the viewport: as large as fits,
@@ -247,18 +257,27 @@ struct MapCanvas: View {
                 y = rect.minY * z
             }
         }
-        withAnimation(.easeInOut(duration: 0.5)) { zoom = z }
+        withAnimation(.unlessReduced(reduceMotion, .easeInOut(duration: 0.5))) { zoom = z }
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) {
-            withAnimation(.easeInOut(duration: 0.5)) { position.scrollTo(point: CGPoint(x: max(0, x), y: max(0, y))) }
+            withAnimation(.unlessReduced(reduceMotion, .easeInOut(duration: 0.5))) { position.scrollTo(point: CGPoint(x: max(0, x), y: max(0, y))) }
         }
     }
 
-    private func fit(_ layout: MapLayout) {
+    private func open(_ layout: MapLayout) {
+        guard opensOnFirstTopic, let first = map.topics.min(by: { ($0.firstLine > 0 ? $0.firstLine : .max) < ($1.firstLine > 0 ? $1.firstLine : .max) }),
+              let p = layout.placed[first.id] else { return fit(layout) }
+        didFit = true
+        zoom = 1
+        // Its left edge at the margin, so what hangs off it shows too.
+        position.scrollTo(point: CGPoint(x: max(0, p.frame.minX - Space.large), y: max(0, p.frame.midY - viewport.height / 2)))
+    }
+
+    private func fit(_ layout: MapLayout, smallest: CGFloat = 0.65) {
         guard viewport.width > 0, layout.size.width > 0 else { return }
         didFit = true
-        // Fit, but never so small that labels can't be read: a tall map scrolls instead.
+        // On its own it never goes so small that labels can't be read: a tall map scrolls instead.
         let z = min(viewport.width / layout.size.width, viewport.height / layout.size.height)
-        withAnimation { zoom = min(1.2, max(0.65, z)) }
+        withAnimation(.unlessReduced(reduceMotion, .default)) { zoom = min(1.2, max(smallest, z)) }
         position.scrollTo(point: .zero)
     }
 
@@ -298,6 +317,12 @@ struct MapNodeView: View {
     let canCollapse: Bool
     let toggle: () -> Void
 
+    #if os(macOS)
+    private static let labelFont = Font.body, subFont = Font.subheadline, hitWidth: CGFloat = 32
+    #else
+    private static let labelFont = Font.footnote, subFont = Font.caption2, hitWidth: CGFloat = 44
+    #endif
+
     /// An outline topic nobody has talked about yet.
     private var notYet: Bool { node.type != .root && node.firstLine == 0 && node.type != .gap }
 
@@ -306,11 +331,11 @@ struct MapNodeView: View {
             RoundedRectangle(cornerRadius: 2).fill(tint).frame(width: 4)
             VStack(alignment: .leading, spacing: 1) {
                 Text(node.label)
-                    .font(node.type == .root || node.type == .thread ? .system(size: 14, weight: .semibold) : .system(size: 13.5))
+                    .font(node.type == .root || node.type == .thread ? Self.labelFont.weight(.semibold) : Self.labelFont)
                     .lineLimit(2)
                     .fixedSize(horizontal: false, vertical: true)
                 if let sub = subtitle {
-                    Text(sub).font(.system(size: 11, weight: .medium)).foregroundStyle(.secondary).lineLimit(1)
+                    Text(sub).font(Self.subFont).foregroundStyle(.secondary).lineLimit(1)
                 }
             }
             Spacer(minLength: 0)
@@ -318,23 +343,29 @@ struct MapNodeView: View {
             EvidenceBadge(status: node.evidence)
             if canCollapse {
                 Button(action: toggle) {
-                    if hiddenCount > 0 {
-                        Text("+\(hiddenCount)").font(.system(size: 10, weight: .bold).monospacedDigit())
-                            .padding(.horizontal, 5).padding(.vertical, 2)
-                            .background(Capsule().fill(Color.secondary.opacity(0.18)))
-                    } else {
-                        Image(systemName: "chevron.left").font(.system(size: 9, weight: .bold)).foregroundStyle(.secondary)
+                    Group {
+                        if hiddenCount > 0 {
+                            Text("+\(hiddenCount)").font(Self.subFont.weight(.semibold).monospacedDigit())
+                                .padding(.horizontal, Space.small).padding(.vertical, 2)
+                                .background(.quaternary, in: Capsule())
+                        } else {
+                            Image(systemName: "chevron.left").font(Self.subFont.weight(.semibold))
+                        }
                     }
+                    .foregroundStyle(.secondary)
+                    .frame(minWidth: Self.hitWidth, maxHeight: .infinity)
+                    .contentShape(Rectangle())
                 }
-                .buttonStyle(.borderless)
+                .buttonStyle(.plain)
                 .help(hiddenCount > 0 ? "Show \(hiddenCount) more" : "Collapse")
+                .accessibilityLabel(hiddenCount > 0 ? "Show \(hiddenCount) more under \(node.label)" : "Collapse \(node.label)")
             }
         }
-        .padding(.leading, 5).padding(.trailing, 7).padding(.vertical, 5)
+        .padding(.leading, Space.small).padding(.trailing, canCollapse ? 0 : Space.small).padding(.vertical, 5)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
-        .background(RoundedRectangle(cornerRadius: 8).fill(fill))
+        .background(RoundedRectangle(cornerRadius: Corner.node).fill(fill))
         .overlay(
-            RoundedRectangle(cornerRadius: 8)
+            RoundedRectangle(cornerRadius: Corner.node)
                 .strokeBorder(stroke, style: StrokeStyle(lineWidth: isCurrent || isSelected ? 2.5 : 1,
                                                          dash: notYet || node.type == .gap || node.drift == .tangent ? [4, 3] : []))
         )
@@ -405,32 +436,17 @@ struct EvidenceBadge: View {
     var body: some View {
         switch status {
         case .none: EmptyView()
-        case .unverified: badge("questionmark", .yellow, "Factual claim, not checked yet")
-        case .supported: badge("checkmark", .green, "Supported by evidence")
-        case .disputed: badge("xmark", .red, "Disputed by evidence")
-        case .mixed: badge("plusminus", .orange, "Mixed evidence")
+        case .unverified: badge("questionmark.circle.fill", .yellow, "Factual claim, not checked yet")
+        case .supported: badge("checkmark.circle.fill", .green, "Supported by evidence")
+        case .disputed: badge("xmark.circle.fill", .red, "Disputed by evidence")
+        case .mixed: badge("plusminus.circle.fill", .orange, "Mixed evidence")
         }
     }
 
     private func badge(_ symbol: String, _ color: Color, _ help: String) -> some View {
         Image(systemName: symbol)
-            .font(.system(size: 8, weight: .black))
-            .foregroundStyle(.white)
-            .frame(width: 15, height: 15)
-            .background(Circle().fill(color))
+            .foregroundStyle(color)
             .help(help)
+            .accessibilityLabel(help)
     }
-}
-
-// MARK: - Inspector
-
-
-extension Color {
-    #if os(macOS)
-    static let mapBackground = Color(nsColor: .underPageBackgroundColor)
-    static let nodeBackground = Color(nsColor: .controlBackgroundColor)
-    #else
-    static let mapBackground = Color(uiColor: .systemGroupedBackground)
-    static let nodeBackground = Color(uiColor: .secondarySystemGroupedBackground)
-    #endif
 }

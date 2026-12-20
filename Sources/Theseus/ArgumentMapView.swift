@@ -10,6 +10,7 @@ import SwiftUI
 ///   - off-track threads are faded, tangents have an orange dashed border.
 /// Navigation: drag to pan, pinch or ⌘-scroll to zoom, Fit to see everything, click a node for details.
 struct ArgumentMapPanel: View {
+    @EnvironmentObject var app: AppModel
     @ObservedObject var session: Session
     @State private var selected: String?
     /// The user's own expand/collapse choices; they override the automatic ones.
@@ -21,7 +22,6 @@ struct ArgumentMapPanel: View {
     var body: some View {
         VStack(spacing: 0) {
             header
-            Divider()
             ZStack(alignment: .bottom) {
                 if session.map.nodes.isEmpty {
                     emptyState
@@ -34,9 +34,17 @@ struct ArgumentMapPanel: View {
                 }
                 if let id = selected, let node = session.map.node(id) {
                     NodeInspector(node: node, session: session, close: { selected = nil })
-                        .padding(12)
+                        .padding(Space.medium)
                 }
             }
+        }
+    }
+
+    private func zoom(_ z: AppModel.MapZoom) {
+        switch z {
+        case .in: zoom = min(2, zoom + 0.15)
+        case .out: zoom = max(0.3, zoom - 0.15)
+        case .fit: fitRequest += 1
         }
     }
 
@@ -49,32 +57,28 @@ struct ArgumentMapPanel: View {
     }
 
     private var header: some View {
-        HStack(spacing: 10) {
-            Image(systemName: "point.3.connected.trianglepath.dotted").foregroundStyle(.secondary)
-            Text(session.map.centralQuestion.isEmpty ? "Argument map" : session.map.centralQuestion)
-                .font(.headline).lineLimit(2)
-                .fixedSize(horizontal: false, vertical: true)
+        PanelHeader {
+            Text(session.map.centralQuestion.isEmpty ? "Argument Map" : session.map.centralQuestion)
                 .help(session.map.centralQuestion)
-            Spacer()
-            HStack(spacing: 2) {
-                Button { zoom = max(0.3, zoom - 0.15) } label: { Image(systemName: "minus") }
-                Button { fitRequest += 1 } label: { Text("Fit").font(.caption) }
-                    .help("Zoom to fit the whole map")
-                Button { zoom = min(2, zoom + 0.15) } label: { Image(systemName: "plus") }
+        } controls: {
+            ControlGroup {
+                Button { zoom(.out) } label: { Label("Zoom Out", systemImage: "minus.magnifyingglass") }
+                    .help("Zoom out (⌘-)")
+                Button { zoom(.fit) } label: { Label("Zoom to Fit", systemImage: "arrow.up.left.and.down.right.magnifyingglass") }
+                    .help("Zoom to fit the whole map (⌘0)")
+                Button { zoom(.in) } label: { Label("Zoom In", systemImage: "plus.magnifyingglass") }
+                    .help("Zoom in (⌘+)")
             }
-            .buttonStyle(.borderless)
-            .controlSize(.small)
+            .labelStyle(.iconOnly)
+            .fixedSize()
+            .disabled(session.map.nodes.isEmpty)
         }
-        .padding(.horizontal, 12).padding(.vertical, 9)
+        .onReceive(app.mapZoom) { zoom($0) }
     }
 
     private var emptyState: some View {
-        VStack(spacing: 8) {
-            Image(systemName: "point.3.connected.trianglepath.dotted").font(.system(size: 36)).foregroundStyle(.tertiary)
-            Text("The map builds itself as you talk").font(.headline)
-            Text("Topics, the positions taken and the main reasons for and against appear here. Add an outline to see which topics are still to come.")
-                .font(.callout).foregroundStyle(.secondary).multilineTextAlignment(.center).frame(maxWidth: 340)
-        }
+        ContentUnavailableView("The map builds itself as you talk", systemImage: "point.3.connected.trianglepath.dotted",
+                               description: Text("Topics, the positions taken and the main reasons for and against appear here. Add an outline to see which topics are still to come."))
         .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 }
@@ -89,8 +93,9 @@ struct NodeInspector: View {
             HStack(alignment: .top) {
                 Text(node.label).font(.headline)
                 Spacer()
-                Button(action: close) { Image(systemName: "xmark.circle.fill").foregroundStyle(.secondary) }
+                Button(action: close) { Label("Close", systemImage: "xmark").labelStyle(.iconOnly) }
                     .buttonStyle(.borderless)
+                    .help("Close")
             }
             if !node.summary.isEmpty { Text(node.summary).font(.callout) }
             if node.firstLine > 0, node.firstLine <= session.lines.count {
@@ -125,13 +130,10 @@ struct NodeInspector: View {
                 } label: {
                     Label("Check this claim", systemImage: "magnifyingglass")
                 }
-                .controlSize(.small)
             }
         }
-        .padding(14)
+        .padding(Space.large)
         .frame(maxWidth: 460, alignment: .leading)
-        .background(RoundedRectangle(cornerRadius: 12).fill(.regularMaterial))
-        .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(Color.secondary.opacity(0.25)))
-        .shadow(radius: 8)
+        .glassEffect(.regular, in: .rect(cornerRadius: Corner.card))
     }
 }

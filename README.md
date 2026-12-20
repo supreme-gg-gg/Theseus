@@ -32,7 +32,7 @@ This builds `build/Theseus.app` and opens it. Then:
 2. **Press Listen.** macOS asks for Microphone access the first time. Speech-to-text runs on your Mac, and the first run downloads Apple's English speech model.
 3. **Optionally paste an outline** with the **Outline** button. It sets the central question and makes the off-track judgement sharper.
 
-To try it without talking, open **Developer → Replay Transcript File…** and pick `samples/sample-discussion.txt`.
+To try it without talking, turn on **Show developer tools** in Settings, then open **Developer → Replay Transcript File…** and pick `samples/sample-discussion.txt`.
 
 ## Get started on the iPhone
 
@@ -46,8 +46,8 @@ You need an iPhone on iOS 27, a Mac with Xcode 27, and a Claude API key. The app
 
 |                    |                                                                                                                                                             |
 | ------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **Ask Theseus**    | Say "Hey Theseus, …", press **⌃⌥Space** and speak, or type in the Ask box (**⌘K**).                                                                         |
-| **Card frequency** | The picker in the toolbar: Off, Quiet, Balanced or Eager.                                                                                                   |
+| **Ask Theseus**    | Say "Hey Theseus, …", press **⌃⌥Space** and speak, or type in the field under the cards (**⌘K**).                                                                         |
+| **Card frequency** | The menu beside **Cards** (or in the Session menu): Off, Quiet, Balanced or Eager.                                                                                                   |
 | **Map**            | Drag to pan, pinch to zoom, **Fit** to see it all. Other topics fold to `+N`; click to open. Click a node for its summary, line and card.                   |
 | **Past sessions**  | The sidebar lists them by day. Search, click to reopen, right-click to rename or delete.                                                                    |
 | **End (⇧⌘E)**      | Stops listening, finishes the map and shows the recap. Listen continues the session later.                                                                  |

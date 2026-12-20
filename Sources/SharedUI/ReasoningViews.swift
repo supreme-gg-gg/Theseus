@@ -16,35 +16,40 @@ struct ReasoningNoteView: View {
     var dismiss: (() -> Void)?
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            HStack(spacing: 6) {
-                Image(systemName: ReasoningNote.symbol)
-                Text(note.kicker).lineLimit(1)
-                Spacer(minLength: 4)
+        VStack(alignment: .leading, spacing: Space.small) {
+            HStack(spacing: Space.small) {
+                Label { Text(note.kicker).foregroundStyle(.secondary) } icon: {
+                    Image(systemName: ReasoningNote.symbol).foregroundStyle(Color.reasoning)
+                }
+                .labelStyle(.symbolAndText)
+                .lineLimit(1)
+                Spacer(minLength: 0)
                 if let dismiss {
                     Button(action: dismiss) {
-                        Image(systemName: "xmark").foregroundStyle(Color.secondary)
+                        Label("Dismiss", systemImage: "xmark").labelStyle(.iconOnly)
                             #if os(iOS)
-                            .frame(width: 32, height: 32).contentShape(Rectangle())   // a finger-sized target
-                            .padding(.vertical, -10).padding(.trailing, -8)
+                            .frame(width: 44, height: 44).contentShape(Rectangle())   // a finger-sized target
+                            .padding(-Space.medium)
                             #endif
                     }
                     .buttonStyle(.borderless)
+                    .foregroundStyle(.secondary)
                     .help("Dismiss this suggestion")
-                    .accessibilityLabel("Dismiss")
                 }
             }
             .font(.caption.weight(.semibold))
-            .foregroundStyle(Color.reasoning)
 
-            Text(note.headline).font(headlineFont).fixedSize(horizontal: false, vertical: true)
+            Text(note.headline).font(.headline).fixedSize(horizontal: false, vertical: true)
             Text(note.detail).font(.subheadline).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             if let other = note.otherQuote { quote("Earlier", other) }
             quote(note.otherQuote == nil ? nil : "Now", note.quote)
         }
-        .padding(inset)
+        .padding(Space.medium)
+        .padding(.leading, 3)   // lines up with the cards' text, which sits past their edge
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Color.reasoning.opacity(0.09), in: RoundedRectangle(cornerRadius: radius, style: .continuous))
+        .background(Color.reasoning.opacity(0.09))
+        .background(Color.cardBackground)
+        .clipShape(RoundedRectangle(cornerRadius: Corner.card, style: .continuous))
         .accessibilityElement(children: .contain)
     }
 
@@ -53,23 +58,13 @@ struct ReasoningNoteView: View {
         let lead = who.isEmpty ? "" : who.prefix(1).uppercased() + who.dropFirst() + ": "
         return Text("\(lead)“\(text)”").font(.caption).foregroundStyle(.secondary).lineLimit(3)
     }
-
-    #if os(macOS)
-    private var headlineFont: Font { .system(size: 13.5, weight: .semibold) }
-    private var inset: CGFloat { 10 }
-    private var radius: CGFloat { 10 }
-    #else
-    private var headlineFont: Font { .body.weight(.semibold) }
-    private var inset: CGFloat { 12 }
-    private var radius: CGFloat { 14 }
-    #endif
 }
 
 /// On a map node or a point: there is a reasoning note about this. A bubble, where evidence badges are circles.
 struct ReasoningBadge: View {
     var body: some View {
         Image(systemName: ReasoningNote.symbol + ".fill")
-            .font(.system(size: 13))
+            .font(.subheadline)
             .foregroundStyle(Color.reasoning)
             .help("Reasoning note")
             .accessibilityLabel("Reasoning note")

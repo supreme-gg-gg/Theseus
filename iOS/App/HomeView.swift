@@ -36,15 +36,14 @@ struct HomeView: View {
                     }
                 }
             }
-            .navigationTitle("Theseus")
+            .navigationTitle("Chats")
             .searchable(text: $query, prompt: "Search titles, topics, transcripts")
             .navigationDestination(for: SessionSummary.self) { s in
                 SessionDetailView(summary: s).id("\(s.path) \(app.recapRequests)")
             }
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {
-                    Button { app.settingsReason = nil; app.showSettings = true } label: { Image(systemName: "gearshape") }
-                        .accessibilityLabel("Settings")
+                    Button { app.settingsReason = nil; app.showSettings = true } label: { Label("Settings", systemImage: "gearshape") }
                 }
             }
             .onChange(of: app.recapFor) { _, s in
@@ -97,16 +96,16 @@ struct ListenButton: View {
     @EnvironmentObject var app: PhoneModel
 
     var body: some View {
-        VStack(spacing: 12) {
+        VStack(spacing: Space.medium) {
             Button { app.startListening() } label: {
                 Image(systemName: "waveform")
-                    .font(.system(size: 44, weight: .semibold))
+                    .font(.largeTitle.weight(.semibold)).imageScale(.large)
                     .foregroundStyle(.white)
                     .frame(width: 132, height: 132)
                     .background(Circle().fill(Color.accentColor.gradient))
                     .shadow(color: Color.accentColor.opacity(0.35), radius: 14, y: 6)
             }
-            .buttonStyle(.plain)
+            .buttonStyle(.pressable)
             .disabled(app.setupProgress != nil)
             .accessibilityLabel("Listen")
             Text("Listen").font(.title3.weight(.semibold))

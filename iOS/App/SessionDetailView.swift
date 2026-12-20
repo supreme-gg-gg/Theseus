@@ -21,8 +21,8 @@ struct SessionDetailView: View {
                         ForEach(Tab.allCases) { Text($0.rawValue).tag($0) }
                     }
                     .pickerStyle(.segmented)
-                    .padding(.horizontal, 16)
-                    .padding(.vertical, 8)
+                    .padding(.horizontal, Space.large)
+                    .padding(.vertical, Space.small)
                     switch tab {
                     case .recap: RecapView(recap: recap(session), cost: session.estimatedCost, dir: session.dir)
                     case .map: ReadOnlyMapView(session: session)
@@ -37,26 +37,22 @@ struct SessionDetailView: View {
         .navigationTitle(title)
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
-            if let session {
-                ToolbarItem(placement: .topBarTrailing) {
-                    Menu {
-                        ShareLink(item: SharedSession(dir: session.dir), preview: SharePreview(title)) {
-                            Label("Share session", systemImage: "macbook.and.iphone")
-                            Text("AirDrop it to your Mac to continue there")
-                        }
-                        ShareLink(item: recap(session).markdown, subject: Text(title)) { Label("Share recap as text", systemImage: "doc.text") }
-                    } label: { Image(systemName: "square.and.arrow.up") }
-                        .accessibilityLabel("Share")
-                }
-            }
             ToolbarItem(placement: .topBarTrailing) {
                 Menu {
+                    if let session {
+                        ShareLink(item: SharedSession(dir: session.dir), preview: SharePreview(title)) {
+                            Label("Share Session", systemImage: "macbook.and.iphone")
+                            Text("AirDrop it to your Mac to continue there")
+                        }
+                        ShareLink(item: recap(session).markdown, subject: Text(title)) { Label("Share Recap as Text", systemImage: "doc.text") }
+                        Divider()
+                    }
                     Button { newTitle = title; renaming = true } label: { Label("Rename", systemImage: "pencil") }
                     Button(role: .destructive) { confirmDelete = true } label: { Label("Delete", systemImage: "trash") }
-                } label: { Image(systemName: "ellipsis.circle") }
+                } label: { Label("More", systemImage: "ellipsis") }
             }
         }
-        .alert("Rename chat", isPresented: $renaming) {
+        .alert("Rename Chat", isPresented: $renaming) {
             TextField("Title", text: $newTitle)
             Button("Cancel", role: .cancel) {}
             Button("Save") { app.rename(summary, to: newTitle); reload() }
@@ -115,11 +111,7 @@ struct RecapView: View {
                     VStack(alignment: .leading, spacing: 6) {
                         HStack {
                             Text(t.label).font(.headline)
-                            if t.drift != .onTrack {
-                                Text(t.drift == .tangent ? "Tangent" : "Off track")
-                                    .font(.caption).padding(.horizontal, 6).padding(.vertical, 2)
-                                    .background(Capsule().fill(Color.orange.opacity(0.18)))
-                            }
+                            DriftLabel(drift: t.drift)
                         }
                         if !t.summary.isEmpty { Text(t.summary).font(.subheadline) }
                         ForEach(t.agreed, id: \.self) { RecapPoint(status: .agreed, text: $0) }
@@ -131,7 +123,7 @@ struct RecapView: View {
                 }
             }
             if !recap.notDiscussed.isEmpty {
-                Section("Planned but not discussed") {
+                Section("Planned but Not Discussed") {
                     ForEach(recap.notDiscussed, id: \.self) { Text($0).font(.subheadline).foregroundStyle(.secondary) }
                 }
             }
@@ -139,7 +131,7 @@ struct RecapView: View {
                 Section { Text(followUp).font(.footnote).foregroundStyle(.secondary) }
             }
             if !recap.checked.isEmpty {
-                Section("Checked during the talk") {
+                Section("Checked During the Talk") {
                     ForEach(recap.checked) { c in
                         HStack(alignment: .firstTextBaseline, spacing: 8) {
                             Image(systemName: c.verdict.symbol ?? "info.circle.fill").foregroundStyle(c.verdict.color)
@@ -184,7 +176,7 @@ struct ContinueRow: View {
                 Text("Getting ready: downloading \(p.what). This happens once.").font(.footnote).foregroundStyle(.secondary)
             }
         } else {
-            Button { app.startListening(continuing: dir) } label: { Label("Continue this chat", systemImage: "waveform") }
+            Button { app.startListening(continuing: dir) } label: { Label("Continue This Chat", systemImage: "waveform") }
             if let e = app.setupError { Text(e).font(.footnote).foregroundStyle(.red) }
         }
     }
@@ -195,7 +187,7 @@ struct RecapPoint: View {
     var text: String
     var body: some View {
         HStack(alignment: .firstTextBaseline, spacing: 6) {
-            Image(systemName: status.symbol).foregroundStyle(status.color).font(.caption)
+            Image(systemName: status.symbol).foregroundStyle(status.color).font(.caption).accessibilityLabel(status.title)
             Text(text).font(.footnote)
         }
     }
@@ -206,7 +198,8 @@ struct ReadOnlyMapView: View {
     @ObservedObject var session: Session
     private var map: ArgumentMap { session.map }
     @State private var selected: String?
-    @State private var zoom: CGFloat = 0.8
+    @State private var zoom: CGFloat = 1
+    @State private var fitRequest = 0
     @State private var expanded: Set<String> = []
     @State private var collapsedByUser: Set<String> = []
 
@@ -217,30 +210,50 @@ struct ReadOnlyMapView: View {
                                    description: Text("This chat was too short to map."))
         } else {
             ZStack(alignment: .bottom) {
-                MapCanvas(map: map, collapsed: collapsed, flagged: Set(notes.keys), selected: $selected, zoom: $zoom, fitRequest: 0,
+                MapCanvas(map: map, collapsed: collapsed, flagged: Set(notes.keys), selected: $selected, zoom: $zoom, fitRequest: fitRequest,
                           toggle: { id, wasCollapsed in
                               if wasCollapsed { collapsedByUser.remove(id); expanded.insert(id) }
                               else { expanded.remove(id); collapsedByUser.insert(id) }
-                          }, follow: false)
+                          }, follow: false, opensOnFirstTopic: true)
                 if let id = selected, let n = map.node(id) {
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text(n.label).font(.headline)
+                    VStack(alignment: .leading, spacing: Space.small) {
+                        HStack(alignment: .firstTextBaseline) {
+                            Text(n.label).font(.headline)
+                            Spacer(minLength: Space.medium)
+                            Button { selected = nil } label: {
+                                Label("Close", systemImage: "xmark").labelStyle(.iconOnly)
+                                    .frame(width: 44, height: 44).contentShape(Rectangle())
+                            }
+                            .buttonStyle(.plain)
+                            .foregroundStyle(.secondary)
+                            .padding(-Space.medium)   // a finger-sized target without a taller line
+                        }
                         if !n.summary.isEmpty { Text(n.summary).font(.subheadline) }
                         ForEach(notes[id] ?? []) { note in
                             ReasoningNoteView(note: note, name: session.displayName) { session.dismissNote(note.id) }
                         }
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(12)
-                    .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 12))
-                    .padding(12)
-                    .onTapGesture { selected = nil }
+                    .padding(Space.large)
+                    .glassEffect(.regular, in: .rect(cornerRadius: Corner.card))
+                    .padding(Space.medium)
+                } else {
+                    Button { fitRequest += 1 } label: {
+                        Label("Zoom to Fit", systemImage: "arrow.up.left.and.down.right.magnifyingglass").labelStyle(.iconOnly)
+                            .frame(width: 44, height: 44)
+                            .contentShape(Circle())
+                    }
+                    .buttonStyle(.plain)
+                    .glassEffect(.regular.interactive(), in: .circle)
+                    .frame(maxWidth: .infinity, alignment: .trailing)
+                    .padding(Space.large)
                 }
             }
+            .onAppear { if let first = map.topics.min(by: { ($0.firstLine > 0 ? $0.firstLine : .max) < ($1.firstLine > 0 ? $1.firstLine : .max) }) { expanded.insert(first.id) } }
         }
     }
 
-    /// After the chat nothing is "current": every topic starts folded except what the user opened.
+    /// After the chat nothing is "current": every topic starts folded except the first and what the user opened.
     private var collapsed: Set<String> {
         var out = Set<String>()
         for t in map.topics where !map.children(of: t.id).isEmpty { out.insert(t.id) }
@@ -254,18 +267,18 @@ struct CardsListView: View {
 
     var body: some View {
         ScrollView {
-            LazyVStack(spacing: 10) {
+            LazyVStack(spacing: Space.medium) {
                 let items = StackItem.merged(session.cards, session.notes.filter { !$0.dismissed }).reversed()
                 if items.isEmpty { Text("No cards in this chat.").foregroundStyle(.secondary).padding(.top, 40) }
                 ForEach(Array(items)) { item in
                     switch item {
-                    case .card(let c): PhoneCardView(card: c).onTapGesture { open = c }
+                    case .card(let c): Button { open = c } label: { PhoneCardView(card: c) }.buttonStyle(.pressable)
                     case .note(let note):
                         ReasoningNoteView(note: note, name: session.displayName) { session.dismissNote(note.id) }
                     }
                 }
             }
-            .padding(16)
+            .padding(Space.large)
         }
         .background(Color(.systemGroupedBackground))
         .sheet(item: $open) { CardDetailView(card: $0) }

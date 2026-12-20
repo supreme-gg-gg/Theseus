@@ -1,3 +1,4 @@
+import AppKit
 import SwiftUI
 
 /// Research cards, built to be read in two seconds: the headline and the verdict.
@@ -7,6 +8,8 @@ import SwiftUI
 /// Reasoning notes share the column (at most `maxVisibleNotes`, so they never crowd out the evidence).
 struct CardsColumn: View {
     @ObservedObject var session: Session
+    let transcriber: Transcriber
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @AppStorage("maxVisibleCards") private var maxVisible = 4
     @State private var showHistory = false
 
@@ -22,22 +25,24 @@ struct CardsColumn: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            HStack {
-                Text("Cards").font(.subheadline.weight(.semibold)).foregroundStyle(.secondary)
-                Spacer()
+            PanelHeader {
+                Text("Cards")
+                CardFrequencyPicker(session: session)
+                    .labelsHidden()
+                    .buttonStyle(.borderless)
+                    .fixedSize()
+            } controls: {
                 if !session.cards.isEmpty || !session.notes.isEmpty {
                     Button { showHistory.toggle() } label: {
-                        Image(systemName: "clock.arrow.circlepath")
+                        Label("All Cards", systemImage: "clock.arrow.circlepath").labelStyle(.iconOnly)
                     }
                     .buttonStyle(.borderless)
                     .help("All cards and notes (\(session.cards.count + session.notes.count))")
                     .popover(isPresented: $showHistory, arrowEdge: .bottom) { CardHistory(session: session) }
                 }
             }
-            .padding(.horizontal, 12).padding(.vertical, 9)
-            Divider()
             ScrollView {
-                VStack(spacing: 10) {
+                VStack(spacing: Space.medium) {
                     ForEach(session.pendingQuestions, id: \.self) { q in PendingCard(title: "Answering", text: q) }
                     if let claim = session.checkingClaim { PendingCard(title: "Checking", text: claim) }
                     ForEach(visible) { item in
@@ -54,11 +59,68 @@ struct CardsColumn: View {
                         EmptyCardsHint()
                     }
                 }
-                .padding(12)
-                .animation(.spring(duration: 0.35), value: visible.map(\.id))
+                .padding(Space.medium)
+                .animation(.unlessReduced(reduceMotion, .spring(duration: 0.35)), value: visible.map(\.id))
             }
+            Divider()
+            AskRow(session: session, transcriber: transcriber)
         }
         .background(Color(nsColor: .windowBackgroundColor))
+    }
+}
+
+/// How often unprompted cards appear: in the Cards header and the Session menu.
+struct CardFrequencyPicker: View {
+    @ObservedObject var session: Session
+    var body: some View {
+        Picker("Card Frequency", selection: Binding(get: { session.meta.proactivity }, set: { session.setProactivity($0) })) {
+            ForEach(Proactivity.allCases) { Text($0.title).tag($0) }
+        }
+        .pickerStyle(.menu)
+        .help("How often Theseus shows cards on its own. Eager also points out gaps in reasoning. Direct questions always work.")
+    }
+}
+
+/// Under the cards: what Theseus is doing, and the field to ask it something (⌘K). Both always have their place,
+/// so nothing moves when the state changes.
+struct AskRow: View {
+    @EnvironmentObject var app: AppModel
+    @ObservedObject var session: Session
+    @ObservedObject var transcriber: Transcriber
+    @State private var question = ""
+    @FocusState private var focused: Bool
+
+    private var armed: Bool { session.askArmedUntil != nil }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: Space.small) {
+            HStack(spacing: Space.small) {
+                if armed {
+                    Label("Listening for your question…", systemImage: "ear").font(.subheadline.weight(.semibold))
+                        .foregroundStyle(.tint)
+                } else {
+                    StatusIndicator(session: session, transcriber: transcriber)
+                }
+                Spacer(minLength: Space.medium)
+                LevelMeter(level: transcriber.level).frame(width: 36, height: 4)
+                    .opacity(app.isListening ? 1 : 0)
+                    .accessibilityHidden(true)
+            }
+            .frame(height: 16)
+            TextField("Ask Theseus", text: $question)
+                .textFieldStyle(.roundedBorder)
+                .controlSize(.large)
+                .focused($focused)
+                .help("Type a question (⌘K), or press ⌃⌥Space and say it")
+                .onSubmit {
+                    let q = question.trimmingCharacters(in: .whitespacesAndNewlines)
+                    guard !q.isEmpty else { return }
+                    session.addUtterance(q, source: .typed, forceAsk: true)
+                    question = ""
+                }
+        }
+        .padding(Space.medium)
+        .onChange(of: app.focusAskRequest) { focused = true }
     }
 }
 
@@ -70,52 +132,52 @@ struct CardView: View {
     var inline = false
     @State private var showSources: Bool?
     @State private var hovering = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private var sourcesOpen: Bool { showSources ?? startExpanded }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 5) {
+        VStack(alignment: .leading, spacing: Space.small) {
             // Kind and verdict, like a mail header line.
-            HStack(spacing: 6) {
-                Image(systemName: card.symbol).foregroundStyle(card.verdict.color)
-                Text(card.kicker).foregroundStyle(card.verdict.color)
-                Spacer(minLength: 4)
-                if !inline && (hovering || card.pinned) {
+            HStack(spacing: Space.medium) {
+                CardKicker(card: card)
+                Spacer(minLength: 0)
+                if !inline {
+                    // Always there, so hovering doesn't shift the line; also in the context menu.
                     Button { session.setPinned(card.id, !card.pinned) } label: {
-                        Image(systemName: card.pinned ? "pin.fill" : "pin")
+                        Label(card.pinned ? "Unpin" : "Pin", systemImage: card.pinned ? "pin.fill" : "pin").labelStyle(.iconOnly)
                     }
                     .help(card.pinned ? "Unpin" : "Pin: keep on screen")
-                    Button { session.dismiss(card.id) } label: { Image(systemName: "eye.slash") }
+                    .opacity(hovering || card.pinned ? 1 : 0)
+                    Button { session.dismiss(card.id) } label: { Label("Hide", systemImage: "eye.slash").labelStyle(.iconOnly) }
                         .help("Hide (it stays under All cards)")
+                        .opacity(hovering ? 1 : 0)
                 }
             }
-            .font(.caption.weight(.semibold))
             .buttonStyle(.borderless)
 
             if let q = card.question, card.origin == .direct {
                 Text("“\(q)”").font(.callout).foregroundStyle(.secondary).lineLimit(3)
             }
             Text(card.headline)
-                .font(.system(size: 13.5, weight: .semibold))
+                .font(.headline)
                 .fixedSize(horizontal: false, vertical: true)
             if !card.detail.isEmpty {
                 Text(card.detail)
                     .font(.subheadline)
-                    .foregroundStyle(.primary.opacity(0.85))
                     .fixedSize(horizontal: false, vertical: true)
             }
             if card.confidence == .low {
-                Label(Card.unverifiedNote, systemImage: "exclamationmark.triangle.fill")
-                    .font(.caption.weight(.semibold)).foregroundStyle(.orange)
+                UnverifiedLabel()
             }
-            HStack(alignment: .firstTextBaseline, spacing: 6) {
+            HStack(alignment: .firstTextBaseline, spacing: Space.small) {
                 if let about = card.reLine {
                     Text(about).font(.caption).foregroundStyle(.secondary).lineLimit(2)
                 }
-                Spacer(minLength: 4)
+                Spacer(minLength: 0)
                 if !card.sources.isEmpty {
                     Button {
-                        withAnimation(.easeInOut(duration: 0.18)) { showSources = !sourcesOpen }
+                        withAnimation(.unlessReduced(reduceMotion, .easeInOut(duration: 0.18))) { showSources = !sourcesOpen }
                     } label: {
                         Label("\(card.sources.count) source\(card.sources.count == 1 ? "" : "s")",
                               systemImage: sourcesOpen ? "chevron.down" : "chevron.right")
@@ -145,53 +207,37 @@ struct CardView: View {
                 .padding(.top, 2)
             }
         }
-        .padding(inline ? 9 : 10)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(
-            RoundedRectangle(cornerRadius: 10, style: .continuous)
-                .fill(card.isAnswer ? AnyShapeStyle(Color.accentColor.opacity(0.10)) : AnyShapeStyle(.background))
-                .shadow(color: .black.opacity(inline ? 0 : 0.12), radius: 1.5, y: 1)
-        )
-        .overlay(
-            RoundedRectangle(cornerRadius: 10, style: .continuous)
-                .strokeBorder(Color.primary.opacity(0.08))
-        )
-        .overlay(alignment: .leading) {
-            // A thin verdict-coloured edge, readable at a glance from across the room.
-            UnevenRoundedRectangle(topLeadingRadius: 10, bottomLeadingRadius: 10, style: .continuous)
-                .fill(card.verdict.color)
-                .frame(width: 3)
+        .cardFrame(card)
+        .contextMenu {
+            if !inline {
+                Button(card.pinned ? "Unpin" : "Pin") { session.setPinned(card.id, !card.pinned) }
+                Button("Hide") { session.dismiss(card.id) }
+                Divider()
+            }
+            Button("Copy") {
+                NSPasteboard.general.clearContents()
+                NSPasteboard.general.setString(card.plainText, forType: .string)
+            }
         }
         .onHover { hovering = $0 }
     }
 }
 
-/// A card on its way: a question being answered or a claim being checked.
-struct PendingCard: View {
-    let title: String
-    let text: String
-    var body: some View {
-        HStack(alignment: .firstTextBaseline, spacing: 10) {
-            ProgressView().controlSize(.small)
-            VStack(alignment: .leading, spacing: 2) {
-                Text(title).font(.caption.weight(.semibold)).foregroundStyle(.secondary)
-                Text("“\(text)”").font(.callout).foregroundStyle(.secondary).lineLimit(2)
-            }
-            Spacer()
-        }
-        .padding(12)
-        .background(RoundedRectangle(cornerRadius: 10).strokeBorder(Color.accentColor.opacity(0.5), style: StrokeStyle(lineWidth: 1.2, dash: [4, 3])))
+private extension Card {
+    /// What Copy puts on the clipboard.
+    var plainText: String {
+        ([kicker, headline, detail] + sources.map { "\($0.title): \($0.url)" }).filter { !$0.isEmpty }.joined(separator: "\n")
     }
 }
 
 struct EmptyCardsHint: View {
     var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
+        VStack(alignment: .leading, spacing: Space.small) {
             Text("No cards yet").font(.headline)
-            Text("Theseus checks claims and numbers as you talk. To ask directly, say “Hey Theseus, …”, press ⌃⌥Space, or type in the Ask box.")
+            Text("Theseus checks claims and numbers as you talk. To ask directly, say “Hey Theseus, …”, press ⌃⌥Space, or type below.")
                 .font(.callout).foregroundStyle(.secondary)
         }
-        .padding(.top, 24)
+        .padding(Space.small)
     }
 }
 
@@ -199,7 +245,7 @@ struct CardHistory: View {
     @ObservedObject var session: Session
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 8) {
+            VStack(alignment: .leading, spacing: Space.medium) {
                 ForEach(StackItem.merged(session.cards, session.notes)) { item in
                     HStack(alignment: .top) {
                         switch item {
@@ -218,7 +264,7 @@ struct CardHistory: View {
                     }
                 }
             }
-            .padding(12)
+            .padding(Space.medium)
         }
         .frame(width: 420, height: 520)
     }

@@ -4,16 +4,13 @@ struct TranscriptPanel: View {
     @ObservedObject var session: Session
     @ObservedObject var transcriber: Transcriber
     @State private var typed = ""
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            HStack {
-                Text("Transcript").font(.headline)
-                Spacer()
-                Text("\(session.lines.count) lines").font(.caption).foregroundStyle(.secondary)
+            PanelHeader { Text("Transcript") } controls: {
+                Text("\(session.lines.count) lines").font(.subheadline).foregroundStyle(.secondary)
             }
-            .padding(12)
-            Divider()
             ScrollViewReader { proxy in
                 ScrollView {
                     LazyVStack(alignment: .leading, spacing: 6) {
@@ -31,16 +28,16 @@ struct TranscriptPanel: View {
                         }
                         Color.clear.frame(height: 1).id("bottom")
                     }
-                    .padding(12)
+                    .padding(Space.medium)
                 }
-                .onChange(of: session.lines.count) { withAnimation { proxy.scrollTo("bottom") } }
+                .onChange(of: session.lines.count) { withAnimation(.unlessReduced(reduceMotion, .default)) { proxy.scrollTo("bottom") } }
                 .onChange(of: transcriber.partial) { proxy.scrollTo("bottom") }
             }
             Divider()
             // Type a line as if it were spoken: handy for testing without a mic.
             TextField("Type a line as if spoken…", text: $typed)
                 .textFieldStyle(.roundedBorder)
-                .padding(10)
+                .padding(Space.medium)
                 .onSubmit {
                     session.addUtterance(typed, source: .typed)
                     typed = ""
@@ -108,40 +105,51 @@ struct SettingsView: View {
     @AppStorage("reasoningNotes") private var reasoningNotes = true
     @AppStorage("model.research") private var researchModel = EngineConfig.defaultResearchModel
     @AppStorage("model.map") private var mapModel = EngineConfig.defaultMapModel
+    /// Shows the Developer menu and the model choice. Off unless you work on Theseus.
+    @AppStorage("showDeveloper") private var showDeveloper = false
     @State private var apiKey = ""
+    @State private var confirmRemove = false
     @State private var source = "…"
     /// Test key, as on the phone: nil before a test, "" while testing, "ok", or the error.
     @State private var testResult: String?
 
     var body: some View {
         Form {
-            Section("Claude API key") {
-                SecureField("sk-ant-…", text: $apiKey)
+            Section {
+                LabeledContent("In use", value: source)
                 HStack {
-                    Button("Save and test") {
+                    SecureField("New key", text: $apiKey, prompt: Text("sk-ant-…"))
+                    Button("Save and Test") {
                         Keychain.saveKey(apiKey, account: Keychain.anthropicAccount)
                         apiKey = ""
                         refresh()
                         test()
                     }
                     .disabled(apiKey.trimmingCharacters(in: .whitespaces).isEmpty)
-                    Button("Test key") { test() }
-                    Button("Remove key", role: .destructive) {
+                }
+                HStack {
+                    Button("Test Key") { test() }
+                    Spacer()
+                    Button("Remove Key…", role: .destructive) { confirmRemove = true }
+                }
+                .confirmationDialog("Remove the saved API key?", isPresented: $confirmRemove) {
+                    Button("Remove Key", role: .destructive) {
                         Keychain.saveKey("", account: Keychain.anthropicAccount)
                         testResult = nil
                         refresh()
                     }
-                    Spacer()
-                    Text("In use: \(source)").foregroundStyle(.secondary)
-                }
+                } message: { Text("It is deleted from this Mac's Keychain. Theseus can't check claims or build the map without a key.") }
                 switch testResult {
                 case nil: EmptyView()
                 case "": HStack { ProgressView().controlSize(.small); Text("Testing…").foregroundStyle(.secondary) }
-                case "ok": Label("The key works.", systemImage: "checkmark.circle.fill").foregroundStyle(.green)
-                case let error?: Label(error, systemImage: "xmark.octagon.fill").foregroundStyle(.red).font(.caption)
+                case "ok": Label { Text("The key works.") } icon: { Image(systemName: "checkmark.circle.fill").foregroundStyle(.green) }
+                case let error?: Label { Text(error) } icon: { Image(systemName: "xmark.octagon.fill").foregroundStyle(.red) }
                 }
+            } header: {
+                Text("Claude API Key")
+            } footer: {
                 Text("Without a saved key, Theseus uses ANTHROPIC_API_KEY (when launched from Terminal) or an `ant auth login` sign-in.")
-                    .font(.caption).foregroundStyle(.secondary)
+                    .foregroundStyle(.secondary)
             }
             Section("Microphones") {
                 Picker("Input", selection: $inputDevice) {
@@ -167,22 +175,24 @@ struct SettingsView: View {
                 Stepper("Cards on screen at once: \(maxVisible)", value: $maxVisible, in: 1...8)
                 Stepper("Unpinned cards fade after \(Int(lifetime)) s", value: $lifetime, in: 30...600, step: 15)
                 Toggle("Reasoning notes", isOn: $reasoningNotes)
-                Text("Points out a step in an argument that doesn’t seem to follow. A suggestion, not a checked fact: dismiss any you don’t find useful. Only shown when Cards in the toolbar is set to Eager.")
+                Text("Points out a step in an argument that doesn’t seem to follow. A suggestion, not a checked fact: dismiss any you don’t find useful. Only shown when the menu beside Cards is set to Eager.")
                     .font(.caption).foregroundStyle(.secondary)
                 Text("Ask directly: say “Hey Theseus, …”, press ⌃⌥Space and speak, or type in the Ask box (⌘K).")
                     .font(.caption).foregroundStyle(.secondary)
             }
-            // DEV ONLY: model choice is for testing; remove for production (see README, "Developer-only UI").
-            Section("Developer: models") {
-                TextField("Research model", text: $researchModel)
-                TextField("Map and triage model", text: $mapModel)
-                Text("Defaults: \(EngineConfig.defaultResearchModel) for research, \(EngineConfig.defaultMapModel) for the map.")
-                    .font(.caption).foregroundStyle(.secondary)
+            // DEV ONLY: model choice is for testing; remove for production (see DEVELOPER.md, "Developer-only UI").
+            Section("Developer") {
+                Toggle("Show developer tools", isOn: $showDeveloper)
+                if showDeveloper {
+                    TextField("Research model", text: $researchModel)
+                    TextField("Map and triage model", text: $mapModel)
+                    Text("Defaults: \(EngineConfig.defaultResearchModel) for research, \(EngineConfig.defaultMapModel) for the map.")
+                        .font(.caption).foregroundStyle(.secondary)
+                }
             }
         }
         .formStyle(.grouped)
-        .frame(width: 500)
-        .padding()
+        .frame(width: 520)
         .task { refresh() }
     }
 
