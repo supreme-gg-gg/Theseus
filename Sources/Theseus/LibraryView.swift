@@ -30,6 +30,11 @@ struct SessionSidebar: View {
                             .tag(s.path)
                             .contextMenu {
                                 Button("Rename…") { newTitle = s.displayTitle; renaming = s }
+                                let isOpen = s.path == SessionSummary.canonicalPath(session.dir)
+                                Button(isOpen && app.needsEndToShare ? "End and Share…" : "Share…") {
+                                    if isOpen { app.shareOpenSession() } else { app.share(s) }
+                                }
+                                .disabled(isOpen && app.ending)
                                 Button("Show in Finder") {
                                     NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: s.path)])
                                 }
@@ -118,6 +123,9 @@ struct RecapView: View {
     let recap: Recap
     /// Estimated spend of the session, in US$.
     var cost: Double? = nil
+    /// Share the whole session with the other device, and what the button says.
+    var shareTitle = "Share Session…"
+    var share: (() -> Void)? = nil
     @Environment(\.dismiss) private var dismiss
     @State private var copied = false
 
@@ -139,6 +147,10 @@ struct RecapView: View {
                     NSPasteboard.general.setString(recap.markdown, forType: .string)
                     copied = true
                 } label: { Label(copied ? "Copied" : "Copy as Markdown", systemImage: copied ? "checkmark" : "doc.on.doc") }
+                if let share {
+                    Button { share() } label: { Label(shareTitle, systemImage: "square.and.arrow.up") }
+                        .help("Send the whole session to your iPhone or another Mac, to continue it there")
+                }
                 Button("Done") { dismiss() }.keyboardShortcut(.defaultAction)
             }
             .padding(20)

@@ -7,7 +7,7 @@ Everything goes through `make`. Run `make` alone to list the targets.
 | Command | What it does |
 |---|---|
 | `make build` | Compile (debug). The command-line tool is `.build/debug/Theseus`. |
-| `make test` | Offline unit tests (`Tests/TheseusTests`): card rules, map edits, wake phrase, caching layout, pricing. Free. |
+| `make test` | Offline unit tests (`Tests/TheseusTests`): card rules, map edits, wake phrase, caching layout, pricing, shared session files. Free. |
 | `make app` / `make release` | Build `build/Theseus.app` (debug / optimised). |
 | `make run` | Build the app and open it. |
 | `make open RUN=runs/<dir>` | Open a command-line run in the app. |
@@ -15,6 +15,7 @@ Everything goes through `make`. Run `make` alone to list the targets.
 | `make replay FILE=<file> [OUT=<dir>] [ARGS="…"]` | Replay a transcript or recording (below). |
 | `make score RUN=<dir> REF=<reference.md>` | Score a run's map against a reference tree (below). |
 | `make ios` | Build the iPhone app for the Simulator (below). |
+| `make ios-device` | Build, install and open the app on an iPhone connected by cable. Keeps its chats and API key. `tools/ios-device.sh --check` does everything but install. |
 | `make test-ios` / `make test-live-phone` | iPhone tests (see Testing). |
 | `make icon` | Rebuild `Resources/AppIcon.icns` from `Resources/Icon/AppIcon-1024.png`. |
 | `make clean` | Remove build outputs. Keeps `runs/`. |
@@ -27,7 +28,7 @@ App launch flags (after `open build/Theseus.app --args`):
 
 - `--open <session dir>` opens a session or run folder. `--library <dir>` uses another folder as the session library.
 - `--env-file <path>` takes the API key from a `.env` file and never reads the Keychain. The make targets pass it when `.env` exists, so rebuilt apps don't trigger Keychain prompts.
-- `--input-device "<name>"` listens to another input (a USB interface, or the BlackHole loopback for test audio). `--listen` starts listening on launch.
+- `--input-device "<name>"` listens to another input (a USB interface, or the BlackHole loopback for test audio). `--listen` starts listening on launch. `--input-file <audio>` feeds a recording into the live speech path instead of the mic (`--input-speed N`).
 - `--record-frames <dir>` saves a PNG of the window twice a second, for scripted demo videos. `-showTranscript YES` opens the transcript panel.
 - `--playback <run folder>` shows a saved run as if it were happening: its lines, cards and map edits arrive at their recorded times (`--playback-speed N`, default 2). Frames are saved opaque, and the GIF uses no transparency, so it shows the same in every viewer, with no API calls and no microphone. Use it with `--record-frames` for the README GIF:
 
@@ -44,6 +45,14 @@ open build/Theseus.app --args --env-file "$PWD/.env" --input-device "BlackHole 2
 sox clip-1.5x.wav -t coreaudio "BlackHole 2ch"
 ffmpeg -framerate 2 -i /tmp/frames/f%05d.png -i clip-1.5x.wav -c:v libx264 -pix_fmt yuv420p -shortest demo.mp4
 ```
+
+## Shared session files (`.theseus`)
+
+One JSON document per session, written and read by `SessionFile.swift` in both apps: `format` (`theseus-session`), `version` (1), `meta`, `lines`, `cards`, `map`, `usage` and `mapEdits` (the text of `map-edits.jsonl`). `summary.json` is left out because it is rebuilt. Raise `currentVersion` when an older app could no longer read the file correctly, including for a new case in a saved enum; older apps then ask for an update instead of failing. The type `app.theseus.session` is declared in both `Info.plist` files.
+
+A received session keeps its id. If one copy's transcript continues the other's, they become one session again (the longer transcript wins, cards from both are kept); if both were continued separately, the received one is saved next to the one here.
+
+To try it without AirDrop: `open -a "$PWD/build/Theseus.app" file.theseus` on the Mac. In the Simulator, `xcrun simctl openurl <device> file://<path inside the app's container>`, or the debug flag `-receive <file>`; `-replay <file> -continueLatest` plays a transcript into the newest saved chat.
 
 ## iPhone app
 
@@ -179,6 +188,7 @@ The map and card design is in [docs/design.md](docs/design.md).
 | `Speakers.swift` | On-device speaker labels for a shared mic (FluidAudio Sortformer). |
 | `CLI.swift`, `MapScore.swift` | `replay`, `transcribe` and `score` commands. |
 | `Recap.swift` | Session list entries and the recap. |
+| `SessionFile.swift` | The `.theseus` file that moves a session between devices: format, export, and saving a received one. |
 | `Shared.swift` | Keychain, `.env`-style replay text parsing and small helpers. |
 | `LibraryView.swift` | Session sidebar and recap sheet. |
 | `ArgumentMapView.swift` (Mac), `SharedUI/MapCanvas.swift` | The map panel and node inspector; the tree layout, collapse rules and pan/zoom canvas shared with the phone. |

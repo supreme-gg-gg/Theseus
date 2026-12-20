@@ -24,7 +24,7 @@ struct SessionDetailView: View {
                     .padding(.horizontal, 16)
                     .padding(.vertical, 8)
                     switch tab {
-                    case .recap: RecapView(recap: recap(session), cost: session.estimatedCost)
+                    case .recap: RecapView(recap: recap(session), cost: session.estimatedCost, dir: session.dir)
                     case .map: ReadOnlyMapView(map: session.map)
                     case .cards: CardsListView(cards: session.cards)
                     case .transcript: TranscriptView(session: session)
@@ -37,9 +37,20 @@ struct SessionDetailView: View {
         .navigationTitle(title)
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
+            if let session {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Menu {
+                        ShareLink(item: SharedSession(dir: session.dir), preview: SharePreview(title)) {
+                            Label("Share session", systemImage: "macbook.and.iphone")
+                            Text("AirDrop it to your Mac to continue there")
+                        }
+                        ShareLink(item: recap(session).markdown, subject: Text(title)) { Label("Share recap as text", systemImage: "doc.text") }
+                    } label: { Image(systemName: "square.and.arrow.up") }
+                        .accessibilityLabel("Share")
+                }
+            }
             ToolbarItem(placement: .topBarTrailing) {
                 Menu {
-                    if let session { ShareLink(item: recap(session).markdown, subject: Text(title)) { Label("Share recap", systemImage: "square.and.arrow.up") } }
                     Button { newTitle = title; renaming = true } label: { Label("Rename", systemImage: "pencil") }
                     Button(role: .destructive) { confirmDelete = true } label: { Label("Delete", systemImage: "trash") }
                 } label: { Image(systemName: "ellipsis.circle") }
@@ -79,6 +90,8 @@ struct RecapView: View {
     let recap: Recap
     /// Estimated spend of the chat, in US$.
     var cost: Double? = nil
+    /// The chat's folder, for Continue.
+    var dir: URL? = nil
 
     var body: some View {
         List {
@@ -93,6 +106,7 @@ struct RecapView: View {
                 }
                 .padding(.vertical, 4)
             }
+            if let dir { Section { ContinueRow(dir: dir) } }
             if recap.topics.isEmpty {
                 Section { Text("No topics were mapped in this chat.").foregroundStyle(.secondary) }
             }
@@ -142,6 +156,24 @@ struct RecapView: View {
             }
         }
         .listStyle(.insetGrouped)
+    }
+}
+
+/// Picks a saved chat up where it ended: new lines, cards and topics are added to it.
+struct ContinueRow: View {
+    @EnvironmentObject var app: PhoneModel
+    let dir: URL
+
+    var body: some View {
+        if let p = app.setupProgress {
+            VStack(alignment: .leading, spacing: 6) {
+                ProgressView(value: p.fraction)
+                Text("Getting ready: downloading \(p.what). This happens once.").font(.footnote).foregroundStyle(.secondary)
+            }
+        } else {
+            Button { app.startListening(continuing: dir) } label: { Label("Continue this chat", systemImage: "waveform") }
+            if let e = app.setupError { Text(e).font(.footnote).foregroundStyle(.red) }
+        }
     }
 }
 

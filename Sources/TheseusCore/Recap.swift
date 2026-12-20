@@ -38,9 +38,8 @@ struct SessionSummary: Codable, Identifiable, Hashable {
 
     static func make(meta: SessionMeta, lines: [TranscriptLine], cards: [Card], map: ArgumentMap, dir: URL,
                      cost: Double? = nil) -> SessionSummary {
-        let span = lines.count > 1 ? lines.last!.at.timeIntervalSince(lines.first!.at) : 0
         var s = SessionSummary(id: meta.id, title: meta.title, createdAt: meta.createdAt,
-                               updatedAt: lines.last?.at ?? meta.createdAt, minutes: max(0, span / 60),
+                               updatedAt: lines.last?.at ?? meta.createdAt, minutes: Session.talkTime(lines) / 60,
                                lines: lines.count, cards: cards.count, centralQuestion: map.centralQuestion,
                                topics: map.topics.filter { $0.firstLine > 0 }.map(\.label))
         s.path = canonicalPath(dir)

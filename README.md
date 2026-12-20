@@ -38,7 +38,7 @@ To try it without talking, open **Developer → Replay Transcript File…** and 
 
 You need an iPhone on iOS 27, a Mac with Xcode 27, and a Claude API key. The app isn't on the App Store: you build it onto your own phone.
 
-1. Open `iOS/Theseus.xcodeproj` in Xcode, pick your team under **Signing & Capabilities**, choose your iPhone and press Run. The first time, turn on **Developer Mode** on the phone (Settings → Privacy & Security).
+1. Open `iOS/Theseus.xcodeproj` in Xcode, pick your team under **Signing & Capabilities**, choose your iPhone and press Run. Later installs need only `make ios-device` with the phone on a cable. The first time, turn on **Developer Mode** on the phone (Settings → Privacy & Security).
 2. On the phone, open **Settings** in the app, paste your key and tap **Save**. It stays in the phone's Keychain.
 3. Tap **Listen**. The first time, the app downloads Apple's speech model and the speaker-label model (a progress bar shows), and iOS asks for the microphone. Keep the phone unlocked during a chat: with the screen locked it keeps transcribing, but cards and the map pause until you unlock it. If you switch to another app, cards arrive as notifications.
 
@@ -52,6 +52,7 @@ You need an iPhone on iOS 27, a Mac with Xcode 27, and a Claude API key. The app
 | **Past sessions**  | The sidebar lists them by day. Search, click to reopen, right-click to rename or delete.                                                                    |
 | **End (⇧⌘E)**      | Stops listening, finishes the map and shows the recap. Listen continues the session later.                                                                  |
 | **Recap (⌘R)**     | One screen per session: the central question, each topic with what was agreed, contested and open, and every checked claim. **Copy as Markdown** for notes. |
+| **Share** | In the recap, the Session menu, or by right-clicking a session: AirDrop the whole session to your iPhone or another Mac and continue it there. |
 
 Sessions are stored in `~/Documents/Theseus Sessions/`. Relaunching within 30 minutes of the last line carries on the same session; otherwise a new one starts, and pressing Listen on a past session continues it.
 
@@ -63,6 +64,7 @@ Sessions are stored in `~/Documents/Theseus Sessions/`. Relaunching within 30 mi
 | **Ask**            | Hold the Ask button and speak, or tap it to type.                                                                                |
 | **Card frequency** | Settings: Off, Quiet or Balanced.                                                                                                |
 | **Past chats**     | Home lists them by day, with search. Each opens on its recap, with Map, Cards and Transcript tabs; tap a speaker to rename them. |
+| **Share, Continue** | Share session sends the whole chat to your Mac with AirDrop. **Continue this chat** picks up any saved chat, including one sent from the Mac. |
 | **Interruptions**  | A call or Siri pauses listening; it resumes by itself, or tap **Resume**.                                                        |
 
 Chats are stored in the app's Documents folder (visible in the Files app).

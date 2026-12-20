@@ -55,7 +55,14 @@ struct SessionView: View {
         }
         .overlay(alignment: .top) { AskBanner(session: session) }
         .sheet(isPresented: $showOutline) { OutlineSheet(session: session) }
-        .sheet(isPresented: $showRecap) { RecapView(recap: session.recap, cost: session.estimatedCost) }
+        .sheet(isPresented: $showRecap) {
+            RecapView(recap: session.recap, cost: session.estimatedCost,
+                      shareTitle: app.needsEndToShare ? "End and Share…" : "Share Session…",
+                      share: session.lines.isEmpty || app.ending ? nil : {
+                          if app.canEnd { showRecap = false }   // End shows the finished recap, with Share in it
+                          app.shareOpenSession()
+                      })
+        }
         .onChange(of: app.showRecapRequest) { showRecap = true }
         .navigationTitle(SessionSummary.displayTitle(title: session.meta.title, centralQuestion: session.map.centralQuestion))
         .toolbar { toolbar }

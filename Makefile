@@ -14,7 +14,7 @@ ARGS   ?=
 ENVARG := $(if $(wildcard .env),--env-file "$(abspath .env)")
 
 .DEFAULT_GOAL := help
-.PHONY: help build test app release run open library replay score test-replay test-live test-live-phone test-live-long test-report icon clean
+.PHONY: help build test app release run open library replay score ios ios-device test-ios test-replay test-live test-live-phone test-live-long test-report icon clean
 
 help: ## List the targets
 	@grep -E '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*## "} {printf "  make %-15s %s\n", $$1, $$2}'
@@ -93,6 +93,9 @@ test-live-long: app ## Tier 3: 60-min clip at 1.5x through the mic path (~42 min
 
 ios: ## Build the iPhone app for the Simulator (iOS/Theseus.xcodeproj)
 	xcodebuild -project iOS/Theseus.xcodeproj -scheme Theseus -destination "platform=iOS Simulator,name=$(IOS_DEVICE)" -derivedDataPath build/ios-dd build -quiet
+
+ios-device: ## Build, install and open the app on an iPhone connected by cable (IPHONE=<UDID> if several)
+	IPHONE="$(IPHONE)" DEVELOPMENT_TEAM="$(DEVELOPMENT_TEAM)" tools/ios-device.sh
 
 test-ios: ## Tier 1b: replay a transcript through the iPhone app in the Simulator, with screenshots (~3 min, ~$0.20)
 	tools/ios-sim.sh $(or $(FILE),samples/sample-discussion.txt) runs/test-ios-$(STAMP) $(or $(IOS_SPEED),2)
