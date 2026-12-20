@@ -27,6 +27,8 @@ struct SessionFile: Codable {
     var usage: [String: Usage]
     /// The map's change log (map-edits.jsonl), as is.
     var mapEdits: String
+    /// Reasoning notes (notes.json), dismissed ones included. Files from before they existed don't have it.
+    var notes: [ReasoningNote]? = nil
 
     enum Problem: LocalizedError, Equatable {
         case notASession, newerVersion, damaged, empty, couldNotSave
@@ -77,6 +79,7 @@ extension SessionFile {
         map = Files.readJSON(dir.appendingPathComponent("map.json"), as: ArgumentMap.self) ?? ArgumentMap()
         usage = Files.readJSON(dir.appendingPathComponent("usage.json"), as: [String: Usage].self) ?? [:]
         mapEdits = (try? String(contentsOf: dir.appendingPathComponent("map-edits.jsonl"), encoding: .utf8)) ?? ""
+        notes = Files.readJSON(dir.appendingPathComponent("notes.json"), as: [ReasoningNote].self)
         guard !lines.isEmpty else { throw Problem.empty }
     }
 
@@ -89,9 +92,10 @@ extension SessionFile {
             (try? Data(text.utf8).write(to: dir.appendingPathComponent(name), options: .atomic)) != nil
         }
         let cost = usage.values.reduce(0) { $0 + $1.cost }
-        let summary = SessionSummary.make(meta: meta, lines: lines, cards: cards, map: map, dir: dir, cost: cost)
+        let summary = SessionSummary.make(meta: meta, lines: lines, cards: cards, notes: notes ?? [], map: map, dir: dir, cost: cost)
         return put(jsonl, "transcript.jsonl") && put(mapEdits, "map-edits.jsonl")
             && Files.writeJSON(cards, to: dir.appendingPathComponent("cards.json"))
+            && (notes.map { Files.writeJSON($0, to: dir.appendingPathComponent("notes.json")) } ?? true)
             && Files.writeJSON(map, to: dir.appendingPathComponent("map.json"))
             && Files.writeJSON(usage, to: dir.appendingPathComponent("usage.json"))
             && Files.writeJSON(meta, to: dir.appendingPathComponent("meta.json"))
@@ -175,6 +179,13 @@ extension SessionFile {
         let have = Set(out.cards.map(\.id))
         let missing = other.cards.filter { !have.contains($0.id) }
         if !missing.isEmpty { out.cards = (out.cards + missing).sorted { $0.createdAt < $1.createdAt } }
+        if let theirs = other.notes {
+            var notes = out.notes ?? []
+            let known = Set(notes.map(\.id))
+            let gone = Set(theirs.filter(\.dismissed).map(\.id))   // dismissed on either device stays dismissed
+            for i in notes.indices where gone.contains(notes[i].id) { notes[i].dismissed = true }
+            out.notes = (notes + theirs.filter { !known.contains($0.id) }).sorted { $0.createdAt < $1.createdAt }
+        }
         out.usage.merge(other.usage) { $0.cost >= $1.cost ? $0 : $1 }
         if SessionSummary.isAutoTitle(out.meta.title) { out.meta.title = other.meta.title }
         if out.meta.outline.isEmpty { out.meta.outline = other.meta.outline }

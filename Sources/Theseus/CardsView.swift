@@ -4,15 +4,20 @@ import SwiftUI
 /// Click a card for the detail, what it was about, and the sources.
 /// At most `maxVisibleCards` on screen, pinned first, then newest. Unprompted cards fade after
 /// `proactiveCardLifetime` seconds (180 by default) unless pinned or among the two newest; answers to direct questions stay until dismissed.
+/// Reasoning notes share the column (at most `maxVisibleNotes`, so they never crowd out the evidence).
 struct CardsColumn: View {
     @ObservedObject var session: Session
     @AppStorage("maxVisibleCards") private var maxVisible = 4
     @State private var showHistory = false
 
-    private var visible: [Card] {
-        session.cards.filter { !$0.dismissed }
+    private static let maxVisibleNotes = 2
+
+    private var visible: [StackItem] {
+        let cards = session.cards.filter { !$0.dismissed }
             .sorted { a, b in a.pinned != b.pinned ? a.pinned : a.createdAt > b.createdAt }
-            .prefix(maxVisible).map { $0 }
+            .prefix(maxVisible)
+        let notes = session.notes.filter { !$0.dismissed && (!$0.faded || session.isReview) }.suffix(Self.maxVisibleNotes)
+        return StackItem.merged(Array(cards), Array(notes))
     }
 
     var body: some View {
@@ -20,12 +25,12 @@ struct CardsColumn: View {
             HStack {
                 Text("Cards").font(.subheadline.weight(.semibold)).foregroundStyle(.secondary)
                 Spacer()
-                if !session.cards.isEmpty {
+                if !session.cards.isEmpty || !session.notes.isEmpty {
                     Button { showHistory.toggle() } label: {
                         Image(systemName: "clock.arrow.circlepath")
                     }
                     .buttonStyle(.borderless)
-                    .help("All cards (\(session.cards.count))")
+                    .help("All cards and notes (\(session.cards.count + session.notes.count))")
                     .popover(isPresented: $showHistory, arrowEdge: .bottom) { CardHistory(session: session) }
                 }
             }
@@ -35,8 +40,14 @@ struct CardsColumn: View {
                 VStack(spacing: 10) {
                     ForEach(session.pendingQuestions, id: \.self) { q in PendingCard(title: "Answering", text: q) }
                     if let claim = session.checkingClaim { PendingCard(title: "Checking", text: claim) }
-                    ForEach(visible) { card in
-                        CardView(card: card, session: session)
+                    ForEach(visible) { item in
+                        Group {
+                            switch item {
+                            case .card(let card): CardView(card: card, session: session)
+                            case .note(let note):
+                                ReasoningNoteView(note: note, name: session.displayName) { session.dismissNote(note.id) }
+                            }
+                        }
                             .transition(.asymmetric(insertion: .move(edge: .top).combined(with: .opacity), removal: .opacity))
                     }
                     if visible.isEmpty && session.pendingQuestions.isEmpty && session.checkingClaim == nil {
@@ -189,11 +200,20 @@ struct CardHistory: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 8) {
-                ForEach(session.cards.reversed()) { card in
+                ForEach(StackItem.merged(session.cards, session.notes)) { item in
                     HStack(alignment: .top) {
-                        CardView(card: card, session: session, inline: true)
-                        if card.dismissed {
-                            Button("Show") { session.restore(card.id) }.controlSize(.small)
+                        switch item {
+                        case .card(let card):
+                            CardView(card: card, session: session, inline: true)
+                            if card.dismissed {
+                                Button("Show") { session.restore(card.id) }.controlSize(.small)
+                            }
+                        case .note(let note):
+                            ReasoningNoteView(note: note, name: session.displayName,
+                                              dismiss: note.dismissed ? nil : { session.dismissNote(note.id) })
+                            if note.dismissed {
+                                Button("Show") { session.restoreNote(note.id) }.controlSize(.small)
+                            }
                         }
                     }
                 }

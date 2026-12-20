@@ -29,6 +29,7 @@ enum CLI {
                                 which is deterministic and as fast as the model allows
           --lines A-B           only replay lines A to B (1-based, inclusive)
           --no-map              skip argument-map updates (faster, research cards only)
+          --reasoning on|off    reasoning notes (default: on; they need --proactivity eager and the map)
           --env-file FILE       read API keys from FILE (default: ./.env if present)
           --quiet               don't print progress
       theseus score <run-dir> --reference samples/reference/<clip>.md [--judge model]
@@ -158,7 +159,7 @@ enum CLI {
         let config = EngineConfig(researchModel: o.value("model") ?? EngineConfig.defaultResearchModel,
                                   mapModel: o.value("map-model") ?? EngineConfig.defaultMapModel,
                                   cardModel: o.value("card-model") ?? profile.defaultCardModel,
-                                  profile: profile)
+                                  profile: profile, reasoningNotes: o.value("reasoning") != "off")
         let proactivity = Proactivity(rawValue: o.value("proactivity") ?? "balanced") ?? .balanced
         let speed = o.value("speed").flatMap(Double.init)
 
@@ -256,6 +257,7 @@ final class RunRecorder {
     private(set) var errors: [String] = []
     private var calls: [(kind: String, seconds: Double, ok: Bool)] = []
     private var cardLines: [String: Int] = [:]
+    private var flags: [(flag: ReasoningFlag, outcome: String, reason: String?)] = []
 
     init(dir: URL, start: Date, quiet: Bool) {
         self.dir = dir
@@ -289,6 +291,16 @@ final class RunRecorder {
             if let q = c.question { obj["question"] = q }
             cardLines[c.id] = line
             if !quiet { print("  L\(line) CARD [\(c.kind.rawValue), \(c.verdict.rawValue), \(c.confidence.rawValue)] \(c.headline)") }
+        case .note(let n, let line):
+            obj["type"] = "note"; obj["line"] = line; obj["about_line"] = n.line; obj["kind"] = n.kind.rawValue
+            obj["headline"] = n.headline; obj["detail"] = n.detail; obj["quote"] = n.quote
+            if let f = n.fallacy { obj["fallacy"] = f }
+            if let node = n.mapNodeId { obj["map_node_id"] = node }
+            if !quiet { print("  L\(line) NOTE [\(n.kind.rawValue)\(n.fallacy.map { ", \($0)" } ?? "")] \(n.headline)") }
+        case .flag(let f, let outcome, let reason):
+            obj["type"] = "reasoning_flag"; obj["line"] = f.line; obj["quote"] = f.quote; obj["issue"] = f.issue; obj["outcome"] = outcome
+            if let reason { obj["reason"] = reason }
+            flags.append((f, outcome, reason))
         case .map(let m, let upTo):
             obj["type"] = "map"; obj["line"] = upTo; obj["nodes"] = m.nodes.count
             obj["threads"] = m.nodes.filter { $0.type == .thread }.count
@@ -314,12 +326,16 @@ final class RunRecorder {
             md += String(format: "  - %@: $%.3f (%d input, %d cache read, %d cache write, %d output tokens, %d searches)\n",
                          model as NSString, u.cost, u.input, u.cacheRead, u.cacheWrite, u.output, u.searches)
         }
-        for kind in ["triage", "proactive", "ask", "map", "merge", "tidy"] {
+        for kind in ["triage", "proactive", "ask", "map", "merge", "tidy", "reasoning"] {
             let ks = calls.filter { $0.kind == kind }
             guard !ks.isEmpty else { continue }
             let secs = ks.map(\.seconds).sorted()
             md += String(format: "- %@ calls: %d (%d failed), median %.1fs, max %.1fs\n", kind, ks.count, ks.filter { !$0.ok }.count,
                          secs[secs.count / 2], secs.last ?? 0)
+        }
+        if session.reasoningUsage.cost > 0 {
+            md += String(format: "- Reasoning notes: $%.3f of the cost above (%d reviews), about $%.2f per hour of talk\n", session.reasoningUsage.cost,
+                         calls.filter { $0.kind == "reasoning" }.count, talk > 0 ? session.reasoningUsage.cost * 3600 / talk : 0)
         }
         md += "\n## Cards (\(session.cards.count))\n\n"
         if session.cards.isEmpty { md += "_None._\n" }
@@ -329,6 +345,21 @@ final class RunRecorder {
             if let q = c.question { md += "  - Question: \(q)\n" }
             md += "  - About: \(c.about)\n  - \(c.detail)\n"
             for s in c.sources { md += "  - [\(s.title)](\(s.url))\(s.fromSearch ? "" : " ⚠️ not from a search")\n" }
+        }
+        md += "\n## Reasoning notes (\(session.notes.count))\n\n"
+        if session.notes.isEmpty { md += "_None._\n" }
+        for n in session.notes {
+            md += "- **L\(n.line)\(n.speaker.map { " · " + session.displayName($0) } ?? "") · \(n.fallacy ?? n.kind.title)**: \(n.headline)\n"
+            md += "  - “\(n.quote)”\n"
+            if let q = n.otherQuote { md += "  - Earlier\(n.otherLine.map { ", L\($0)" } ?? ""): “\(q)”\n" }
+            md += "  - \(n.detail)\n"
+            md += "  - On the map: \(n.mapNodeId.flatMap { session.map.node(session.map.aliases?[$0] ?? $0)?.label } ?? "no node")\n"
+        }
+        if !flags.isEmpty {
+            md += "\nFlags from the map step (\(flags.count)), what came of them and the reviewer's reason:\n\n"
+            for (f, outcome, reason) in flags {
+                md += "- L\(f.line) “\(f.quote)” (\(f.issue)): **\(outcome)**\(reason.map { ". " + $0 } ?? "")\n"
+            }
         }
         md += "\n## Argument map (\(session.map.nodes.count) nodes, \(session.map.topics.count) topics, \(session.map.archive?.count ?? 0) folded by the merger)\n\n"
         md += "Central question: \(session.map.centralQuestion)\n\n"

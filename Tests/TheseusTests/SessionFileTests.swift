@@ -111,6 +111,34 @@ final class SessionFileTests: XCTestCase {
         XCTAssertEqual(SessionSummary.all(in: tmp).count, 1)
     }
 
+    private func note(_ id: String, at: TimeInterval = 20, dismissed: Bool = false) -> ReasoningNote {
+        ReasoningNote(id: id, createdAt: start.addingTimeInterval(at), kind: .fallacy, headline: "One case stands for all", detail: "d",
+                      quote: "Line 1", line: 1, confidence: .medium, dismissed: dismissed)
+    }
+
+    func testReasoningNotesTravelWithTheSession() throws {
+        var a = file()
+        a.notes = [note("n-1"), note("n-2", at: 25)]
+        let first = try SessionFile.decode(a.encoded()).install(in: tmp)
+        XCTAssertEqual(try read(first.dir).notes, a.notes)
+        XCTAssertEqual(try XCTUnwrap(Session.open(dir: first.dir, review: true)).notes.map(\.id), ["n-1", "n-2"])
+        // Sent back with one dismissed and one new: nothing is lost, and the dismissal sticks whichever copy is longer.
+        var back = file(lines: 5, edits: 2)
+        back.notes = [note("n-1", dismissed: true), note("n-3", at: 45)]
+        let merged = try XCTUnwrap(try read(back.install(in: tmp).dir).notes)
+        XCTAssertEqual(merged.map(\.id), ["n-1", "n-2", "n-3"])
+        XCTAssertEqual(merged.map(\.dismissed), [true, false, false])
+        XCTAssertEqual(SessionFile.combined(a, back)?.notes, merged)
+        XCTAssertEqual(SessionFile.combined(back, a)?.notes, merged)
+    }
+
+    func testFilesWithoutNotesStillOpen() throws {
+        let old = try file().encoded()
+        XCTAssertFalse(String(decoding: old, as: UTF8.self).contains("\"notes\""))
+        let dir = try SessionFile.decode(old).install(in: tmp).dir
+        XCTAssertNil(try read(dir).notes)
+    }
+
     func testOlderCopyNeverRollsBack() throws {
         _ = try file(lines: 5, title: "Mine", edits: 4).install(in: tmp)
         let got = try file(lines: 3, title: "Old name").install(in: tmp)

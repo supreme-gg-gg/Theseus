@@ -99,6 +99,8 @@ struct MapLayout {
 struct MapCanvas: View {
     let map: ArgumentMap
     let collapsed: Set<String>
+    /// Nodes with a reasoning note.
+    var flagged: Set<String> = []
     @Binding var selected: String?
     @Binding var zoom: CGFloat
     let fitRequest: Int
@@ -130,6 +132,8 @@ struct MapCanvas: View {
                                         isSelected: selected == id,
                                         hiddenCount: isCollapsed ? MapFocus.descendants(map, of: id) : 0,
                                         hiddenGaps: isCollapsed ? map.subtree(id).filter { map.node($0)?.type == .gap }.count : 0,
+                                        // A folded topic shows the badge for a note on anything inside it.
+                                        hasReasoning: flagged.contains(id) || (isCollapsed && !flagged.isDisjoint(with: map.subtree(id))),
                                         canCollapse: p.childCount > 0 && p.node.type != .root,
                                         toggle: { toggle(id, isCollapsed) })
                                 .frame(width: p.frame.width, height: p.frame.height)
@@ -290,6 +294,7 @@ struct MapNodeView: View {
     let hiddenCount: Int
     /// Gaps (points not raised yet) folded inside a collapsed topic.
     var hiddenGaps: Int = 0
+    var hasReasoning = false
     let canCollapse: Bool
     let toggle: () -> Void
 
@@ -309,6 +314,7 @@ struct MapNodeView: View {
                 }
             }
             Spacer(minLength: 0)
+            if hasReasoning { ReasoningBadge() }
             EvidenceBadge(status: node.evidence)
             if canCollapse {
                 Button(action: toggle) {

@@ -146,6 +146,7 @@ struct SessionRow: View {
                 Text("·")
                 Text("\(max(1, Int(summary.minutes.rounded()))) min")
                 if summary.cards > 0 { Text("·"); Text(summary.cards == 1 ? "1 card" : "\(summary.cards) cards") }
+                if let n = summary.notes { Text("·"); Text(n == 1 ? "1 note" : "\(n) notes") }
             }
             .font(.caption)
             .foregroundStyle(.secondary)

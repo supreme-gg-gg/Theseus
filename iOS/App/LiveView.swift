@@ -17,7 +17,7 @@ struct LiveView: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 14) {
                     if let banner { BannerView(text: banner.text, symbol: banner.symbol) }
-                    CurrentTopicPanel(map: session.map, lines: session.lines.count) { openTopic = $0 }
+                    CurrentTopicPanel(map: session.map, lines: session.lines.count, flagged: flagged) { openTopic = $0 }
                     cardsSection
                     topicsSection
                 }
@@ -28,7 +28,7 @@ struct LiveView: View {
         }
         .background(Color(.systemGroupedBackground))
         .sheet(item: $openCard) { CardDetailView(card: $0) }
-        .sheet(item: $openTopic) { TopicOutlineView(map: session.map, topic: $0) }
+        .sheet(item: $openTopic) { TopicOutlineView(map: session.map, topic: $0, flagged: flagged) }
         .sheet(isPresented: $typing) { TypeQuestionView(session: session) }
         .overlay {
             if app.ending {
@@ -49,9 +49,12 @@ struct LiveView: View {
         return nil
     }
 
-    private var visibleCards: [Card] {
-        session.cards.filter { !$0.dismissed }.sorted { $0.createdAt > $1.createdAt }
+    private var visibleCards: [StackItem] {
+        StackItem.merged(session.cards.filter { !$0.dismissed }, session.notes.filter { !$0.dismissed })
     }
+
+    /// Points with a reasoning note.
+    private var flagged: Set<String> { Set(session.notes.byNode(session.map).keys) }
 
     @ViewBuilder private var cardsSection: some View {
         let cards = visibleCards
@@ -67,11 +70,18 @@ struct LiveView: View {
                     .foregroundStyle(.secondary)
                     .padding(.vertical, 6)
             }
-            ForEach(cards) { card in
-                PhoneCardView(card: card).onTapGesture { openCard = card }
-                    .contextMenu {
-                        Button { session.dismiss(card.id) } label: { Label("Hide", systemImage: "eye.slash") }
+            ForEach(cards) { item in
+                Group {
+                    switch item {
+                    case .card(let card):
+                        PhoneCardView(card: card).onTapGesture { openCard = card }
+                            .contextMenu {
+                                Button { session.dismiss(card.id) } label: { Label("Hide", systemImage: "eye.slash") }
+                            }
+                    case .note(let note):
+                        ReasoningNoteView(note: note, name: session.displayName) { session.dismissNote(note.id) }
                     }
+                }
                     .transition(.move(edge: .top).combined(with: .opacity))
             }
         }
@@ -193,6 +203,7 @@ struct BannerView: View {
 struct CurrentTopicPanel: View {
     var map: ArgumentMap
     var lines: Int
+    var flagged: Set<String> = []
     var openAll: (MapNode) -> Void
     /// Enough to follow the topic without pushing the cards down the screen.
     static let pointsShown = 4
@@ -208,7 +219,7 @@ struct CurrentTopicPanel: View {
                 let points = map.points(in: id)
                 if !points.isEmpty {
                     VStack(alignment: .leading, spacing: 6) {
-                        ForEach(points.suffix(Self.pointsShown), id: \.id) { PointRow(node: $0, compact: true) }
+                        ForEach(points.suffix(Self.pointsShown), id: \.id) { PointRow(node: $0, compact: true, flagged: flagged.contains($0.id)) }
                     }
                     .padding(.top, 2)
                     Button { openAll(t) } label: {
@@ -248,11 +259,14 @@ extension ArgumentMap {
 struct PointRow: View {
     var node: MapNode
     var compact = false
+    /// There is a reasoning note about this point.
+    var flagged = false
 
     var body: some View {
         HStack(alignment: .firstTextBaseline, spacing: 8) {
             Image(systemName: symbol).foregroundStyle(color).font(.caption).frame(width: 16)
             Text(node.label).font(compact ? .footnote : .subheadline).lineLimit(compact ? 2 : nil)
+            if flagged { ReasoningBadge() }
             if let tag {
                 Spacer(minLength: 4)
                 Text(tag.text)
@@ -333,6 +347,7 @@ struct TopicRow: View {
 struct TopicOutlineView: View {
     var map: ArgumentMap
     var topic: MapNode
+    var flagged: Set<String> = []
     @Environment(\.dismiss) private var dismiss
 
     var body: some View {
@@ -343,7 +358,7 @@ struct TopicOutlineView: View {
                     let rows = flatten(topic.id, depth: 0)
                     if rows.isEmpty { Text("No points yet.").foregroundStyle(.secondary) }
                     ForEach(rows, id: \.node.id) { row in
-                        PointRow(node: row.node).padding(.leading, CGFloat(row.depth) * 16)
+                        PointRow(node: row.node, flagged: flagged.contains(row.node.id)).padding(.leading, CGFloat(row.depth) * 16)
                     }
                 }
             }

@@ -106,7 +106,8 @@ Prefer few, large-effect ops. Use only ids that appear in the map. Keep the orde
         return s
     }
 
-    static func mapSystem(outline: String) -> String {
+    /// `reasoning`: also ask for a `reasoning_flag` (Reasoning.swift).
+    static func mapSystem(outline: String, reasoning: Bool = false) -> String {
         var s = """
 You keep a live argument map of a spoken discussion between 2-4 people. They glance at it while talking: which topics have we covered, what haven't we explored, where are we now, have we drifted? Afterwards they use it to review. It is an overview, not minutes.
 
@@ -133,7 +134,7 @@ Fields: label at most 6 words; summary at most 15 words, a faithful paraphrase; 
 Also return:
 - current_node_id: the node being discussed in the latest lines (the topic itself if nothing more specific).
 - topic_summary: the routed topic's rolling summary in 1-2 sentences (at most 35 words): what was argued and where it stands. "" if unchanged.
-- central_question: set from the outline if there is one; otherwise infer it, and broaden it when the discussion deliberately covers more ground. "" if unchanged.
+- central_question: set from the outline if there is one; otherwise infer it, and broaden it when the discussion deliberately covers more ground. "" if unchanged.\(reasoning ? reasoningFlagInstructions : "")
 
 The transcript comes from live speech recognition: expect misheard words. Lines may start with a speaker label ("Speaker 1:" or a name). When they do, use it to tell who holds which position; a label can be wrong for a few words at a turn change. When lines have no label, don't guess who said what.
 """

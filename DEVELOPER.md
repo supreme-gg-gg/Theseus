@@ -48,7 +48,7 @@ ffmpeg -framerate 2 -i /tmp/frames/f%05d.png -i clip-1.5x.wav -c:v libx264 -pix_
 
 ## Shared session files (`.theseus`)
 
-One JSON document per session, written and read by `SessionFile.swift` in both apps: `format` (`theseus-session`), `version` (1), `meta`, `lines`, `cards`, `map`, `usage` and `mapEdits` (the text of `map-edits.jsonl`). `summary.json` is left out because it is rebuilt. Raise `currentVersion` when an older app could no longer read the file correctly, including for a new case in a saved enum; older apps then ask for an update instead of failing. The type `app.theseus.session` is declared in both `Info.plist` files.
+One JSON document per session, written and read by `SessionFile.swift` in both apps: `format` (`theseus-session`), `version` (1), `meta`, `lines`, `cards`, `map`, `usage`, `mapEdits` (the text of `map-edits.jsonl`) and, if there are any, `notes` (reasoning notes). `summary.json` is left out because it is rebuilt. Raise `currentVersion` when an older app could no longer read the file correctly, including for a new case in a saved enum; older apps then ask for an update instead of failing. The type `app.theseus.session` is declared in both `Info.plist` files.
 
 A received session keeps its id. If one copy's transcript continues the other's, they become one session again (the longer transcript wins, cards from both are kept); if both were continued separately, the received one is saved next to the one here.
 
@@ -120,23 +120,24 @@ make replay FILE=samples/external/shapiro-destiny-35min.txt OUT=runs/my-test ARG
 
 The run report also gives the median card latency: seconds from the newest line the check had heard to the card. In step mode that is model time only; use `--speed` or a live run for the real figure.
 
-Replay options (pass through `ARGS`): `--model` (research), `--map-model`, `--proactivity off|quiet|balanced|eager`, `--outline FILE`, `--lines A-B`, `--no-map`, `--speed N`, `--quiet`. The exit code is 0 when every call succeeded and 3 when any failed.
+Replay options (pass through `ARGS`): `--model` (research), `--map-model`, `--proactivity off|quiet|balanced|eager`, `--outline FILE`, `--lines A-B`, `--no-map`, `--reasoning on|off` (notes also need `--proactivity eager`), `--speed N`, `--quiet`. The exit code is 0 when every call succeeded and 3 when any failed.
 
 - **Step mode (default):** time is simulated. Each line advances the clock by how long it takes to say (about 150 words a minute, or the real timestamps for audio). After each line the scheduler runs and the replay waits for every call that line triggered. Pacing rules behave as live, runs are comparable, and a run goes as fast as the model answers.
 - **Real-time mode (`--speed 4`):** the transcript plays at 4x and calls take their real time, so you can see whether cards arrive late.
 
 Each run folder (`runs/` is gitignored) holds:
 
-- `summary.md`: every card with its line, verdict, confidence and sources; the final map as an outline; call counts, timings, tokens and estimated cost; errors. **Start here.**
+- `summary.md`: every card with its line, verdict, confidence and sources; every reasoning note; every flag with its outcome and the reviewer's reason; the final map as an outline; call counts, timings, tokens and estimated cost; errors. **Start here.**
 - `events.jsonl`: every call start and end, card and map update, in order.
 - `map-edits.jsonl`: every map change with the node before and after.
-- `transcript.jsonl`, `cards.json`, `map.json`, `meta.json`, `summary.json`: the same session files the app writes.
+- `transcript.jsonl`, `cards.json`, `notes.json` (reasoning notes), `map.json`, `meta.json`, `summary.json`: the same session files the app writes.
 
 In the app, **Developer → Open Run Folder… (⇧⌘O)** or `make open RUN=…` shows a run as it ended. Nothing calls the model unless you add lines.
 
 ### Test inputs
 
 - `samples/sample-discussion.txt`: a short, sprawling made-up debate with hedged claims, a "Hey Theseus" question, a tangent and an off-track break.
+- `samples/reasoning-test.txt`: a made-up 5-minute debate with five planted reasoning problems among ordinary disagreement; the answer key is `samples/reference/reasoning-test.md`. Notes only show on Eager: `make replay FILE=samples/reasoning-test.txt ARGS="--proactivity eager"`.
 - `tools/make-replay.py` turns a public transcript page into a replay file (one utterance per line, speaker names dropped, long turns split as the live recogniser would). Output goes to `samples/external/`, which is gitignored because the transcripts belong to their publishers.
 
 ```bash
@@ -180,6 +181,7 @@ The map and card design is in [docs/design.md](docs/design.md).
 |---|---|
 | `Session.swift` | Scheduler, wake phrase, hedge detection, calls, cards, persistence. **Tunables are at the top.** |
 | `PromptText.swift`, `Prompts.swift` | All prompt text, the `show_cards` tool and the map schemas. **Edit these to change behaviour.** |
+| `Reasoning.swift` | Reasoning notes: the type, the rules that drop a note, the prompts and schema. |
 | `MapEngine.swift` | Applies map edits, merges, splits, folds and aliases. |
 | `Models.swift` | Data types, proactivity pacing, map limits. |
 | `ModelProvider.swift` | Model choice, engine settings, the Mac and short-chat profiles (`EngineProfile`), pricing, `.env` loading. |
@@ -192,6 +194,7 @@ The map and card design is in [docs/design.md](docs/design.md).
 | `Shared.swift` | Keychain, `.env`-style replay text parsing and small helpers. |
 | `LibraryView.swift` | Session sidebar and recap sheet. |
 | `ArgumentMapView.swift` (Mac), `SharedUI/MapCanvas.swift` | The map panel and node inspector; the tree layout, collapse rules and pan/zoom canvas shared with the phone. |
+| `SharedUI/ReasoningViews.swift` | The reasoning note and its map badge, and the merged card and note column, for both apps. |
 | `iOS/App/` | The iPhone app: Home and library, Live, recap and session detail, Settings, audio session and the debug replay input. |
 | `RootView.swift`, `CardsView.swift`, `TranscriptPanel.swift`, `TheseusApp.swift` | Window, toolbar, cards, transcript, Settings, menus. |
 | `Support.swift` | The Mac's global hotkey. |

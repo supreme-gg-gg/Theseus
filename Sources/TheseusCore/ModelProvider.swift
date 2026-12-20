@@ -16,6 +16,8 @@ struct EngineConfig {
     var cardModel: String? = nil
     var proactiveCardLifetime: Double = 180
     var profile: EngineProfile = .platformDefault
+    /// Reasoning notes (Settings, or `replay --reasoning off`). Only on Eager, and they come from the map step, so no map, no notes.
+    var reasoningNotes = true
 
     static func fromDefaults() -> EngineConfig {
         let d = UserDefaults.standard
@@ -28,7 +30,8 @@ struct EngineConfig {
                             mapModel: map.isEmpty ? defaultMapModel : map,
                             cardModel: card.isEmpty ? profile.defaultCardModel : card,
                             proactiveCardLifetime: lifetime > 0 ? lifetime : 180,
-                            profile: profile)
+                            profile: profile,
+                            reasoningNotes: d.object(forKey: "reasoningNotes") as? Bool ?? true)
     }
 
     func research() -> ClaudeClient { ClaudeClient(model: researchModel) }

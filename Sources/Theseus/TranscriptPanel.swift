@@ -105,6 +105,7 @@ struct SettingsView: View {
     @AppStorage("inputDevice") private var inputDevice = ""
     @AppStorage("maxVisibleCards") private var maxVisible = 4
     @AppStorage("proactiveCardLifetime") private var lifetime: Double = 180
+    @AppStorage("reasoningNotes") private var reasoningNotes = true
     @AppStorage("model.research") private var researchModel = EngineConfig.defaultResearchModel
     @AppStorage("model.map") private var mapModel = EngineConfig.defaultMapModel
     @State private var apiKey = ""
@@ -165,6 +166,9 @@ struct SettingsView: View {
             Section("Cards") {
                 Stepper("Cards on screen at once: \(maxVisible)", value: $maxVisible, in: 1...8)
                 Stepper("Unpinned cards fade after \(Int(lifetime)) s", value: $lifetime, in: 30...600, step: 15)
+                Toggle("Reasoning notes", isOn: $reasoningNotes)
+                Text("Points out a step in an argument that doesn’t seem to follow. A suggestion, not a checked fact: dismiss any you don’t find useful. Only shown when Cards in the toolbar is set to Eager.")
+                    .font(.caption).foregroundStyle(.secondary)
                 Text("Ask directly: say “Hey Theseus, …”, press ⌃⌥Space and speak, or type in the Ask box (⌘K).")
                     .font(.caption).foregroundStyle(.secondary)
             }

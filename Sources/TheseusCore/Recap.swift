@@ -19,11 +19,13 @@ struct SessionSummary: Codable, Identifiable, Hashable {
     /// to its card: measurements for tuning, not shown in the app.
     var costUSD: Double? = nil
     var medianCardLatency: Double? = nil
+    /// Reasoning notes that weren't dismissed; nil in sessions saved before they existed.
+    var notes: Int? = nil
     /// Folder on disk; filled in when loaded, not stored.
     var path: String = ""
 
     private enum CodingKeys: String, CodingKey {
-        case id, title, createdAt, updatedAt, minutes, lines, cards, centralQuestion, topics, costUSD, medianCardLatency
+        case id, title, createdAt, updatedAt, minutes, lines, cards, centralQuestion, topics, costUSD, medianCardLatency, notes
     }
 
     /// The meta title unless it is the automatic "Discussion <date>", then the central question.
@@ -36,13 +38,15 @@ struct SessionSummary: Codable, Identifiable, Hashable {
 
     static func isAutoTitle(_ t: String) -> Bool { t.isEmpty || t.hasPrefix("Discussion 20") }
 
-    static func make(meta: SessionMeta, lines: [TranscriptLine], cards: [Card], map: ArgumentMap, dir: URL,
-                     cost: Double? = nil) -> SessionSummary {
+    static func make(meta: SessionMeta, lines: [TranscriptLine], cards: [Card], notes: [ReasoningNote] = [],
+                     map: ArgumentMap, dir: URL, cost: Double? = nil) -> SessionSummary {
         var s = SessionSummary(id: meta.id, title: meta.title, createdAt: meta.createdAt,
                                updatedAt: lines.last?.at ?? meta.createdAt, minutes: Session.talkTime(lines) / 60,
                                lines: lines.count, cards: cards.count, centralQuestion: map.centralQuestion,
                                topics: map.topics.filter { $0.firstLine > 0 }.map(\.label))
         s.path = canonicalPath(dir)
+        let kept = notes.filter { !$0.dismissed }.count
+        if kept > 0 { s.notes = kept }
         if let cost, cost > 0 { s.costUSD = (cost * 1000).rounded() / 1000 }
         let lat = cards.compactMap(\.latency).sorted()
         if !lat.isEmpty { s.medianCardLatency = (lat[lat.count / 2] * 10).rounded() / 10 }
@@ -65,7 +69,8 @@ struct SessionSummary: Codable, Identifiable, Hashable {
         let lines = text.split(separator: "\n").compactMap { try? d.decode(TranscriptLine.self, from: Data($0.utf8)) }
         let cards = Files.readJSON(dir.appendingPathComponent("cards.json"), as: [Card].self) ?? []
         let map = Files.readJSON(dir.appendingPathComponent("map.json"), as: ArgumentMap.self) ?? ArgumentMap()
-        let s = make(meta: meta, lines: lines, cards: cards, map: map, dir: dir)
+        let notes = Files.readJSON(dir.appendingPathComponent("notes.json"), as: [ReasoningNote].self) ?? []
+        let s = make(meta: meta, lines: lines, cards: cards, notes: notes, map: map, dir: dir)
         Files.writeJSON(s, to: dir.appendingPathComponent("summary.json"))
         return s
     }
@@ -113,6 +118,8 @@ struct Recap {
     var topics: [Topic]
     var notDiscussed: [String]   // outline topics never reached
     var checked: [Checked]
+    /// Reasoning notes nobody dismissed, in the order they came up.
+    var notes: [ReasoningNote] = []
 
     var unsettledCount: Int { topics.reduce(0) { $0 + $1.contested.count + $1.open.count } }
 
@@ -131,7 +138,8 @@ struct Recap {
         return parts.isEmpty ? nil : parts.joined(separator: ", ") + ": worth picking up next time."
     }
 
-    static func make(meta: SessionMeta, lines: [TranscriptLine], cards: [Card], map: ArgumentMap) -> Recap {
+    static func make(meta: SessionMeta, lines: [TranscriptLine], cards: [Card], notes: [ReasoningNote] = [],
+                     map: ArgumentMap) -> Recap {
         let summary = SessionSummary.make(meta: meta, lines: lines, cards: cards, map: map, dir: URL(fileURLWithPath: "/"))
         var topics: [Topic] = []
         // Cards saved before they recorded their line: the last line said before the card appeared.
@@ -165,8 +173,11 @@ struct Recap {
                            line: $0.line ?? lineOfCard[$0.id], url: $0.sources.first?.url) }
         return Recap(title: summary.displayTitle, date: meta.createdAt, minutes: summary.minutes,
                      centralQuestion: map.centralQuestion, topics: topics,
-                     notDiscussed: map.topics.filter { $0.firstLine == 0 }.map(\.label), checked: checked)
+                     notDiscussed: map.topics.filter { $0.firstLine == 0 }.map(\.label), checked: checked,
+                     notes: notes.filter { !$0.dismissed }.sorted { $0.line < $1.line })
     }
+
+    static let notesTitle = "Reasoning to revisit"
 
     private static func rank(_ n: MapNode) -> Int { n.firstLine > 0 ? n.firstLine : Int.max }
 
@@ -193,6 +204,10 @@ struct Recap {
                 if let u = c.url { md += " · [source](\(u))" }
                 md += "\n"
             }
+        }
+        if !notes.isEmpty {
+            md += "\n## \(Self.notesTitle)\n\n"
+            for n in notes { md += "- **\(n.headline)** · L\(n.line): “\(n.quote)”. \(n.detail)\n" }
         }
         return md
     }
