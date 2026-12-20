@@ -46,6 +46,16 @@ final class ReasoningRulesTests: XCTestCase {
         XCTAssertNil(note(dto { $0.hinges_on_misheard_word = true }))
     }
 
+    func testReviewerAlwaysGivesAReason() throws {
+        XCTAssertTrue((Prompts.reasoningSchema["required"] as! [String]).contains("reason"))
+        XCTAssertNotNil((Prompts.reasoningSchema["properties"] as! [String: Any])["reason"])
+        let no = try JSONDecoder().decode(ReasoningNoteDTO.self, from: Data(#"{"show":false,"reason":"Only an opinion."}"#.utf8))
+        XCTAssertEqual(no.reason, "Only an opinion.")
+        XCTAssertEqual(ReasoningRules.note(from: no, lines: talk, existing: [], at: Date()), .dropped("the reviewer said no"))
+        let unsure = ReasoningRules.note(from: dto { $0.confidence = "medium" }, lines: talk, existing: [], at: Date())
+        XCTAssertEqual(unsure, .dropped("not high confidence (medium): “Assumes the drop was caused by the law”"))
+    }
+
     // MARK: Quotes
 
     func testQuoteIgnoresCasePunctuationAndFillers() {

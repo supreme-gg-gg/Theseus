@@ -118,7 +118,7 @@ Replay options (pass through `ARGS`): `--model` (research), `--map-model`, `--pr
 
 Each run folder (`runs/` is gitignored) holds:
 
-- `summary.md`: every card with its line, verdict, confidence and sources; every reasoning note, and the flags that were reviewed but not shown; the final map as an outline; call counts, timings, tokens and estimated cost; errors. **Start here.**
+- `summary.md`: every card with its line, verdict, confidence and sources; every reasoning note; every flag with its outcome and the reviewer's reason; the final map as an outline; call counts, timings, tokens and estimated cost; errors. **Start here.**
 - `events.jsonl`: every call start and end, card and map update, in order.
 - `map-edits.jsonl`: every map change with the node before and after.
 - `transcript.jsonl`, `cards.json`, `notes.json` (reasoning notes), `map.json`, `meta.json`, `summary.json`: the same session files the app writes.

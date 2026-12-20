@@ -820,10 +820,10 @@ final class Session: ObservableObject {
                 lastNoteAt = clock.now()
                 notes.append(note)
                 saveNotes()
-                onEvent?(.flag(flag, outcome: "shown"))
+                onEvent?(.flag(flag, outcome: "shown", reason: dto.reason))
                 onEvent?(.note(note, atLine: lines.count))
             case .dropped(let why):
-                onEvent?(.flag(flag, outcome: why))
+                onEvent?(.flag(flag, outcome: why, reason: dto.reason))
             }
             succeeded {}
         } catch {
@@ -1021,8 +1021,8 @@ enum EngineEvent {
     case callFinished(kind: String, atLine: Int, seconds: Double, error: String?)
     case card(Card, atLine: Int)
     case note(ReasoningNote, atLine: Int)
-    /// A reasoning flag from the map step and what came of it.
-    case flag(ReasoningFlag, outcome: String)
+    /// A reasoning flag from the map step, what came of it and, once reviewed, the card model's reason.
+    case flag(ReasoningFlag, outcome: String, reason: String? = nil)
     case map(ArgumentMap, upToLine: Int)
 }
 

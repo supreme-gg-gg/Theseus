@@ -257,7 +257,7 @@ final class RunRecorder {
     private(set) var errors: [String] = []
     private var calls: [(kind: String, seconds: Double, ok: Bool)] = []
     private var cardLines: [String: Int] = [:]
-    private var unshownFlags: [(flag: ReasoningFlag, why: String)] = []
+    private var flags: [(flag: ReasoningFlag, outcome: String, reason: String?)] = []
 
     init(dir: URL, start: Date, quiet: Bool) {
         self.dir = dir
@@ -297,9 +297,10 @@ final class RunRecorder {
             if let f = n.fallacy { obj["fallacy"] = f }
             if let node = n.mapNodeId { obj["map_node_id"] = node }
             if !quiet { print("  L\(line) NOTE [\(n.kind.rawValue)\(n.fallacy.map { ", \($0)" } ?? "")] \(n.headline)") }
-        case .flag(let f, let outcome):
+        case .flag(let f, let outcome, let reason):
             obj["type"] = "reasoning_flag"; obj["line"] = f.line; obj["quote"] = f.quote; obj["issue"] = f.issue; obj["outcome"] = outcome
-            if outcome != "shown" { unshownFlags.append((f, outcome)) }
+            if let reason { obj["reason"] = reason }
+            flags.append((f, outcome, reason))
         case .map(let m, let upTo):
             obj["type"] = "map"; obj["line"] = upTo; obj["nodes"] = m.nodes.count
             obj["threads"] = m.nodes.filter { $0.type == .thread }.count
@@ -354,9 +355,11 @@ final class RunRecorder {
             md += "  - \(n.detail)\n"
             md += "  - On the map: \(n.mapNodeId.flatMap { session.map.node(session.map.aliases?[$0] ?? $0)?.label } ?? "no node")\n"
         }
-        if !unshownFlags.isEmpty {
-            md += "\nFlagged by the map step but not shown (\(unshownFlags.count)):\n\n"
-            for (f, why) in unshownFlags { md += "- L\(f.line) “\(f.quote)” (\(f.issue)): \(why)\n" }
+        if !flags.isEmpty {
+            md += "\nFlags from the map step (\(flags.count)), what came of them and the reviewer's reason:\n\n"
+            for (f, outcome, reason) in flags {
+                md += "- L\(f.line) “\(f.quote)” (\(f.issue)): **\(outcome)**\(reason.map { ". " + $0 } ?? "")\n"
+            }
         }
         md += "\n## Argument map (\(session.map.nodes.count) nodes, \(session.map.topics.count) topics, \(session.map.archive?.count ?? 0) folded by the merger)\n\n"
         md += "Central question: \(session.map.centralQuestion)\n\n"

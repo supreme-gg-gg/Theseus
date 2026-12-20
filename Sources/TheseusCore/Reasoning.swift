@@ -84,6 +84,8 @@ struct ReasoningFlagDTO: Decodable {
 
 struct ReasoningNoteDTO: Decodable {
     var show: Bool?
+    /// Why it should or shouldn't be shown, in one sentence. Logged for every review, never shown in the apps.
+    var reason: String?
     var kind: String?
     var fallacy: String?
     var headline: String?
@@ -108,12 +110,14 @@ enum ReasoningRules {
     /// The model's answer as a note, or why it isn't shown. Pure, so the rules can be unit tested.
     static func note(from dto: ReasoningNoteDTO, lines: [TranscriptLine], existing: [ReasoningNote], at now: Date) -> Outcome {
         func clean(_ s: String?) -> String { (s ?? "").trimmingCharacters(in: .whitespacesAndNewlines) }
-        guard dto.show == true else { return .dropped("the reviewer found no obvious issue") }
+        guard dto.show == true else { return .dropped("the reviewer said no") }
         let headline = clean(dto.headline), detail = clean(dto.detail)
         guard !headline.isEmpty, !detail.isEmpty, let kind = ReasoningKind(rawValue: clean(dto.kind)) else {
             return .dropped("incomplete note")
         }
-        guard Confidence(rawValue: clean(dto.confidence)) == .high else { return .dropped("not high confidence") }
+        guard Confidence(rawValue: clean(dto.confidence)) == .high else {
+            return .dropped("not high confidence (\(clean(dto.confidence))): “\(headline)”")
+        }
         guard dto.hinges_on_misheard_word != true else { return .dropped("hinges on a word or number that may be misheard") }
 
         // It must quote what was really said. The line number comes from where the quote is, not from the model.
@@ -274,22 +278,24 @@ line: the line number (Lnn) where it was said. quote: the key words copied exact
 
     static func reasoningSystem(outline: String) -> String {
         var s = """
-You review the reasoning in a live spoken discussion between 2-4 people. A colleague flagged one line as a possible reasoning problem. Decide whether it is a real and obvious one. If so, write one short note for the shared screen; otherwise return show: false. The note is a suggestion the speakers can dismiss: it should help them think, not score points.
+You review the reasoning in a live spoken discussion between 2-4 people. A colleague flagged one line as a possible reasoning problem. Decide whether it deserves one short note on the shared screen. The note is a suggestion the speakers can dismiss: it should help them think, not score points.
 
-Show a note only when all of these hold:
-- The speaker really makes the argument, in earnest, as support for a conclusion. Not a joke, a question, a hypothetical, a guess they hedged, or someone else's view they report.
-- The problem is in the step from reasons to conclusion, not in whether a fact is true and not in their values or opinion.
-- It is obvious once pointed out: shown the note, a fair-minded speaker would say "fair point, I'd need to back that up", not "that's not what I argued". Read them charitably, with the lines around it: people talk in shorthand, and leaving out a step everyone there would accept is fine. Leaving out a step the other side would clearly reject, and treating the conclusion as settled, is not.
-- It matters to the point being argued, and nobody (the speaker or another participant) has already pointed it out or repaired it in the transcript. A remark that merely hints at it doesn't count.
-Disagreement, strong wording, emphasis and one-sided argument are not reasoning problems. Neither is an analogy or an example used to illustrate. If you can't name the missing or broken step in one plain sentence, return show: false.
+Show it if most listeners who haven't picked a side would agree that the argument takes a leap: the conclusion needs more than what was given for it. It doesn't need to be a named fallacy. Read the line with the talk around it and use your own judgement; people talk in shorthand, so a step everyone there would accept can go unsaid.
+
+Three limits always hold:
+- The speaker means it, as support for a conclusion. Not a joke, a question, a hypothetical, a guess offered as a guess, or someone else's view they report.
+- The problem is in the reasoning, not in whether a fact is true and not in their values or opinion. Disagreement is not a reasoning problem.
+- Nobody (the speaker or another participant) has already pointed it out or repaired it in the transcript. A remark that merely hints at it doesn't count.
+Otherwise return show: false.
 
 kind:
-- fallacy: a common fallacy (false dilemma, hasty generalisation, appeal to popularity or authority as proof, correlation taken as causation, circular reasoning, slippery slope with no support, an obvious straw man, and so on).
+- fallacy: a common fallacy (false dilemma, hasty generalisation, appeal to popularity or authority as proof, correlation taken as causation, circular reasoning, slippery slope with no support, straw man, and so on).
 - hidden_premise: the conclusion needs a substantial, contestable premise that nobody stated or justified.
 - contradiction: the same speaker says two things that can't both hold, with no sign they changed their mind or were qualifying. Needs speaker labels on both lines. Two different speakers disagreeing is never a contradiction.
 - arithmetic: the numbers given don't add up by themselves, without looking anything up.
 
 Fields:
+- reason: always, whether or not you show it: one sentence, at most 30 words, on what decided it. It is only logged.
 - headline: at most 10 words, naming the leap, e.g. "Assumes the drop was caused by the law" or "Leaves out options between a ban and nothing". Neutral: describe the argument, never the person, and never "wrong", "false", "flawed" or "fallacy".
 - detail: at most 30 words. The missing step, or why the conclusion doesn't follow, and if it helps, what would close the gap. No line numbers (people on screen can't see them).
 - fallacy: the common name ("False dilemma", "Hasty generalisation") only for a textbook case most people would recognise; otherwise "".
@@ -298,7 +304,7 @@ Fields:
 - hinges_on_misheard_word: true if the problem would disappear should one word, name or number have been misheard by speech recognition ("fifteen" for "fifty", a dropped "not"). For arithmetic, true only when a number is of that easily confused kind or the line looks garbled, not simply because numbers are involved.
 - confidence: high if you would expect most fair listeners, whichever side they are on, to agree that the step doesn't follow as stated; medium or low if it is debatable.
 - map_node_id: the id of the argument map node that states this argument or its conclusion, the most specific one; "" if none does.
-When show is false, use "" and 0 for the other fields, kind "fallacy" and confidence "low".
+When show is false, still give the reason, and use "" and 0 for the other fields, kind "fallacy" and confidence "low".
 
 The transcript comes from live speech recognition: expect misheard words and broken sentences, and read through them. Lines may start with a speaker label; a label can be wrong for a few words at a turn change. When lines have no label, don't guess who said what.
 """
@@ -321,17 +327,18 @@ The transcript comes from live speech recognition: expect misheard words and bro
         A colleague flagged L\(flag.line): "\(flag.quote)"
         Possible issue: \(flag.issue)
 
-        Is this a real, obvious reasoning problem worth a note? The colleague is often too quick, so judge it yourself from the transcript. Don't repeat a note already made.
+        Is this a leap worth a note? Judge it yourself from the transcript. Don't repeat a note already made.
         """
     }
 
     static let reasoningSchema: [String: Any] = [
         "type": "object",
         "additionalProperties": false,
-        "required": ["show", "kind", "fallacy", "headline", "detail", "quote", "line", "other_quote", "other_line",
+        "required": ["show", "reason", "kind", "fallacy", "headline", "detail", "quote", "line", "other_quote", "other_line",
                      "hinges_on_misheard_word", "confidence", "map_node_id"],
         "properties": [
             "show": ["type": "boolean"],
+            "reason": ["type": "string"],
             "kind": ["type": "string", "enum": ReasoningKind.allCases.map(\.rawValue)] as [String: Any],
             "fallacy": ["type": "string"],
             "headline": ["type": "string"],
