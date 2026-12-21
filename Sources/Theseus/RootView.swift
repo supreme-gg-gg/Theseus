@@ -117,6 +117,7 @@ struct SessionView: View {
                 Label(app.ending ? "Finishing…" : "End", systemImage: "stop.fill")
             }
             .labelStyle(.titleAndIcon)
+            .buttonStyle(.glass)
             .disabled(!app.canEnd)
             .help("End the session: stop listening, finish the map and show the recap (⇧⌘E)")
         }
