@@ -373,7 +373,7 @@ struct TopicOutlineView: View {
 
 // MARK: Ask
 
-/// Hold the wide button and speak; the next thing said is the question. The keyboard button types one.
+/// Hold the wide button while you speak; letting go sends what was said as the question. The keyboard button types one.
 struct AskBar: View {
     @EnvironmentObject var app: PhoneModel
     @ObservedObject var session: Session
@@ -381,21 +381,28 @@ struct AskBar: View {
     @State private var holding = false
     @State private var hold: Task<Void, Never>?
     @State private var letGoAt = Date.distantPast
+    /// A tap, or a hold that heard nothing: the button says how to ask for a moment.
+    @State private var hint: String?
+    @State private var hintTask: Task<Void, Never>?
+    @State private var sent = 0
 
-    private var active: Bool { holding || session.askArmedUntil != nil }
+    private var title: String {
+        if holding { return "Let Go to Ask" }
+        return hint ?? "Hold to Ask"
+    }
 
     var body: some View {
         HStack(spacing: Space.medium) {
-            // A quick tap (or VoiceOver) listens for the next line without holding.
-            Button { if !holding, Date().timeIntervalSince(letGoAt) > 0.3 { app.armQuestion() } } label: {
-                Label(holding ? "Ask, Then Let Go" : active ? "Listening for Your Question…" : "Hold to Ask", systemImage: active ? "waveform" : "mic.fill")
+            // A quick tap only says how to ask: the question is what's said while the button is held.
+            Button { if !holding, Date().timeIntervalSince(letGoAt) > 0.3 { showHint("Hold While You Speak") } } label: {
+                Label(title, systemImage: holding ? "waveform" : "mic.fill")
                     .font(.body.weight(.semibold))
                     .lineLimit(1)
                     .minimumScaleFactor(0.8)
             }
-            .buttonStyle(HoldButtonStyle(active: active, pressed: pressed))
-            .accessibilityLabel(active ? "Listening for your question" : "Ask out loud")
-            .accessibilityHint("The next thing you say is the question")
+            .buttonStyle(HoldButtonStyle(active: holding, pressed: pressed))
+            .accessibilityLabel(holding ? "Listening for your question" : "Ask out loud")
+            .accessibilityHint("Double-tap and hold while you speak, then let go to ask")
 
             Button { typing = true } label: {
                 Label("Type a Question", systemImage: "keyboard").labelStyle(.iconOnly)
@@ -410,6 +417,7 @@ struct AskBar: View {
         .padding(.vertical, Space.small)
         .disabled(app.ending)
         .sensoryFeedback(.impact(weight: .light), trigger: holding)
+        .sensoryFeedback(.success, trigger: sent)
     }
 
     private func pressed(_ down: Bool) {
@@ -418,13 +426,27 @@ struct AskBar: View {
             hold = Task { @MainActor in
                 try? await Task.sleep(for: .seconds(0.25))
                 guard !Task.isCancelled else { return }
+                hintTask?.cancel()
+                hint = nil
                 holding = true
-                app.armQuestion()
+                app.beginAsk()
             }
         } else if holding {
             holding = false
             letGoAt = Date()
-            app.releaseQuestion()
+            Task {
+                if await app.endAsk() { sent += 1 } else if !session.askHeld { showHint("Nothing Heard. Hold While You Speak") }
+            }
+        }
+    }
+
+    private func showHint(_ text: String) {
+        hintTask?.cancel()
+        hint = text
+        hintTask = Task { @MainActor in
+            try? await Task.sleep(for: .seconds(2.5))
+            guard !Task.isCancelled else { return }
+            hint = nil
         }
     }
 }

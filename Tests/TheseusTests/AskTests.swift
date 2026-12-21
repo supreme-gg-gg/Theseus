@@ -1,0 +1,100 @@
+import CoreMedia
+import Foundation
+import Speech
+import XCTest
+@testable import Theseus
+
+/// Asking out loud: what becomes the question, and that nothing said afterwards does.
+@MainActor final class AskTests: XCTestCase {
+    private var dir: URL!
+    private var session: Session!
+    private var asked: [String] = []
+
+    override func setUp() async throws {
+        dir = FileManager.default.temporaryDirectory.appendingPathComponent("theseus-ask-\(UUID().uuidString)")
+        session = Session.create(dir: dir, tickInterval: nil)
+        asked = []
+        session.askOverride = { [unowned self] q, _ in asked.append(q) }
+    }
+
+    override func tearDown() async throws {
+        session.close()
+        try? FileManager.default.removeItem(at: dir)
+    }
+
+    private func say(_ text: String) { session.addUtterance(text, source: .mic) }
+
+    func testHeldSpeechIsOneQuestionAndLaterTalkIsNot() async {
+        say("We were talking about school.")
+        session.beginAsk { say("Yeah I'm also wondering about student health.") }   // the line in progress when pressed
+        say("How many hours of sleep")
+        let sent = await session.endAsk(tail: 0) { say("do students get every night?") }   // the last words, on release
+        XCTAssertTrue(sent)
+        XCTAssertFalse(session.askHeld)
+        say("Oh, it works. I need to change the hotkey a little bit.")
+        XCTAssertEqual(asked, ["How many hours of sleep do students get every night?"])
+        XCTAssertEqual(session.lines.map(\.ask), [false, false, true, true, false])
+    }
+
+    func testWakePhraseInsideAHoldIsDropped() async {
+        session.beginAsk {}
+        say("Hey Theseus, how big is the army?")
+        await session.endAsk(tail: 0) {}
+        XCTAssertEqual(asked, ["how big is the army?"])
+    }
+
+    func testNothingHeardSendsNothing() async {
+        session.beginAsk {}
+        let sent = await session.endAsk(tail: 0) {}
+        XCTAssertFalse(sent)
+        XCTAssertTrue(asked.isEmpty)
+        XCTAssertFalse(session.askHeld)
+    }
+
+    func testPressingAgainBeforeTheTailCarriesOnTheSameQuestion() async {
+        session.beginAsk {}
+        say("What was the inflation rate")
+        let first = Task { await self.session.endAsk(tail: 0.3) {} }
+        try? await Task.sleep(for: .milliseconds(50))
+        session.beginAsk {}
+        say("in Canada in 2013?")
+        let firstSent = await first.value
+        let secondSent = await session.endAsk(tail: 0) {}
+        XCTAssertFalse(firstSent)
+        XCTAssertTrue(secondSent)
+        XCTAssertEqual(asked, ["What was the inflation rate in Canada in 2013?"])
+    }
+
+    func testWakePhraseWithAQuestionLeavesNothingWaiting() {
+        say("Hey Theseus")              // waits for the question's line
+        XCTAssertNotNil(session.askArmedUntil)
+        say("Hey Theseus, how many hours of sleep do students get?")
+        XCTAssertNil(session.askArmedUntil)
+        say("Oh, I say it works.")
+        XCTAssertEqual(asked, ["how many hours of sleep do students get?"])
+    }
+
+    func testPressingAskWhileTheWakePhraseWaitsDoesNotSendTheLineInProgress() async {
+        say("Hey Theseus")
+        session.beginAsk { say("Oh, I say it works.") }
+        XCTAssertTrue(asked.isEmpty)
+        await session.endAsk(tail: 0) {}
+        XCTAssertTrue(asked.isEmpty)
+    }
+
+    func testFinalResultKeepsOnlyWordsAfterTheCommittedAudio() {
+        func word(_ w: String, _ start: Double) -> AttributedString {
+            var a = AttributedString(w)
+            a.audioTimeRange = CMTimeRange(start: CMTime(seconds: start, preferredTimescale: 600),
+                                           duration: CMTime(seconds: 0.4, preferredTimescale: 600))
+            return a
+        }
+        var text = AttributedString()
+        for (i, w) in ["Oh, ", "I'll ", "say ", "it ", "works. ", "I ", "need ", "to ", "change ", "it."].enumerated() {
+            text.append(word(w, Double(i) * 0.5))
+        }
+        // The first five words (through 2.4 s) were already committed when Ask was pressed.
+        XCTAssertEqual(Transcriber.words(of: text, after: 2.4), "I need to change it.")
+        XCTAssertEqual(Transcriber.words(of: AttributedString("no times"), after: 2.4), "no times")
+    }
+}

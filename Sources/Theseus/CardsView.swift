@@ -90,15 +90,27 @@ struct AskRow: View {
     @State private var question = ""
     @FocusState private var focused: Bool
 
-    private var armed: Bool { session.askArmedUntil != nil }
-
     var body: some View {
         VStack(alignment: .leading, spacing: Space.small) {
             HStack(spacing: Space.small) {
-                if armed {
+                if session.askHeld {
+                    // What's being heard, so you can see the question before you let go.
+                    Label {
+                        Text(transcriber.partial.isEmpty ? "Listening… let go to ask" : transcriber.partial)
+                            .lineLimit(1)
+                            .truncationMode(.head)
+                    } icon: { Image(systemName: "waveform").foregroundStyle(.tint) }
+                        .labelStyle(.symbolAndText)
+                        .font(.subheadline.weight(.semibold))
+                } else if session.askArmedUntil != nil {
                     Label { Text("Listening for your question…") } icon: { Image(systemName: "ear").foregroundStyle(.tint) }
                         .labelStyle(.symbolAndText)
                         .font(.subheadline.weight(.semibold))
+                } else if let hint = app.askHint {
+                    Label { Text(hint).lineLimit(1) } icon: { Image(systemName: "info.circle").foregroundStyle(.secondary) }
+                        .labelStyle(.symbolAndText)
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
                 } else {
                     StatusIndicator(session: session, transcriber: transcriber)
                 }
@@ -112,7 +124,7 @@ struct AskRow: View {
                 .textFieldStyle(.roundedBorder)
                 .controlSize(.large)
                 .focused($focused)
-                .help("Type a question (⌘K), or press ⌃⌥Space and say it")
+                .help("Type a question (⌘K), or hold ⌃⌥Space while you say it")
                 .onSubmit {
                     let q = question.trimmingCharacters(in: .whitespacesAndNewlines)
                     guard !q.isEmpty else { return }
@@ -235,7 +247,7 @@ struct EmptyCardsHint: View {
     var body: some View {
         VStack(alignment: .leading, spacing: Space.small) {
             Text("No cards yet").font(.headline)
-            Text("Theseus checks claims and numbers as you talk. To ask directly, say “Hey Theseus, …”, press ⌃⌥Space, or type below.")
+            Text("Theseus checks claims and numbers as you talk. To ask directly, hold ⌃⌥Space while you speak, say “Hey Theseus, …”, or type below.")
                 .font(.callout).foregroundStyle(.secondary)
         }
         .padding(Space.small)

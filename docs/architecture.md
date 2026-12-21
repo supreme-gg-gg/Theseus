@@ -43,7 +43,7 @@ flowchart TD
     M --> Map["Argument map"]
 ```
 
-Every line goes into the transcript. A line that starts with "Hey Theseus", or comes after the hotkey (⌃⌥Space) or a held Ask button, is a question. Everything else feeds the scheduler. The scheduler never blocks listening: if an API call fails, the app keeps transcribing and tries again later.
+Every line goes into the transcript. A line that starts with "Hey Theseus", or is said while Ask is held (⌃⌥Space on the Mac, the Ask button on the iPhone), is a question. Everything else feeds the scheduler. The scheduler never blocks listening: if an API call fails, the app keeps transcribing and tries again later.
 
 ## How a card is made
 

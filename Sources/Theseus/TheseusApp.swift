@@ -68,7 +68,8 @@ struct TheseusApp: App {
                 Button("Ask Theseus…") { app.focusAskRequest += 1 }
                     .keyboardShortcut("k", modifiers: [.command])
                 // The global hotkey takes this shortcut first; the menu shows it.
-                Button("Ask Out Loud") { app.hotkeyPressed() }
+                // Asking out loud needs the keys held while speaking, so choosing it from the menu shows how.
+                Button("Ask Out Loud (Hold)") { app.showAskHint() }
                     .keyboardShortcut(.space, modifiers: [.control, .option])
             }
             // DEV ONLY: remove this menu for production (see DEVELOPER.md, "Developer-only UI"). Off unless turned on in Settings.
@@ -119,6 +120,11 @@ final class AppModel: ObservableObject {
     @Published private(set) var session: Session
     let transcriber = Transcriber()
     @Published var focusAskRequest = 0
+    /// Shown under the cards for a few seconds: how to ask out loud (after the menu item, or a hold that heard nothing).
+    @Published private(set) var askHint: String?
+    private var askHintTask: Task<Void, Never>?
+    /// The mic was off when Ask was held, so it goes off again once the question is sent.
+    private var askStartedMic = false
     @Published var showRecapRequest = 0
     @Published var showOutlineRequest = 0
     enum MapZoom { case `in`, out, fit }
@@ -176,9 +182,11 @@ final class AppModel: ObservableObject {
         transcriber.onUtterance = { [weak self] text, source, speaker in
             self?.session.addUtterance(text, source: source, speaker: speaker)
         }
-        hotKey = GlobalHotKey { [weak self] in
-            MainActor.assumeIsolated { self?.hotkeyPressed() }
-        }
+        hotKey = GlobalHotKey(pressed: { [weak self] in
+            MainActor.assumeIsolated { self?.askPressed() }
+        }, released: { [weak self] in
+            MainActor.assumeIsolated { self?.askReleased() }
+        })
         library = SessionSummary.all(in: Session.root)
         // Re-publish transcriber changes so menu titles etc. stay current.
         transcriber.objectWillChange.sink { [weak self] _ in self?.objectWillChange.send() }.store(in: &cancellables)
@@ -378,11 +386,41 @@ final class AppModel: ObservableObject {
         if isListening { transcriber.stop() } else { Task { await transcriber.startMic() } }
     }
 
-    /// ⌃⌥Space: the next thing said is a question for Theseus. Starts the mic if needed.
-    func hotkeyPressed() {
-        if isListening { transcriber.flushPending() } else { Task { await transcriber.startMic() } }
-        session.armQuestion()
+    /// ⌃⌥Space held down: everything said until it is let go is a question for Theseus. Starts the mic if it was
+    /// off, and stops it again after.
+    func askPressed() {
+        guard !ending, !session.askHeld else { return }   // ignore key repeat
+        askHintTask?.cancel()
+        askHint = nil
+        if !isListening {
+            askStartedMic = true
+            Task { await transcriber.startMic() }
+        }
+        session.beginAsk(flush: transcriber.flushPending)
         NSSound(named: "Tink")?.play()
+    }
+
+    /// ⌃⌥Space let go: the question is sent, and Theseus goes back to listening as before.
+    func askReleased() {
+        guard session.askHeld else { return }
+        let s = session
+        Task {
+            let sent = await s.endAsk(flush: transcriber.flushPending)
+            guard !s.askHeld else { return }   // pressed again meanwhile: still the same question
+            if askStartedMic, s === session, isListening, !ending { transcriber.stop() }
+            askStartedMic = false
+            if sent { NSSound(named: "Pop")?.play() } else { showAskHint("Nothing heard. Hold ⌃⌥Space while you speak, then let go.") }
+        }
+    }
+
+    func showAskHint(_ text: String = "Hold ⌃⌥Space while you speak, then let go to ask.") {
+        askHintTask?.cancel()
+        askHint = text
+        askHintTask = Task {
+            try? await Task.sleep(for: .seconds(4))
+            guard !Task.isCancelled else { return }
+            askHint = nil
+        }
     }
 
     // MARK: Playback (demo recordings)

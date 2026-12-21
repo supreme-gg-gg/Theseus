@@ -7,19 +7,24 @@ import Foundation
 final class GlobalHotKey {
     private var hotKeyRef: EventHotKeyRef?
     private var handlerRef: EventHandlerRef?
-    private let action: () -> Void
+    private let pressed: () -> Void
+    private let released: () -> Void
 
-    /// Default: Control-Option-Space.
-    init(keyCode: Int = kVK_Space, modifiers: Int = controlKey | optionKey, action: @escaping () -> Void) {
-        self.action = action
-        var spec = EventTypeSpec(eventClass: OSType(kEventClassKeyboard), eventKind: UInt32(kEventHotKeyPressed))
+    /// Default: Control-Option-Space. `pressed` runs when the keys go down, `released` when they come up.
+    init(keyCode: Int = kVK_Space, modifiers: Int = controlKey | optionKey,
+         pressed: @escaping () -> Void, released: @escaping () -> Void) {
+        self.pressed = pressed
+        self.released = released
+        var specs = [EventTypeSpec(eventClass: OSType(kEventClassKeyboard), eventKind: UInt32(kEventHotKeyPressed)),
+                     EventTypeSpec(eventClass: OSType(kEventClassKeyboard), eventKind: UInt32(kEventHotKeyReleased))]
         let userData = Unmanaged.passUnretained(self).toOpaque()
-        InstallEventHandler(GetApplicationEventTarget(), { _, _, userData in
-            guard let userData else { return noErr }
+        InstallEventHandler(GetApplicationEventTarget(), { _, event, userData in
+            guard let userData, let event else { return noErr }
             let me = Unmanaged<GlobalHotKey>.fromOpaque(userData).takeUnretainedValue()
-            DispatchQueue.main.async { me.action() }
+            let up = GetEventKind(event) == UInt32(kEventHotKeyReleased)
+            DispatchQueue.main.async { up ? me.released() : me.pressed() }
             return noErr
-        }, 1, &spec, userData, &handlerRef)
+        }, specs.count, &specs, userData, &handlerRef)
         let id = EventHotKeyID(signature: OSType(0x5448_5345), id: 1) // 'THSE'
         RegisterEventHotKey(UInt32(keyCode), UInt32(modifiers), id, GetApplicationEventTarget(), 0, &hotKeyRef)
     }
