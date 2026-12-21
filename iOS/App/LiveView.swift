@@ -77,8 +77,8 @@ struct LiveView: View {
         let cards = visibleCards
         VStack(alignment: .leading, spacing: Space.medium) {
             SectionLabel(text: "Cards")
-            ForEach(session.pendingQuestions, id: \.self) { q in PendingCard(title: "Answering", text: q) }
-            if let claim = session.checkingClaim { PendingCard(title: "Checking", text: claim) }
+            ForEach(session.pendingQuestions, id: \.self) { q in PendingCard(title: WorkStatus.answering.rawValue, text: q) }
+            if let claim = session.checkingClaim { PendingCard(title: WorkStatus.researching.rawValue, text: claim) }
             if cards.isEmpty && session.pendingQuestions.isEmpty && session.checkingClaim == nil {
                 VStack(alignment: .leading, spacing: Space.small) {
                     Text(session.meta.proactivity == .off
@@ -141,21 +141,17 @@ struct LiveView: View {
     }
 }
 
-/// The toolbar's title: how long the chat has run, and whether the mic is on.
+/// The toolbar's title: how long the chat has run, whether it is listening, and whether a card is on its way.
 struct LiveStatus: View {
     @EnvironmentObject var app: PhoneModel
     @ObservedObject var session: Session
 
     var body: some View {
-        VStack(spacing: 0) {
-            TimelineView(.periodic(from: .now, by: 1)) { ctx in
+        TimelineView(.periodic(from: .now, by: 1)) { ctx in
+            VStack(spacing: 0) {
                 Text(elapsed(ctx.date)).font(.headline.monospacedDigit())
+                StatusLine(mic: app.micStatus(at: ctx.date), work: WorkStatus(session)).font(.caption)
             }
-            Label { Text(app.isListening ? "Listening" : "Paused").foregroundStyle(.secondary) } icon: {
-                Image(systemName: app.isListening ? "waveform" : "pause.fill").foregroundStyle(app.isListening ? Color.green : .secondary)
-            }
-            .labelStyle(.symbolAndText)
-            .font(.caption)
         }
         .accessibilityElement(children: .combine)
     }

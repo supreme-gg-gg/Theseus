@@ -14,6 +14,24 @@ struct TimedUtterance: Sendable, Codable {
     var end: Double
 }
 
+/// Tells a microphone that hears talk but gets no words out of it from one that is simply in a quiet room.
+struct UnheardSound {
+    static let speechLevel: Float = 0.35
+    private var since: Date?, last: Date?
+
+    mutating func sound(at now: Date) {
+        if let last, now.timeIntervalSince(last) > 5 { since = nil }   // a pause: a door or a cough isn't talk
+        since = since ?? now
+        last = now
+    }
+    mutating func words() { since = nil; last = nil }
+    /// More than 20 s of sound, still going on, without a single word.
+    func isStuck(at now: Date) -> Bool {
+        guard let since, let last else { return false }
+        return now.timeIntervalSince(since) > 20 && now.timeIntervalSince(last) <= 5
+    }
+}
+
 /// Speech-to-text with Apple's SpeechAnalyzer + SpeechTranscriber, fully on-device.
 ///
 /// Live mic: audio is converted to the analyzer's format and streamed in. Volatile (in-progress)
@@ -29,7 +47,9 @@ final class Transcriber: ObservableObject {
     @Published private(set) var state: State = .off
     @Published private(set) var partial = ""
     @Published private(set) var level: Float = 0          // 0...1, mic input level for the meter
-    @Published private(set) var lastHeardAt: Date?
+    @Published private(set) var lastHeardAt: Date? { didSet { unheard.words() } }
+    /// Sound is coming in but nothing is recognised: the status line says so instead of "Listening".
+    private(set) var unheard = UnheardSound()
 
     /// Called on the main actor with each finished utterance.
     var onUtterance: ((String, LineSource, String?) -> Void)?
@@ -160,6 +180,16 @@ final class Transcriber: ObservableObject {
     }
     #endif
 
+    /// What the microphone delivers. On the Mac, an input chosen by name keeps the *default* input's format on the
+    /// node's output side, and starting then fails when the two differ (AirPods as default: 24 kHz); its input side is right.
+    nonisolated static func format(_ input: AVAudioInputNode) -> AVAudioFormat {
+        #if os(macOS)
+        return input.inputFormat(forBus: 0)
+        #else
+        return input.outputFormat(forBus: 0)
+        #endif
+    }
+
     /// How the hosts are recorded (Settings → Microphones).
     enum MicSetup: String, CaseIterable, Identifiable {
         /// One shared microphone (the Mac's own, by default): speakers are told apart on device.
@@ -211,6 +241,7 @@ final class Transcriber: ObservableObject {
         if isError { stop() }
         guard state == .off else { return }
         state = .starting
+        unheard.words()
         let file: AVAudioFile?
         if let f = Self.fileInput {
             do { file = try AVAudioFile(forReading: f.url) } catch {
@@ -250,7 +281,7 @@ final class Transcriber: ObservableObject {
                 try input?.auAudioUnit.setDeviceID(id)
             }
             #endif
-            guard let micFormat = file?.processingFormat ?? input?.outputFormat(forBus: 0) else { return fail("No microphone input found.") }
+            guard let micFormat = file?.processingFormat ?? input.map(Self.format) else { return fail("No microphone input found.") }
             #if DEBUG
             NSLog("[Theseus] input format %@", micFormat.description)
             #endif
@@ -371,6 +402,7 @@ final class Transcriber: ObservableObject {
     private var levelLogAt = Date.distantPast
     private func levels(_ lv: [Float]) {
         level = lv.max() ?? 0
+        if level > UnheardSound.speechLevel { unheard.sound(at: Date()) }
         #if DEBUG
         if Date().timeIntervalSince(levelLogAt) > 5 {
             levelLogAt = Date()
@@ -454,7 +486,7 @@ final class Transcriber: ObservableObject {
     }
 
     /// Reads the file in mic-sized buffers and hands them to the tap at `speed`× real time.
-    nonisolated private static func feed(_ file: AVAudioFile, speed: Double, into tap: @escaping AVAudioNodeTapBlock) -> Task<Void, Never> {
+    nonisolated static func feed(_ file: AVAudioFile, speed: Double, into tap: @escaping AVAudioNodeTapBlock) -> Task<Void, Never> {
         Task.detached(priority: .userInitiated) {
             let format = file.processingFormat
             let frames: AVAudioFrameCount = 2048

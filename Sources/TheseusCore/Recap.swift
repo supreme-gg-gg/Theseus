@@ -23,6 +23,8 @@ struct SessionSummary: Codable, Identifiable, Hashable {
     var notes: Int? = nil
     /// Folder on disk; filled in when loaded, not stored.
     var path: String = ""
+    /// It has recorded audio (podcast mode), so an episode can be exported from it.
+    var hasAudio: Bool { !path.isEmpty && EpisodeAudio.exists(in: URL(fileURLWithPath: path)) }
 
     private enum CodingKeys: String, CodingKey {
         case id, title, createdAt, updatedAt, minutes, lines, cards, centralQuestion, topics, costUSD, medianCardLatency, notes
@@ -78,7 +80,7 @@ struct SessionSummary: Codable, Identifiable, Hashable {
     /// Every session under a library folder that has something in it, newest first.
     static func all(in root: URL) -> [SessionSummary] {
         let dirs = (try? FileManager.default.contentsOfDirectory(at: root, includingPropertiesForKeys: nil)) ?? []
-        return dirs.compactMap { load(dir: $0) }.filter { $0.lines > 0 }.sorted { $0.createdAt > $1.createdAt }
+        return dirs.compactMap { load(dir: $0) }.filter { $0.lines > 0 || $0.hasAudio }.sorted { $0.createdAt > $1.createdAt }
     }
 
     func matches(_ query: String) -> Bool {
@@ -145,6 +147,7 @@ struct Recap {
         // Cards saved before they recorded their line: the last line said before the card appeared.
         let lineOfCard: [String: Int] = Dictionary(cards.compactMap { c in
             lines.last(where: { $0.at <= c.createdAt }).map { (c.id, $0.n) } }, uniquingKeysWith: { a, _ in a })
+        let cardsByNode = cards.byNode(map)
         for t in map.topics.sorted(by: { rank($0) < rank($1) }) where t.firstLine > 0 {
             var agreed: [String] = [], contested: [String] = [], open: [String] = [], gaps: [String] = []
             let ids = map.subtree(t.id)
@@ -163,7 +166,7 @@ struct Recap {
                 default: break
                 }
             }
-            let checked = cards.filter { c in c.mapNodeId.map { ids.contains($0) } ?? false }.count
+            let checked = ids.reduce(0) { $0 + (cardsByNode[$1]?.count ?? 0) }
             topics.append(Topic(id: t.id, label: t.label, summary: t.summary, firstLine: t.firstLine, drift: t.drift,
                                 agreed: agreed, contested: contested, open: open, gaps: gaps, checked: checked))
         }

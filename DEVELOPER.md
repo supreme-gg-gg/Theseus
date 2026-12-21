@@ -29,9 +29,9 @@ App launch flags (after `open build/Theseus.app --args`):
 - `--open <session dir>` opens a session or run folder. `--library <dir>` uses another folder as the session library.
 - `--env-file <path>` takes the API key from a `.env` file and never reads the Keychain. The make targets pass it when `.env` exists, so rebuilt apps don't trigger Keychain prompts.
 - `--input-device "<name>"` listens to another input (a USB interface, or the BlackHole loopback for test audio). `--listen` starts listening on launch. `--input-file <audio>` feeds a recording into the live speech path instead of the mic (`--input-speed N`).
-- `--record-frames <dir>` saves a PNG of the window as it looks on screen twice a second (no Screen Recording permission needed; the window is in the background, so its toolbar is greyed out), for scripted demo videos, tests and screenshots (an open sheet or Settings goes to `panel-1.png`). `-showTranscript YES` opens the transcript panel.
+- `--record-frames <dir>` saves a PNG of the window as it looks on screen twice a second (no Screen Recording permission needed; the window is in the background, so its toolbar is greyed out), for scripted demo videos, tests and screenshots (an open sheet or Settings goes to `panel-1.png`). `-showTranscript YES` opens the transcript panel, and `-podcastMode YES` turns podcast mode on for that launch only.
 - With `--record-frames` the app counts as a **test launch** (`TestLaunch.swift`): it stays in the background without taking focus, doesn't offer to reopen windows, quits cleanly on `kill <pid>` (forced after 5 s if it is stuck), and writes a crash to `<dir>/crash.txt` and exits instead of showing "Theseus quit unexpectedly". Use it for every scripted launch, and check for `crash.txt` afterwards.
-- `--show recap|outline|settings|ask` opens that on launch, and `--appearance light|dark` sets the look, for screenshots.
+- `--show recap|outline|export|settings|ask|researching` opens that on launch (`researching` shows a card on its way, without a call), and `--appearance light|dark` sets the look, for screenshots.
 - `--playback <run folder>` shows a saved run as if it were happening: its lines, cards and map edits arrive at their recorded times (`--playback-speed N`, default 2). Frames are saved opaque, and the GIF uses no transparency, so it shows the same in every viewer, with no API calls and no microphone. Use it with `--record-frames` for the README GIF:
 
   ```bash
@@ -60,7 +60,7 @@ To try it without AirDrop: `open -a "$PWD/build/Theseus.app" file.theseus` on th
 
 `iOS/Theseus.xcodeproj` builds the iPhone app (iOS 27, portrait). It compiles the shared engine in `Sources/TheseusCore` and `Sources/SharedUI` together with its own screens in `iOS/App`; the folders are synchronised, so a new file in any of them is picked up without editing the project. FluidAudio comes in as a Swift package. The phone runs the engine with the short-chat profile (`EngineProfile.shortChat` in `ModelProvider.swift`): quicker map steps, unprompted cards on Opus with one search, no periodic regrouping, a final global pass at End, and a $2.50 per-chat ceiling on unprompted cards (a 20-minute chat measured $0.40–0.77).
 
-- **Simulator:** `make ios` builds; `make test-ios [FILE=transcript.txt]` replays a transcript through the live screen, ends the chat and saves screenshots of every screen to `runs/test-ios-<stamp>/` with the session folder. The Simulator has no on-device speech recognition, so listening and speaker labels need a real iPhone. For layout changes, a debug build launched with `-showLive <session folder>` shows a saved session as the live screen without any API calls (Pause and Resume work; don't End it, which runs the final pass).
+- **Simulator:** `make ios` builds; `make test-ios [FILE=transcript.txt]` replays a transcript through the live screen, ends the chat and saves screenshots of every screen to `runs/test-ios-<stamp>/` with the session folder. The Simulator has no on-device speech recognition, so listening and speaker labels need a real iPhone. For layout changes, a debug build launched with `-showLive <session folder>` shows a saved session as the live screen without any API calls (Pause and Resume work; don't End it, which runs the final pass); add `-showResearching YES` to show a card on its way.
 - **Your iPhone:** open `iOS/Theseus.xcodeproj` in Xcode, pick your team under Signing & Capabilities, choose the phone and Run. Turn on Developer Mode on the phone (Settings → Privacy & Security). The API key is pasted in the app's Settings and kept in the phone's Keychain.
 - **Debug launch arguments** (Debug builds only): `-replay <file>` plays a transcript into a new chat, `-replaySpeed N`, `-endAfterReplay`; `-showSettings`; `-openLatest recap|map|cards|transcript`; `-library <dir>`. The key can come from `ANTHROPIC_API_KEY` in the launch environment (`SIMCTL_CHILD_ANTHROPIC_API_KEY` with `simctl launch`), which `tools/ios-sim.sh` does from `.env`.
 
@@ -119,6 +119,8 @@ make replay FILE=samples/external/shapiro-destiny-35min.txt OUT=runs/my-test ARG
 ```
 
 `transcribe --speakers` runs the same diarizer the app uses on a shared mic and writes `Speaker n: text` lines. Replay reads such labels back (when most lines start with a short `Name:`), so a labelled transcript tests speaker-aware prompts without audio. The speaker model downloads from Hugging Face on first use.
+
+`.build/debug/Theseus episode <session folder> -o out.m4a` exports a podcast-mode recording as the app does, with `--start S`, `--end S` and `--as-recorded` (no levelling). It makes no API calls. To test recording without a microphone, launch the app with `-podcastMode YES --listen --input-file <audio>`.
 
 The run report also gives the median card latency: seconds from the newest line the check had heard to the card. In step mode that is model time only; use `--speed` or a live run for the real figure.
 
@@ -190,7 +192,7 @@ The map and card design is in [docs/design.md](docs/design.md).
 | `ClaudeClient.swift` | Claude HTTP client: search, cards, JSON output, caching, retries, credentials. |
 | `Transcriber.swift` | Mic and audio files through SpeechAnalyzer, one recognizer per mic channel, utterance and sentence splitting, audio replay. |
 | `Speakers.swift` | On-device speaker labels for a shared mic (FluidAudio Sortformer). |
-| `CLI.swift`, `MapScore.swift` | `replay`, `transcribe` and `score` commands. |
+| `CLI.swift`, `MapScore.swift` | `replay`, `transcribe`, `episode` and `score` commands. |
 | `Recap.swift` | Session list entries and the recap. |
 | `SessionFile.swift` | The `.theseus` file that moves a session between devices: format, export, and saving a received one. |
 | `Shared.swift` | Keychain, `.env`-style replay text parsing and small helpers. |
@@ -200,12 +202,16 @@ The map and card design is in [docs/design.md](docs/design.md).
 | `iOS/App/` | The iPhone app: Home and library, Live, recap and session detail, Settings, audio session and the debug replay input. |
 | `RootView.swift`, `CardsView.swift`, `TranscriptPanel.swift`, `TheseusApp.swift` | Window, toolbar, cards, transcript, Settings, menus. |
 | `TestLaunch.swift` | How the app behaves when a script runs it (`--record-frames`). |
+| `EpisodeRecorder.swift`, `MicrophoneTap.swift` | Podcast mode: saves the microphone to the session's `audio/` folder, apart from `Transcriber`. It reads the device through Core Audio, because a second `AVAudioEngine` beside the transcriber's keeps being stopped. |
+| `EpisodeSource.swift`, `EpisodeLoudness.swift` | Joins the takes, evens out the loudness (−16 LUFS, as podcast apps expect) and writes the M4A. |
+| `EpisodeEditor.swift`, `EpisodeExportView.swift` | The Export Episode sheet: playback, trimming, saving. |
 | `Support.swift` | The Mac's global hotkey. |
 | `Tests/TheseusTests/` | Offline unit tests (`make test`). |
 
-## Developer-only UI (remove before a real release)
+## Developer-only UI
 
-- **Settings → Show developer tools** (off by default) shows the two below.
+Hidden from users unless **Settings → Show developer tools** is on (it is off by default):
+
 - The **Developer** menu: open run folder, replay transcript or audio file, replay speed, estimated cost, reveal session folder.
 - The model fields in **Settings → Developer**.
-- Typed input in the transcript panel, if the panel stays at all.
+- The field under the transcript that types a line as if it were spoken.

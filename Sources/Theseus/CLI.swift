@@ -37,13 +37,17 @@ enum CLI {
 
       theseus transcribe <audio> [-o out.txt]
           Transcribes on-device (SpeechAnalyzer), faster than real time. Also writes <out>.timed.jsonl.
+
+      theseus episode <session-dir> [-o episode.m4a] [--start S] [--end S] [--as-recorded]
+          Exports a podcast-mode recording as the app does: takes joined, trimmed to S seconds, loudness evened out
+          (--as-recorded leaves the loudness alone). No model calls.
     """
 
     /// Returns true if the arguments asked for a CLI command (and it ran); false to start the app.
     static func runIfRequested() -> Bool {
         let args = Array(CommandLine.arguments.dropFirst())
-        guard let cmd = args.first, ["replay", "transcribe", "score", "help", "--help", "-h"].contains(cmd) else { return false }
-        if !["replay", "transcribe", "score"].contains(cmd) { print(usage); exit(0) }
+        guard let cmd = args.first, ["replay", "transcribe", "score", "episode", "help", "--help", "-h"].contains(cmd) else { return false }
+        if !["replay", "transcribe", "score", "episode"].contains(cmd) { print(usage); exit(0) }
 
         NSApplication.shared.setActivationPolicy(.prohibited)
         Credentials.useKeychain = false   // key comes from .env / the environment; never prompt for Keychain access
@@ -53,6 +57,7 @@ enum CLI {
                 switch cmd {
                 case "replay": code = try await replay(Array(args.dropFirst()))
                 case "score": APIKeys.loadDotEnv(URL(fileURLWithPath: FileManager.default.currentDirectoryPath).appendingPathComponent(".env")); code = try await score(Array(args.dropFirst()))
+                case "episode": code = try await episode(Array(args.dropFirst()))
                 default: code = try await transcribe(Array(args.dropFirst()))
                 }
             } catch {
@@ -101,6 +106,28 @@ enum CLI {
 
     static func isAudio(_ url: URL) -> Bool {
         !["txt", "md", "text"].contains(url.pathExtension.lowercased())
+    }
+
+    // MARK: episode
+
+    @MainActor
+    static func episode(_ args: [String]) async throws -> Int32 {
+        let o = try parse(args, switches: ["as-recorded"])
+        guard let path = o.positional.first else { print(usage); return 2 }
+        let dir = URL(fileURLWithPath: path)
+        let out = URL(fileURLWithPath: o.value("o") ?? o.value("out") ?? dir.appendingPathComponent("episode.m4a").path)
+        let began = Date()
+        let source = try await EpisodeSource.load(session: dir)
+        let cut = source.cut(from: o.value("start").flatMap(Double.init) ?? 0, to: o.value("end").flatMap(Double.init) ?? source.seconds,
+                             evenLoudness: !o.switches.contains("as-recorded"))
+        guard !cut.frames.isEmpty else { print("Nothing is left between --start and --end."); return 2 }
+        try await source.export(cut, to: out)
+        let size = EpisodeLevels.blockFrames
+        let before = source.levels.loudness(in: (cut.frames.lowerBound / size)..<(cut.frames.upperBound / size)) ?? -.infinity
+        for name in source.unreadable { print("Skipped \(name): it can't be read.") }
+        print(String(format: "%@: %d takes, %.1f s recorded, %.1f s exported, %.1f LUFS as recorded, made in %.1f s", out.path,
+                     EpisodeAudio.takes(in: dir).count, source.seconds, Double(cut.frames.count) / EpisodeLevels.sampleRate, before, Date().timeIntervalSince(began)))
+        return 0
     }
 
     // MARK: transcribe

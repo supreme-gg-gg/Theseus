@@ -160,7 +160,18 @@ extension Prompts {
         ] as [String: Any],
     ]
 
-    static func mapMergeTask(map: ArgumentMap, topic: String, lines: String) -> String {
+    /// The cards as the map steps see them. Every card counts, also plain data and answers (verdict "n/a"):
+    /// without them the map calls a question unanswered after its answer was on screen.
+    static func cardsForMap(_ cards: [Card]) -> String {
+        if cards.isEmpty { return "(none)" }
+        return cards.map { c in
+            let line = c.line.map { "L\($0): " } ?? ""
+            if c.origin == .direct, let q = c.question { return "- \(line)asked \"\(q.prefix(200))\" -> \(c.headline)" }
+            return "- \(line)\(c.headline) (about: \(c.about)\(c.verdict == .na ? "" : "; verdict \(c.verdict.rawValue)"))"
+        }.joined(separator: "\n")
+    }
+
+    static func mapMergeTask(map: ArgumentMap, topic: String, lines: String, cards: [Card] = []) -> String {
         """
         <other_topics>
         \(map.topicOutline)
@@ -173,6 +184,10 @@ extension Prompts {
         <what_was_said_on_this_topic>
         \(lines)
         </what_was_said_on_this_topic>
+
+        <research_cards_on_this_topic>
+        \(cardsForMap(cards))
+        </research_cards_on_this_topic>
 
         Tidy the topic "\(map.node(topic)?.label ?? topic)" (id \(topic)). It shows \(map.subtree(topic).count - 1) nodes. Return the ops and its summary.
         """
@@ -252,9 +267,6 @@ extension Prompts {
     }
 
     static func mapTask(previous: ArgumentMap, cards: [Card], lastLine: Int) -> String {
-        let cardList = cards.filter { $0.verdict != .na || $0.kind == .research }.suffix(8).map {
-            "- \($0.headline) (about: \($0.about); verdict \($0.verdict.rawValue))"
-        }.joined(separator: "\n")
         let active = previous.activeTopic.flatMap { previous.node($0) != nil ? $0 : nil }
         return """
         Central question: \(previous.centralQuestion.isEmpty ? "(not set yet)" : previous.centralQuestion)
@@ -268,10 +280,10 @@ extension Prompts {
         </active_topic>
 
         <recent_research_cards>
-        \(cardList.isEmpty ? "(none)" : cardList)
+        \(cardsForMap(cards.suffix(8)))
         </recent_research_cards>
 
-        The transcript above is the latest part of the discussion, up to line L\(lastLine). Lines marked (context) were handled last time. First route the new lines, then return the edits for the topic they belong to.
+        The transcript above is the latest part of the discussion, up to line L\(lastLine). Lines marked (context) were handled last time. First route the new lines, then return the edits for the topic they belong to and its topic_summary.
         """
     }
 }

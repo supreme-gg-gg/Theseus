@@ -29,6 +29,7 @@ struct ArgumentMapPanel: View {
                     MapCanvas(map: session.map,
                               collapsed: MapFocus.collapsed(session.map, userExpanded: userExpanded, userCollapsed: userCollapsed),
                               flagged: Set(session.notes.byNode(session.map).keys),
+                              withCards: Set(session.cards.byNode(session.map).keys),
                               selected: $selected, zoom: $zoom, fitRequest: fitRequest,
                               toggle: toggle)
                 }
@@ -122,9 +123,10 @@ struct NodeInspector: View {
             ForEach(session.notes.byNode(session.map)[node.id] ?? []) { note in
                 ReasoningNoteView(note: note, name: session.displayName) { session.dismissNote(note.id) }
             }
-            if !node.cardId.isEmpty, let card = session.card(node.cardId) {
-                CardView(card: card, session: session, startExpanded: true, inline: true)
-            } else if node.evidence == .unverified {
+            // The newest two: a third would push the panel over the map. The rest are under All Cards.
+            let cards = Array((session.cards.byNode(session.map)[node.id] ?? []).suffix(2).reversed())
+            ForEach(cards) { CardView(card: $0, session: session, startExpanded: cards.count == 1, inline: true) }
+            if cards.isEmpty, node.evidence == .unverified {
                 Button {
                     session.ask("Check this claim: \(node.summary.isEmpty ? node.label : node.summary)")
                 } label: {

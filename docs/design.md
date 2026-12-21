@@ -14,10 +14,12 @@ A standard argument-mapping structure, adapted for live speech:
 - **Drift:** each topic is on track, a tangent (dashed orange) or off track (faded, tagged). Off-topic talk is kept, not dropped.
 - **Now:** the node being discussed is outlined and kept in view.
 
-### Short-term and long-term memory (v0.2)
+### Short-term and long-term memory
 
 - **Live step (Haiku, about every 40 s):** first *routes* the new lines (continue the active topic, switch back to an earlier one, start a new one, or a tangent; a distinct subject held for a while counts as new). Then it edits **only the active topic**, seeing the last ~400 words, that topic's subtree, and every other topic as one line with a rolling summary. At most 2 new nodes per step, 6 top-level topics.
 - **Topic merger (Haiku):** when the talk leaves a topic, every ~10 minutes on a long one, or sooner once a topic is over ~14 nodes, it tidies that topic using only what was said on it. It folds minor detail and duplicates into a parent (kept in an archive with an alias, shown under "N related points folded in" when you click the node), moves misplaced nodes, shortens labels, sets status, adds up to 2 gaps, and can **split** a topic that holds two subjects. Its budget is about 10 visible nodes per topic.
+- **Cards on the map:** the live step and the merger both see the cards, plain data and answers included, so a question that a card answered isn't called unanswered. A point with a card shows it when clicked; a verdict has its own badge, and a card without one gets a small document symbol.
+- **Garbled text:** a stray bracket at the end of a summary or label is cut off, and code or a placeholder is refused, so the text from before stays.
 - **Global tidy:** every ~10 minutes from the start of the session, or sooner with many topics (never in the first 12 lines). It sees only the one-line topic outline and groups or reorders topics. It is the only pass that changes the central question, at most every 10 minutes and only when 2 or more topics fall outside it. A topic that was split, grouped or moved stays put for 10 minutes, and a group named like one of its members is refused, so topics don't get re-nested.
 - **Edit log:** every change goes to `map-edits.jsonl` with the node before and after.
 - **View:** the active topic is open. Other topics fold to their glance form: status, open gaps and a one-line summary, with `+N` to expand the claims. The camera frames the whole active topic (or the whole map when it fits at a readable size), between 0.85x and 1.15x zoom. It follows topic changes with about 20 s of hold, so a one-line aside doesn't move it, and it never moves within 15 s of you touching the map.
@@ -32,8 +34,17 @@ A standard argument-mapping structure, adapted for live speech:
 | How proactive | A cheap Haiku check looks for one claim worth a card, then Opus researches it. **Balanced:** a check at most every 30 s, after 25+ new words. **Quiet:** 75 s / 50 words. **Eager:** 20 s / 15 words, plus [reasoning notes](#reasoning-notes). **Off:** direct questions only. A hedge like "don't quote me" triggers a check within ~10 s. | Menu in the Cards header, and the Session menu; `Proactivity.pacing` in `Models.swift` |
 | Card budget | At most 2 (Quiet), 4 (Balanced) or 7 (Eager) unprompted cards per 10 minutes. | `Proactivity` in `Models.swift` |
 | Research depth | 2 web searches per proactive card, 3 per direct question. | `Session.swift` |
-| Wake phrase | *hey / hi / ok* + *Theseus*; after *hey*, also mishearings like "thesis" or "these us" (alone they are ordinary words). The rest of that line is the question; with fewer than 3 words after it, the next line within 10 s is. Holding Ask is the reliable path: hold **⌃⌥Space** on the Mac, or the Ask button on the iPhone, while you speak, and let go to send. Whatever was being said when it is pressed stays an ordinary line; everything said while it is held is the question; after letting go, Theseus waits 0.6 s for the last words and then goes back to listening as usual. If the mic was off, holding ⌃⌥Space turns it on and letting go turns it off again. A quick tap only shows how to ask, and the keyboard button (⌘K on the Mac) types a question. At most 2 questions are researched at once; more wait their turn. | `wake` regex in `Session.swift` |
+| Wake phrase | *hey / hi / ok* + *Theseus*; after *hey*, also mishearings like "thesis", "these us", "sis" or "CCS" (alone they are ordinary words). The rest of that line is the question; with fewer than 3 words after it, the next line within 10 s is. Holding Ask is the reliable path: hold **⌃⌥Space** on the Mac, or the Ask button on the iPhone, while you speak, and let go to send. Whatever was being said when it is pressed stays an ordinary line; everything said while it is held is the question; after letting go, Theseus waits 0.6 s for the last words and then goes back to listening as usual. If the mic was off, holding ⌃⌥Space turns it on and letting go turns it off again. A quick tap only shows how to ask, and the keyboard button (⌘K on the Mac) types a question. At most 2 questions are researched at once; more wait their turn. | `wake` regex in `Session.swift` |
 | Accuracy | A card shows only sources that this turn's web search returned. An unprompted card needs at least one, medium or high confidence, and high confidence to say "disputed"; when a dispute would hinge on a number or name speech recognition may have misheard, it shows the figure as a plain data card instead. Answers to questions always show, with "Couldn't verify: treat with care" on both apps when confidence is low. | `Session.cards(from:…)`, `PromptText.swift` |
+
+## Status
+
+One line, the same on both apps (`Sources/SharedUI/StatusLine.swift`): under the cards on the Mac, under the time on the iPhone. It has two parts, so one never hides the other:
+
+- **The microphone:** Listening, Paused, Not listening (Mac, nothing heard in this session yet), Starting…, or "Sound, but no words" after 20 s of sound that speech recognition gets nothing from.
+- **A card on its way:** Answering (a question) or Researching (a claim). Looking for claims and updating the map happen all the time and often lead to nothing, so they aren't shown; the Mac's tooltip has them.
+
+An error takes the words' place on the Mac, with the microphone's symbol still beside it; the iPhone shows it in a banner.
 
 ## Reasoning notes
 
@@ -63,9 +74,9 @@ The phone runs the same engine with the short-chat profile (`EngineProfile.short
 | Reasoning notes | On Eager | None (no Eager level) |
 | Cost ceiling | none | Unprompted cards stop at $2.50 per chat |
 
-The search counts differ on purpose for now (1 per unprompted card and 2 per question on the phone, against 2 and 3 on the Mac): matching them needs a new cost target for the phone and a benchmark rerun first. Everything you see is otherwise the same on both apps: the card header and colours, the "Re:" line, tinted answers, "Hide", the Checking placeholder, claim-status colours (agreed green, contested orange, unresolved blue, not explored yellow), speaker colours and the recap's sections come from shared code in `Sources/SharedUI` (`Style.swift`, `CardParts.swift`) and `Recap.swift`. Verdict and status colours are on the symbol only, and each has its own shape, so neither colour-blind readers nor low contrast lose the meaning.
+The search counts differ on purpose for now (1 per unprompted card and 2 per question on the phone, against 2 and 3 on the Mac): matching them needs a new cost target for the phone and a benchmark rerun first. Everything you see is otherwise the same on both apps: the card header and colours, the "Re:" line, tinted answers, "Hide", the status line, the Researching placeholder, claim-status colours (agreed green, contested orange, unresolved blue, not explored yellow), speaker colours and the recap's sections come from shared code in `Sources/SharedUI` (`Style.swift`, `CardParts.swift`) and `Recap.swift`. Verdict and status colours are on the symbol only, and each has its own shape, so neither colour-blind readers nor low contrast lose the meaning.
 
-Other phone behaviour: **Pause** stops the mic and the engine (no calls, nothing spent; a question already asked is still answered) until **Resume**, and **End** works from either state; a "Checking…" placeholder shows while a claim is researched (the card itself only appears once its sources are checked); a haptic and, while another app is in front, a notification announce each card; calls and Siri pause listening and it resumes when iOS allows, when you come back to the app, or on **Resume** (which also retries after a microphone error); a new headset or a change of input restarts the microphone without ending the chat; the first Listen downloads the speech and speaker models with a progress bar.
+Other phone behaviour: **Pause** stops the mic and the engine (no calls, nothing spent; a question already asked is still answered) until **Resume**, and **End** works from either state; a "Researching" placeholder shows while a claim is researched (the card itself only appears once its sources are checked); a haptic and, while another app is in front, a notification announce each card; calls and Siri pause listening and it resumes when iOS allows, when you come back to the app, or on **Resume** (which also retries after a microphone error); a new headset or a change of input restarts the microphone without ending the chat; the first Listen downloads the speech and speaker models with a progress bar.
 
 ## Speakers and live lines
 
@@ -73,9 +84,17 @@ On the Mac, Settings → Microphones picks the input and the setup: **one shared
 
 ## Past sessions and recap
 
-Every session saves itself as it goes, including a small `summary.json` index entry (title, date, length, card count, central question, topic names, plus the estimated cost and median card latency for tuning) and `usage.json` (tokens and cost per model). The sidebar reads only the summaries, so it stays fast with many sessions; sessions with no lines aren't listed. Reopening a session restores it as it ended, with every card shown; pressing Listen continues it, and its cards fade as usual from then on. On launch the Mac carries on the newest session if its last line was under 30 minutes ago, and otherwise starts a new one.
+Every session saves itself as it goes, including a small `summary.json` index entry (title, date, length, card count, central question, topic names, plus the estimated cost and median card latency for tuning) and `usage.json` (tokens and cost per model). The sidebar reads only the summaries, so it stays fast with many sessions; sessions with no lines and no recording aren't listed. Reopening a session restores it as it ended, with every card shown; pressing Listen continues it, and its cards fade as usual from then on. On launch the Mac carries on the newest session if its last line was under 30 minutes ago, and otherwise starts a new one.
 
 The recap is built from the map and cards with no model call: central question, each topic with its summary and its agreed / contested / unresolved / unexplored points, outline topics never discussed, and every checked claim with its verdict and source. `Recap.swift` is shared by both apps. On the iPhone the recap is the first tab of each chat, next to Map, Cards and Transcript.
+
+### Podcast mode (Mac)
+
+A switch in Settings, off by default; until it is on, nothing about recording shows. The app isn't a podcast tool: this records a session, makes it ready to upload, and leaves real editing to other apps (**Show Original in Finder**).
+
+- **Recording comes first.** The recorder shares nothing with speech recognition, so it goes on if transcription or Claude fails. It writes as it goes, so a crash or force quit keeps what was said. If the microphone changes, it carries on in a new take; if audio stops being saved, the status line says so in red and it keeps trying.
+- **The original is never changed.** The export works on a copy: the takes joined, the ends trimmed, loud moments turned down and the whole set to −16 LUFS. Someone who sits far from the microphone is not turned up on their own.
+- **The app's ask sounds are silent while recording**, so they don't end up in the episode.
 
 ### Moving a session between devices
 

@@ -4,6 +4,7 @@ struct TranscriptPanel: View {
     @ObservedObject var session: Session
     @ObservedObject var transcriber: Transcriber
     @State private var typed = ""
+    @AppStorage("showDeveloper") private var showDeveloper = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
@@ -33,15 +34,17 @@ struct TranscriptPanel: View {
                 .onChange(of: session.lines.count) { withAnimation(.unlessReduced(reduceMotion, .default)) { proxy.scrollTo("bottom") } }
                 .onChange(of: transcriber.partial) { proxy.scrollTo("bottom") }
             }
-            Divider()
-            // Type a line as if it were spoken: handy for testing without a mic.
-            TextField("Type a line as if spoken…", text: $typed)
-                .textFieldStyle(.roundedBorder)
-                .padding(Space.medium)
-                .onSubmit {
-                    session.addUtterance(typed, source: .typed)
-                    typed = ""
-                }
+            if showDeveloper {
+                Divider()
+                // Type a line as if it were spoken: handy for testing without a mic.
+                TextField("Type a line as if spoken…", text: $typed)
+                    .textFieldStyle(.roundedBorder)
+                    .padding(Space.medium)
+                    .onSubmit {
+                        session.addUtterance(typed, source: .typed)
+                        typed = ""
+                    }
+            }
         }
     }
 }
@@ -100,6 +103,7 @@ struct SettingsView: View {
     @AppStorage("micSetup") private var micSetup = Transcriber.MicSetup.shared.rawValue
     @AppStorage("speakerLabels") private var speakerLabels = true
     @AppStorage("inputDevice") private var inputDevice = ""
+    @AppStorage(PodcastMode.key) private var podcastMode = false
     @AppStorage("maxVisibleCards") private var maxVisible = 4
     @AppStorage("proactiveCardLifetime") private var lifetime: Double = 180
     @AppStorage("reasoningNotes") private var reasoningNotes = true
@@ -169,7 +173,12 @@ struct SettingsView: View {
                     Text("Choose an audio interface with one input channel per person. Each channel is transcribed on its own and labelled Mic 1, Mic 2, …; click a name in the transcript to rename it.")
                         .font(.caption).foregroundStyle(.secondary)
                 }
-                Text("Changes apply the next time you press Listen.").font(.caption).foregroundStyle(.secondary)
+                Text("Changes apply the next time you press \(podcastMode ? "Record" : "Listen").").font(.caption).foregroundStyle(.secondary)
+            }
+            Section("Podcast") {
+                Toggle("Podcast mode", isOn: $podcastMode)
+                Text("Records the audio of each session, so you can export it as an episode afterwards. The recording stays on this Mac, about 0.5 GB per hour for each microphone.")
+                    .font(.caption).foregroundStyle(.secondary)
             }
             Section("Cards") {
                 Stepper("Cards on screen at once: \(maxVisible)", value: $maxVisible, in: 1...8)
@@ -180,7 +189,7 @@ struct SettingsView: View {
                 Text("Ask directly: hold ⌃⌥Space while you speak, say “Hey Theseus, …”, or type in the field under the cards (⌘K).")
                     .font(.caption).foregroundStyle(.secondary)
             }
-            // DEV ONLY: model choice is for testing; remove for production (see DEVELOPER.md, "Developer-only UI").
+            // For developers only (DEVELOPER.md, "Developer-only UI"): the model choice is for testing.
             Section("Developer") {
                 Toggle("Show developer tools", isOn: $showDeveloper)
                 if showDeveloper {
@@ -192,7 +201,7 @@ struct SettingsView: View {
             }
         }
         .formStyle(.grouped)
-        .frame(width: 520)
+        .frame(width: 520, height: TestLaunch.isOn ? 1000 : nil)   // screenshots show every section
         .task { refresh() }
     }
 

@@ -43,8 +43,8 @@ struct CardsColumn: View {
             }
             ScrollView {
                 VStack(spacing: Space.medium) {
-                    ForEach(session.pendingQuestions, id: \.self) { q in PendingCard(title: "Answering", text: q) }
-                    if let claim = session.checkingClaim { PendingCard(title: "Checking", text: claim) }
+                    ForEach(session.pendingQuestions, id: \.self) { q in PendingCard(title: WorkStatus.answering.rawValue, text: q) }
+                    if let claim = session.checkingClaim { PendingCard(title: WorkStatus.researching.rawValue, text: claim) }
                     ForEach(visible) { item in
                         Group {
                             switch item {
@@ -112,7 +112,7 @@ struct AskRow: View {
                         .font(.subheadline)
                         .foregroundStyle(.secondary)
                 } else {
-                    StatusIndicator(session: session, transcriber: transcriber)
+                    StatusIndicator(session: session, transcriber: transcriber, recorder: app.recorder)
                 }
                 Spacer(minLength: Space.medium)
                 LevelMeter(level: transcriber.level).frame(width: 36, height: 4)

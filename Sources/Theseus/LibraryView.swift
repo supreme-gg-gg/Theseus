@@ -15,7 +15,7 @@ struct SessionSidebar: View {
     private var items: [SessionSummary] {
         let live = session.summary
         var list = app.library.filter { $0.path != live.path }
-        if live.lines > 0 || app.library.contains(where: { $0.path == live.path }) { list.append(live) }
+        if live.lines > 0 || live.hasAudio || app.library.contains(where: { $0.path == live.path }) { list.append(live) }
         return list.sorted { $0.createdAt > $1.createdAt }.filter { $0.matches(query) }
     }
 
@@ -34,7 +34,11 @@ struct SessionSidebar: View {
                                 Button(isOpen && app.needsEndToShare ? "End and Share…" : "Share…") {
                                     if isOpen { app.shareOpenSession() } else { app.share(s) }
                                 }
-                                .disabled(isOpen && app.ending)
+                                .disabled(isOpen && app.ending || s.lines == 0)
+                                if s.hasAudio {
+                                    Button("Export Episode…") { app.exporting = EpisodeTarget(dir: URL(fileURLWithPath: s.path), title: s.displayTitle) }
+                                        .disabled(isOpen && (app.ending || app.isListening))
+                                }
                                 Button("Show in Finder") {
                                     NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: s.path)])
                                 }
@@ -69,7 +73,7 @@ struct SessionSidebar: View {
                             isPresented: Binding(get: { trashing != nil }, set: { if !$0 { trashing = nil } })) {
             Button("Move to Trash", role: .destructive) { if let t = trashing { app.trash(t) }; trashing = nil }
         } message: {
-            Text("Its transcript, cards and map go to the Trash. You can restore it from there.")
+            Text("Its transcript, cards\(trashing?.hasAudio == true ? ", map and recording" : " and map") go to the Trash. You can restore it from there.")
         }
     }
 
@@ -124,11 +128,14 @@ struct RecapView: View {
     let recap: Recap
     /// Estimated spend of the session, in US$.
     var cost: Double? = nil
+    /// Its recording, when podcast mode made one.
+    var episode: EpisodeTarget? = nil
     /// Share the whole session with the other device, and what the button says.
     var shareTitle = "Share Session…"
     var share: (() -> Void)? = nil
     @Environment(\.dismiss) private var dismiss
     @State private var copied = false
+    @State private var exporting: EpisodeTarget?
 
     var body: some View {
         VStack(spacing: 0) {
@@ -174,12 +181,17 @@ struct RecapView: View {
                     Button { share() } label: { Label(shareTitle, systemImage: "square.and.arrow.up") }
                         .help("Send the whole session to your iPhone or another Mac, to continue it there")
                 }
+                if let episode {
+                    Button { exporting = episode } label: { Label("Export Episode…", systemImage: "waveform") }
+                        .help("Trim the recording, even out its loudness and save one file to upload")
+                }
                 Spacer()
                 Button("Done") { dismiss() }.keyboardShortcut(.defaultAction)
             }
             .padding(Space.large)
         }
         .frame(minWidth: 640, idealWidth: 720, minHeight: 520, idealHeight: 760)
+        .sheet(item: $exporting) { EpisodeExportView(target: $0) }
     }
 
     private func copy() {

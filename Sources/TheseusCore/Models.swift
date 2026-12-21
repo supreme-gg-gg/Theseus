@@ -93,6 +93,19 @@ struct Card: Codable, Identifiable, Hashable {
     static let unverifiedNote = "Couldn't verify: treat with care"
 }
 
+extension Array where Element == Card {
+    /// The cards on the map, by the node each is about. A node folded into another passes its cards on.
+    func byNode(_ map: ArgumentMap) -> [String: [Card]] {
+        var out: [String: [Card]] = [:]
+        for c in self {
+            guard let raw = c.mapNodeId else { continue }
+            let id = map.aliases?[raw] ?? raw
+            if map.node(id) != nil { out[id, default: []].append(c) }
+        }
+        return out
+    }
+}
+
 // MARK: - Argument map
 
 /// `evidence` nodes are no longer made (evidence is a badge on the claim), but maps saved by earlier versions can
@@ -352,6 +365,22 @@ extension ArgumentMap {
         return nil
     }
 
+    /// Text from the map model, ready to show: a stray bracket or quote left at the end is cut off, and text that
+    /// is code or a placeholder rather than words ("ImportError_placeholder") comes back empty, so whatever the
+    /// map had before stays.
+    static func readable(_ raw: String?) -> String {
+        var s = (raw ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        while let last = s.last {
+            let open: Character? = last == "}" ? "{" : last == "]" ? "[" : nil
+            let unmatched = open.map { o in s.filter { $0 == last }.count > s.filter { $0 == o }.count }
+                ?? (last == "\"" && s.filter { $0 == "\"" }.count % 2 == 1)
+            guard unmatched else { break }
+            s = String(s.dropLast()).trimmingCharacters(in: .whitespacesAndNewlines)
+        }
+        let code = s.contains { "{}\\".contains($0) } || s.range(of: #"\w_\w"#, options: .regularExpression) != nil
+        return code || s.lowercased().contains("placeholder") ? "" : s
+    }
+
     static func validQuestion(_ q: String) -> Bool {
         q.count >= 12 && q.split(separator: " ").count >= 3
     }
@@ -364,12 +393,14 @@ extension ArgumentMap {
         var m = self
         var scope = initialScope
         if m.rootId == nil {
-            let q = dto.central_question.map { Self.validQuestion($0) ? $0 : "" } ?? ""
+            let read = Self.readable(dto.central_question)
+            let q = Self.validQuestion(read) ? read : ""
             m.nodes.insert(MapNode(id: "root", parent: "", type: .root, label: q.isEmpty ? "Discussion" : q,
                                    summary: "", drift: .onTrack, evidence: .none, cardId: "", branchedFrom: "", firstLine: 0), at: 0)
         }
         let rootId = m.rootId!
-        if let q = dto.central_question?.trimmingCharacters(in: .whitespacesAndNewlines), Self.validQuestion(q) {
+        let q = Self.readable(dto.central_question)
+        if Self.validQuestion(q) {
             m.centralQuestion = q
             if let i = m.nodes.firstIndex(where: { $0.id == rootId }) { m.nodes[i].label = q }
         }
@@ -407,7 +438,7 @@ extension ArgumentMap {
             var isNew = m.nodes.firstIndex(where: { $0.id == id }) == nil
             let type = NodeType(rawValue: clean(op.type)).flatMap { $0 == .root ? nil : $0 }
             // A new node that repeats an existing one becomes an update of that one.
-            if isNew, let dup = m.duplicate(of: clean(op.label), type: type ?? .claim) {
+            if isNew, let dup = m.duplicate(of: Self.readable(op.label), type: type ?? .claim) {
                 aliases[id] = dup
                 id = dup
                 isNew = false
@@ -416,18 +447,18 @@ extension ArgumentMap {
                 // update (an "add" of an existing id is an update too)
                 if !parent.isEmpty, parent != id, clean(op.op) == "update" { m.nodes[i].parent = parent }
                 if let t = type, clean(op.op) == "update" { m.nodes[i].type = t }
-                if !clean(op.label).isEmpty, clean(op.op) == "update" || m.nodes[i].label.count < 3 { m.nodes[i].label = clean(op.label) }
-                if !clean(op.summary).isEmpty { m.nodes[i].summary = clean(op.summary) }
+                if !Self.readable(op.label).isEmpty, clean(op.op) == "update" || m.nodes[i].label.count < 3 { m.nodes[i].label = Self.readable(op.label) }
+                if !Self.readable(op.summary).isEmpty { m.nodes[i].summary = Self.readable(op.summary) }
                 if let d = Drift(rawValue: clean(op.drift)) { m.nodes[i].drift = d }
                 if let e = EvidenceStatus(rawValue: clean(op.evidence)), m.nodes[i].cardId.isEmpty { m.nodes[i].evidence = e }
                 if let l = validLine, l > 0, m.nodes[i].firstLine == 0 || clean(op.op) == "update" { m.nodes[i].firstLine = l }
                 if ["agreed", "contested", "open"].contains(clean(op.status)) { m.nodes[i].status = clean(op.status) }
-            } else if isNew && (clean(op.op) != "update" || !clean(op.label).isEmpty) {
-                let label = clean(op.label)
+            } else if isNew && (clean(op.op) != "update" || !Self.readable(op.label).isEmpty) {
+                let label = Self.readable(op.label)
                 guard label.count >= 3 else { continue }   // skip junk like "x"
                 m.nodes.append(MapNode(
                     id: id, parent: parent.isEmpty ? rootId : parent, type: type ?? .claim,
-                    label: label, summary: clean(op.summary),
+                    label: label, summary: Self.readable(op.summary),
                     drift: Drift(rawValue: clean(op.drift)) ?? .onTrack,
                     evidence: EvidenceStatus(rawValue: clean(op.evidence)) ?? .none,
                     cardId: "", branchedFrom: "", firstLine: validLine ?? 0,
@@ -454,7 +485,8 @@ extension ArgumentMap {
         func clean(_ s: String?) -> String { (s ?? "").trimmingCharacters(in: .whitespacesAndNewlines) }
         let aliases = m.aliases ?? [:]
         func resolve(_ id: String) -> String { aliases[id] ?? id }
-        if let q = dto.central_question?.trimmingCharacters(in: .whitespacesAndNewlines), Self.validQuestion(q) {
+        let q = Self.readable(dto.central_question)
+        if Self.validQuestion(q) {
             m.centralQuestion = q
             if let i = m.nodes.firstIndex(where: { $0.id == rootId }) { m.nodes[i].label = q }
         }
@@ -465,7 +497,7 @@ extension ArgumentMap {
             case "group":
                 let members = (op.members ?? []).map { resolve(clean($0)) }
                     .filter { m.node($0)?.type == .thread && !frozen.contains($0) }
-                let label = clean(op.label)
+                let label = Self.readable(op.label)
                 guard members.count >= 2, label.count >= 3, !id.isEmpty else { continue }
                 // A group named like one of its members is a re-nest ("Settlements" > "Settlements"):
                 // that member should take the others in instead, which the model can do with move.
@@ -487,8 +519,8 @@ extension ArgumentMap {
                       let i = m.nodes.firstIndex(where: { $0.id == id }) else { continue }
                 m.nodes[i].parent = parent
             case "relabel":
-                guard clean(op.label).count >= 3, let i = m.nodes.firstIndex(where: { $0.id == id }) else { continue }
-                m.nodes[i].label = clean(op.label)
+                guard Self.readable(op.label).count >= 3, let i = m.nodes.firstIndex(where: { $0.id == id }) else { continue }
+                m.nodes[i].label = Self.readable(op.label)
             default: continue
             }
         }

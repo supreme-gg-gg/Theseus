@@ -18,15 +18,18 @@ struct RootView: View {
             SessionView(session: app.session, transcriber: app.transcriber)
                 .id(app.session.dir.path)
         }
-        // `--show recap|outline|settings|ask` opens that on launch, for screenshots with `--record-frames`.
+        .sheet(item: $app.exporting) { EpisodeExportView(target: $0) }
+        // `--show recap|outline|export|settings|ask|researching` opens that on launch, for screenshots with `--record-frames`.
         .task {
             guard let i = CommandLine.arguments.firstIndex(of: "--show"), i + 1 < CommandLine.arguments.count else { return }
             try? await Task.sleep(for: .seconds(1))
             switch CommandLine.arguments[i + 1] {
             case "recap": app.showRecapRequest += 1
             case "outline": app.showOutlineRequest += 1
+            case "export": app.exportEpisode()
             case "settings": openSettings()
             case "ask": app.session.beginAsk(flush: {})
+            case "researching": app.session.playbackResearching("Co-op graduates earn more than other graduates")
             default: break
             }
         }
@@ -51,6 +54,7 @@ struct SessionView: View {
     @State private var showRecap = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @AppStorage("showTranscript") private var showTranscript = false
+    @AppStorage(PodcastMode.key) private var podcastMode = false
     /// True while focus mode has hidden the transcript; it comes back on pause.
     @State private var transcriptHiddenForFocus = false
 
@@ -71,6 +75,7 @@ struct SessionView: View {
         .sheet(isPresented: $showOutline) { OutlineSheet(session: session) }
         .sheet(isPresented: $showRecap) {
             RecapView(recap: session.recap, cost: session.estimatedCost,
+                      episode: app.isListening ? nil : app.openEpisode,
                       shareTitle: app.needsEndToShare ? "End and Share…" : "Share Session…",
                       share: session.lines.isEmpty || app.ending ? nil : {
                           if app.canEnd { showRecap = false }   // End shows the finished recap, with Share in it
@@ -104,12 +109,12 @@ struct SessionView: View {
     @ToolbarContentBuilder private var toolbar: some ToolbarContent {
         ToolbarItem(placement: .navigation) {
             Button { app.toggleListening() } label: {
-                Label(listenTitle, systemImage: app.isListening ? "pause.fill" : "mic.fill")
+                Label(listenTitle, systemImage: app.isListening ? "pause.fill" : podcastMode ? "record.circle" : "mic.fill")
             }
             .labelStyle(.titleAndIcon)
             .buttonStyle(.glassProminent)
             .disabled(app.ending)
-            .help(app.isListening ? "Pause listening (⌘L)" : "Start listening (⌘L)")
+            .help(app.listenCommand + " (⌘L)")
         }
         ToolbarSpacer(.fixed, placement: .navigation)
         ToolbarItem(placement: .navigation) {
@@ -132,8 +137,9 @@ struct SessionView: View {
     }
 
     private var listenTitle: String {
+        if app.recorder.isOn { return "Pause" }   // audio is saved from the first moment, before speech recognition is ready
         switch transcriber.state {
-        case .off, .error: return "Listen"
+        case .off, .error: return podcastMode ? "Record" : "Listen"
         case .starting: return "Starting…"
         case .listening: return "Pause"
         case .replaying: return "Replaying"
@@ -157,61 +163,76 @@ struct LevelMeter: View {
     }
 }
 
-/// One compact status, always in the same place: a symbol (its shape says the state, not only its colour) and a
-/// few words. Details are in the tooltip, so a stalled assistant is still obvious without four pills on screen.
+/// One compact status, always in the same place under the cards. A problem takes the words' place, but the
+/// microphone's symbol stays, so it's clear whether Theseus still hears you. Details are in the tooltip.
 struct StatusIndicator: View {
     @ObservedObject var session: Session
     @ObservedObject var transcriber: Transcriber
+    @ObservedObject var recorder: EpisodeRecorder
 
     var body: some View {
         TimelineView(.periodic(from: .now, by: 1)) { ctx in
-            let (symbol, color, text) = summary(ctx.date)
-            HStack(spacing: Space.small) {
-                Image(systemName: symbol).foregroundStyle(color).frame(width: 14).accessibilityHidden(true)
-                Text(text).foregroundStyle(.secondary).lineLimit(1)
+            // Paused only when there is something to go on with; a past session that is just open isn't.
+            let mic = MicStatus(transcriber, paused: session.linesAddedHere > 0, at: ctx.date)
+            Group {
+                if let recording, case .failed = recording {
+                    StatusLine(mic: .off, work: nil, recording: recording)   // nothing else matters as much
+                } else if case .error(let m) = transcriber.state {
+                    // The recording doesn't depend on speech recognition, so it may be fine: say so first.
+                    if let recording {
+                        HStack(spacing: Space.medium) {
+                            StatusLine(mic: .off, work: nil, recording: recording).fixedSize()
+                            problem("Not transcribing: \(m)", symbol: "mic.slash.fill")
+                        }
+                    } else {
+                        problem("Microphone: \(m)", symbol: "mic.slash.fill")
+                    }
+                } else if hasError, let e = session.lastError {
+                    HStack(spacing: Space.small) {
+                        if let recording {
+                            StatusLine(mic: .off, work: nil, recording: recording).fixedSize()
+                        } else {
+                            Image(systemName: mic.symbol).foregroundStyle(mic.color).accessibilityLabel(mic.title)
+                        }
+                        problem(e, symbol: "exclamationmark.triangle.fill")
+                    }
+                } else {
+                    StatusLine(mic: mic, work: WorkStatus(session), recording: recording)
+                }
             }
             .font(.subheadline)
             .help(details(ctx.date))
         }
     }
 
-    private var hasError: Bool { Self.hasError(session) }
-
-    static func hasError(_ session: Session) -> Bool {
-        guard let at = session.lastErrorAt else { return false }
-        return at > (session.lastOkAt ?? .distantPast)
+    private var recording: RecordingStatus? {
+        switch recorder.state {
+        case .off: return nil
+        case .starting, .recording: return .recording(recorder.seconds)
+        case .silent: return .silent
+        case .failed(let why): return .failed(why)
+        }
     }
 
-    private func summary(_ now: Date) -> (String, Color, String) {
-        if case .error(let m) = transcriber.state { return ("mic.slash.fill", .red, "Microphone: \(m)") }
-        if hasError, let e = session.lastError { return ("exclamationmark.triangle.fill", .red, e) }
-        var busy: [String] = []
-        if session.researchState == .working { busy.append("researching") }
-        if !session.pendingQuestions.isEmpty { busy.append("answering") }
-        if session.mapState == .working { busy.append("updating map") }
-        if !busy.isEmpty { return ("ellipsis.circle.fill", .blue, busy.joined(separator: ", ").capitalizedFirst + "…") }
-        switch transcriber.state {
-        case .listening, .replaying:
-            if transcriber.level > 0.35, let t = transcriber.lastHeardAt, now.timeIntervalSince(t) > 20 {
-                return ("exclamationmark.triangle.fill", .orange, "Hearing sound but no words")
-            }
-            return ("waveform", .green, "Listening")
-        case .starting: return ("hourglass", .secondary, "Starting…")
-        default: return (session.lines.isEmpty ? "mic" : "pause.circle", .secondary, session.lines.isEmpty ? "Not listening" : "Paused")
-        }
+    private func problem(_ text: String, symbol: String) -> some View {
+        Label { Text(text).foregroundStyle(.secondary).lineLimit(1) } icon: { Image(systemName: symbol).foregroundStyle(.red) }
+            .labelStyle(.symbolAndText)
+    }
+
+    private var hasError: Bool {
+        guard let at = session.lastErrorAt else { return false }
+        return at > (session.lastOkAt ?? .distantPast)
     }
 
     private func details(_ now: Date) -> String {
         func s(_ w: WorkState) -> String { w == .working ? "working" : w == .error ? "error" : "ok" }
         var out = "Research: \(s(session.researchState)) · Answers: \(s(session.answerState)) · Map: \(s(session.mapState))"
+        if let r = recording { out = r.title + "\n" + out }
+        if case .error(let m) = transcriber.state { out += "\nMicrophone: \(m)" }
         if let t = transcriber.lastHeardAt { out += "\nLast heard \(Int(now.timeIntervalSince(t))) s ago" }
         if let e = session.lastError { out += "\nLast error: \(e)" }
         return out
     }
-}
-
-private extension String {
-    var capitalizedFirst: String { prefix(1).uppercased() + dropFirst() }
 }
 
 /// The header of each panel (cards, map, transcript): one style and one height, with the panel's controls on the right.

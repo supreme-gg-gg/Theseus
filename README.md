@@ -45,7 +45,7 @@ To try it without talking, turn on **Show developer tools** in Settings, then op
 
 ## Get started on the iPhone
 
-You need an iPhone on iOS 27, a Mac with Xcode 27, and a Claude API key. The app isn't on the App Store: you build it onto your own phone.
+You need an iPhone on iOS 27, a Mac with Xcode 27, and a Claude API key. The app isn't on the App Store: build it onto your own phone as below, or sideload the download above.
 
 1. Open `iOS/Theseus.xcodeproj` in Xcode, pick your team under **Signing & Capabilities**, choose your iPhone and press Run. Later installs need only `make ios-device` with the phone on a cable. The first time, turn on **Developer Mode** on the phone (Settings → Privacy & Security).
 2. On the phone, open **Settings** in the app, paste your key and tap **Save and Test**. It stays in the phone's Keychain.
@@ -56,12 +56,14 @@ You need an iPhone on iOS 27, a Mac with Xcode 27, and a Claude API key. The app
 |                    |                                                                                                                                                             |
 | ------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | **Ask Theseus**    | Hold **⌃⌥Space** while you speak and let go to send, say "Hey Theseus, …", or type in the field under the cards (**⌘K**).                                                                         |
-| **Card frequency** | The menu beside **Cards** (or in the Session menu): Off, Quiet, Balanced or Eager.                                                                                                   |
-| **Map**            | Drag to pan, pinch to zoom, **Zoom to Fit** (⌘0) to see it all. Other topics fold to `+N`; click to open. Click a node for its summary, line and card.                   |
+| **Card frequency** | The menu beside **Cards** (or in the Session menu): Off, Quiet, Balanced or Eager. Eager also adds **reasoning notes**, which point out a step in an argument that doesn't follow.                                                                                                   |
+| **Map**            | Drag to pan, pinch to zoom, **Zoom to Fit** (⌘0) to see it all. Other topics fold to `+N`; click to open. Click a node for its summary, line and card; a small symbol marks the ones with a card.                   |
+| **Status**         | The line under the cards shows what the microphone is doing, and "Researching" or "Answering" while a card may be on its way. |
 | **Past sessions**  | The sidebar lists them by day. Search, click to reopen, right-click to rename or delete.                                                                    |
 | **End (⇧⌘E)**      | Stops listening, finishes the map and shows the recap. Listen continues the session later.                                                                  |
 | **Recap (⌘R)**     | One screen per session: the central question, each topic with what was agreed, contested and open, and every checked claim. **Copy as Markdown** for notes. |
 | **Share** | In the recap, the Session menu, or by right-clicking a session: AirDrop the whole session to your iPhone or another Mac and continue it there. |
+| **Podcast mode** | Off by default; turn it on in Settings. **Listen** becomes **Record**, and each session's audio is saved on your Mac. Afterwards, **Export Episode…** in the recap or the Session menu lets you listen back, trim the start and end, even out the loudness, and save an M4A file to upload. The original recording is never changed. |
 
 Sessions are stored in `~/Documents/Theseus Sessions/`. Relaunching within 30 minutes of the last line carries on the same session; otherwise a new one starts, and pressing Listen on a past session continues it.
 
@@ -78,7 +80,7 @@ Sessions are stored in `~/Documents/Theseus Sessions/`. Relaunching within 30 mi
 
 Chats are stored in the app's Documents folder (visible in the Files app).
 
-**Privacy:** audio is never stored, but transcripts are plain text files: on the iPhone they show in the Files app and go into device backups. A card's text shows in a notification when another app is in front. The transcript is sent to Claude with each request.
+**Privacy:** audio is never sent to Claude, and it isn't stored unless you turn on podcast mode on the Mac, which keeps recordings in the session's folder on that Mac (sharing a session doesn't include them). Transcripts are plain text files: on the iPhone they show in the Files app and go into device backups. A card's text shows in a notification when another app is in front. The transcript is sent to Claude with each request.
 
 ## Cost
 
@@ -89,8 +91,8 @@ Research on Claude Opus 5.5 is most of the bill: about $0.06–0.07 per checked 
 
 ## More
 
-- [docs/](docs/README.md): start here to onboard. It covers [how it works, with diagrams](docs/architecture.md) and the [v0.5 release notes](docs/release-v0.5.md).
+- [docs/](docs/README.md): start here to onboard. It covers [how it works, with diagrams](docs/architecture.md) and the [v1.0 release notes](docs/release-v1.0.md).
 - [DEVELOPER.md](DEVELOPER.md): building both apps, testing, scoring, how it works, code layout.
 - [docs/design.md](docs/design.md): argument map design, card behaviour defaults, known limitations.
 - [AGENTS.md](AGENTS.md): rules and workflow for coding agents.
-- Plans and progress: [Mac (v0 tracker)](https://claude.ai/artifact/Sft2okkET4Tnq3xKUtpShF), [iPhone design](https://claude.ai/artifact/DQ3ZbUTvYS28LQQ1aMsiQq) and [iPhone tracker](https://claude.ai/artifact/453mmTjp68K56svAt63Nn7). Product brief: [docs/product-brief.md](docs/product-brief.md).
+- Plans and progress: [Mac tracker](https://claude.ai/artifact/Sft2okkET4Tnq3xKUtpShF), [iPhone design](https://claude.ai/artifact/DQ3ZbUTvYS28LQQ1aMsiQq) and [iPhone tracker](https://claude.ai/artifact/453mmTjp68K56svAt63Nn7).

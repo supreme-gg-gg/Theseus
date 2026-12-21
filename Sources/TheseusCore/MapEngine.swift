@@ -78,7 +78,7 @@ extension ArgumentMap {
         var m = self
         func clean(_ s: String?) -> String { (s ?? "").trimmingCharacters(in: .whitespacesAndNewlines) }
         if m.rootId == nil {
-            let q = clean(dto.central_question)
+            let q = Self.readable(dto.central_question)
             m.nodes.insert(MapNode(id: "root", parent: "", type: .root, label: Self.validQuestion(q) ? q : "Discussion",
                                    summary: "", drift: .onTrack, evidence: .none, cardId: "", branchedFrom: "", firstLine: 0), at: 0)
         }
@@ -98,7 +98,7 @@ extension ArgumentMap {
                 if let i = m.nodes.firstIndex(where: { $0.id == target }), m.nodes[i].firstLine == 0 { m.nodes[i].firstLine = firstNew }
             }
         case "new", "tangent":
-            let label = clean(dto.new_topic_label)
+            let label = Self.readable(dto.new_topic_label)
             var id = clean(dto.new_topic_id)
             if label.count >= 3 {
                 if let dup = m.duplicate(of: label, type: .thread), let t = m.topLevel(of: dup) {
@@ -120,8 +120,8 @@ extension ArgumentMap {
         let scope = m.activeTopic.map { m.subtree($0) }
         m = m.applying(dto, upTo: lastLine, scope: scope, home: m.activeTopic)
         if let t = m.activeTopic, let i = m.nodes.firstIndex(where: { $0.id == t }) {
-            let summary = Self.shortSummary(clean(dto.topic_summary))
-            if summary.count >= 10 { m.nodes[i].summary = summary }
+            let summary = Self.shortSummary(Self.readable(dto.topic_summary))
+            if summary.wordCount >= 3 { m.nodes[i].summary = summary }
             if let cur = m.node(m.currentNodeId), !m.subtree(t).contains(cur.id) { m.currentNodeId = t }
         }
         return m
@@ -166,8 +166,8 @@ extension ArgumentMap {
                       let i = m.nodes.firstIndex(where: { $0.id == id }) else { continue }
                 m.nodes[i].parent = target
             case "relabel":
-                guard scope.contains(id), clean(op.label).count >= 3, let i = m.nodes.firstIndex(where: { $0.id == id }) else { continue }
-                m.nodes[i].label = clean(op.label)
+                guard scope.contains(id), Self.readable(op.label).count >= 3, let i = m.nodes.firstIndex(where: { $0.id == id }) else { continue }
+                m.nodes[i].label = Self.readable(op.label)
             case "status":
                 guard scope.contains(id), ["agreed", "contested", "open"].contains(clean(op.status)),
                       let i = m.nodes.firstIndex(where: { $0.id == id }) else { continue }
@@ -175,25 +175,24 @@ extension ArgumentMap {
             case "split":
                 let members = clean(op.target).split(separator: ",").map { resolve(clean(String($0))) }
                     .filter { m.node($0)?.parent == topic }
-                guard members.count >= 2, !id.isEmpty, m.node(id) == nil, clean(op.label).count >= 3,
+                guard members.count >= 2, !id.isEmpty, m.node(id) == nil, Self.readable(op.label).count >= 3,
                       let home = m.node(topic) else { continue }
                 let first = members.compactMap { m.node($0)?.firstLine }.filter { $0 > 0 }.min() ?? 0
-                m.nodes.append(MapNode(id: id, parent: home.parent, type: .thread, label: clean(op.label), summary: "",
+                m.nodes.append(MapNode(id: id, parent: home.parent, type: .thread, label: Self.readable(op.label), summary: "",
                                        drift: home.drift, evidence: .none, cardId: "", branchedFrom: "", firstLine: first))
                 for j in m.nodes.indices where members.contains(m.nodes[j].id) { m.nodes[j].parent = id }
                 if m.activeTopic == topic, m.subtree(id).contains(m.currentNodeId) { m.activeTopic = id }
             case "gap":
-                guard gaps < maxGaps, clean(op.label).count >= 3, !id.isEmpty, m.node(id) == nil else { continue }
+                guard gaps < maxGaps, Self.readable(op.label).count >= 3, !id.isEmpty, m.node(id) == nil else { continue }
                 let parent = scope.contains(target) ? target : topic
-                m.nodes.append(MapNode(id: id, parent: parent, type: .gap, label: clean(op.label), summary: "",
+                m.nodes.append(MapNode(id: id, parent: parent, type: .gap, label: Self.readable(op.label), summary: "",
                                        drift: .onTrack, evidence: .none, cardId: "", branchedFrom: "", firstLine: 0))
                 gaps += 1
             default: continue
             }
         }
-        if let i = m.nodes.firstIndex(where: { $0.id == topic }), clean(dto.topic_summary).count >= 10 {
-            m.nodes[i].summary = Self.shortSummary(clean(dto.topic_summary))
-        }
+        let summary = Self.shortSummary(Self.readable(dto.topic_summary))
+        if summary.wordCount >= 3, let i = m.nodes.firstIndex(where: { $0.id == topic }) { m.nodes[i].summary = summary }
         m.normalize()
         return m
     }

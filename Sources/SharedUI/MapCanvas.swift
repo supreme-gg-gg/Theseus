@@ -104,6 +104,8 @@ struct MapCanvas: View {
     let collapsed: Set<String>
     /// Nodes with a reasoning note.
     var flagged: Set<String> = []
+    /// Nodes with a research card.
+    var withCards: Set<String> = []
     @Binding var selected: String?
     @Binding var zoom: CGFloat
     let fitRequest: Int
@@ -144,6 +146,7 @@ struct MapCanvas: View {
                                         hiddenGaps: isCollapsed ? map.subtree(id).filter { map.node($0)?.type == .gap }.count : 0,
                                         // A folded topic shows the badge for a note on anything inside it.
                                         hasReasoning: flagged.contains(id) || (isCollapsed && !flagged.isDisjoint(with: map.subtree(id))),
+                                        hasCard: withCards.contains(id),
                                         canCollapse: p.childCount > 0 && p.node.type != .root,
                                         toggle: { toggle(id, isCollapsed) })
                                 .frame(width: p.frame.width, height: p.frame.height)
@@ -314,6 +317,7 @@ struct MapNodeView: View {
     /// Gaps (points not raised yet) folded inside a collapsed topic.
     var hiddenGaps: Int = 0
     var hasReasoning = false
+    var hasCard = false
     let canCollapse: Bool
     let toggle: () -> Void
 
@@ -340,7 +344,7 @@ struct MapNodeView: View {
             }
             Spacer(minLength: 0)
             if hasReasoning { ReasoningBadge() }
-            EvidenceBadge(status: node.evidence)
+            EvidenceBadge(status: node.evidence, hasCard: hasCard)
             if canCollapse {
                 Button(action: toggle) {
                     Group {
@@ -433,8 +437,11 @@ struct MapNodeView: View {
 
 struct EvidenceBadge: View {
     let status: EvidenceStatus
+    /// A card about this point with no verdict of its own: a figure, or the answer to a question.
+    var hasCard = false
     var body: some View {
         switch status {
+        case .none where hasCard, .unverified where hasCard: badge("doc.text.magnifyingglass", .secondary, "There is a card about this")
         case .none: EmptyView()
         case .unverified: badge("questionmark.circle.fill", .yellow, "Factual claim, not checked yet")
         case .supported: badge("checkmark.circle.fill", .green, "Supported by evidence")

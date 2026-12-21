@@ -17,6 +17,7 @@ struct TheseusApp: App {
     @StateObject private var app = AppModel()
     @AppStorage("showTranscript") private var showTranscript = false
     @AppStorage("showDeveloper") private var showDeveloper = false
+    @AppStorage(PodcastMode.key) private var podcastMode = false
 
     var body: some Scene {
         WindowGroup("Theseus") {
@@ -56,13 +57,18 @@ struct TheseusApp: App {
                 Button("Outline…") { app.showOutlineRequest += 1 }
                     .keyboardShortcut("o", modifiers: [.command, .option])
                 Divider()
-                Button(app.isListening ? "Pause Listening" : "Start Listening") { app.toggleListening() }
+                Button(app.listenCommand) { app.toggleListening() }
                     .keyboardShortcut("l", modifiers: [.command])
                 Button("End Session") { app.end() }
                     .keyboardShortcut("e", modifiers: [.command, .shift])
                     .disabled(!app.canEnd)
                 Button(app.needsEndToShare ? "End and Share…" : "Share Session…") { app.shareOpenSession() }
                     .disabled(app.ending || app.session.lines.isEmpty)
+                // Nothing about podcasts shows unless podcast mode is on or this session was recorded.
+                if podcastMode || app.hasEpisode {
+                    Button("Export Episode…") { app.exportEpisode() }
+                        .disabled(app.ending || app.isListening || !app.hasEpisode)
+                }
                 Divider()
                 CardFrequencyPicker(session: app.session)
                 Button("Ask Theseus…") { app.focusAskRequest += 1 }
@@ -72,7 +78,7 @@ struct TheseusApp: App {
                 Button("Ask Out Loud (Hold)") { app.showAskHint() }
                     .keyboardShortcut(.space, modifiers: [.control, .option])
             }
-            // DEV ONLY: remove this menu for production (see DEVELOPER.md, "Developer-only UI"). Off unless turned on in Settings.
+            // For developers only (DEVELOPER.md, "Developer-only UI"): hidden unless turned on in Settings.
             if showDeveloper {
                 CommandMenu("Developer") {
                     Button("Open Run Folder…") { app.pickRunFolder() }
@@ -119,6 +125,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 final class AppModel: ObservableObject {
     @Published private(set) var session: Session
     let transcriber = Transcriber()
+    /// Saves the audio in podcast mode, on its own: it runs whether or not the transcriber does.
+    let recorder = EpisodeRecorder()
+    /// The session whose episode is being exported (the Export Episode sheet).
+    @Published var exporting: EpisodeTarget?
     @Published var focusAskRequest = 0
     /// Shown under the cards for a few seconds: how to ask out loud (after the menu item, or a hold that heard nothing).
     @Published private(set) var askHint: String?
@@ -190,6 +200,10 @@ final class AppModel: ObservableObject {
         library = SessionSummary.all(in: Session.root)
         // Re-publish transcriber changes so menu titles etc. stay current.
         transcriber.objectWillChange.sink { [weak self] _ in self?.objectWillChange.send() }.store(in: &cancellables)
+        // Only when recording starts, stops or fails; the running time is the status line's own.
+        recorder.$state.removeDuplicates().sink { [weak self] _ in self?.objectWillChange.send() }.store(in: &cancellables)
+        NotificationCenter.default.publisher(for: NSApplication.willTerminateNotification)
+            .sink { [weak self] _ in MainActor.assumeIsolated { self?.recorder.stop() } }.store(in: &cancellables)
         // `--record-frames <dir>` saves a PNG of the window twice a second (stitched into a video with
         // ffmpeg). An app may capture its own window without the Screen Recording permission.
         if let dir = TestLaunch.framesDir { FrameRecorder.shared.start(dir: dir) }
@@ -207,12 +221,15 @@ final class AppModel: ObservableObject {
         if CommandLine.arguments.contains("--listen") {
             Task { @MainActor [weak self] in
                 try? await Task.sleep(for: .seconds(1))
-                await self?.transcriber.startMic()
+                await self?.startListening()
             }
         }
     }
 
-    var isListening: Bool {
+    /// The microphone is in use: for the transcript, the recording, or both.
+    var isListening: Bool { transcriberIsOn || recorder.isOn }
+
+    private var transcriberIsOn: Bool {
         switch transcriber.state {
         case .listening, .starting, .replaying: return true
         default: return false
@@ -223,8 +240,8 @@ final class AppModel: ObservableObject {
 
     func newSession() { switchTo(Session.create()) }
 
-    /// End: something was heard in this session since it was opened, and it isn't already ending.
-    var canEnd: Bool { !ending && session.linesAddedHere > 0 }
+    /// End: something was heard or recorded in this session since it was opened, and it isn't already ending.
+    var canEnd: Bool { !ending && (session.linesAddedHere > 0 || session.recordedHere) }
 
     /// End the session, as on the phone: keep the line being said, stop listening, let running calls land
     /// (at most 20 s), bring the map up to date with its final global pass, then show the recap. The session
@@ -232,6 +249,7 @@ final class AppModel: ObservableObject {
     func end() {
         guard canEnd else { return }
         ending = true
+        recorder.stop()
         if isListening { transcriber.flushPending() }
         stopReplay()
         transcriber.stop()
@@ -258,7 +276,7 @@ final class AppModel: ObservableObject {
     /// and gets its final global pass (`finishMap`), as End does.
     private func switchTo(_ next: Session) {
         stopReplay()
-        transcriber.stop()
+        stopListening()
         transcriber.resetSpeakers()
         let old = session
         if old.abandoned {
@@ -312,7 +330,7 @@ final class AppModel: ObservableObject {
     func shareOpenSession() {
         guard !ending else { return }
         if canEnd { end(); return }
-        if isListening { transcriber.stop() }
+        if isListening { stopListening() }
         share(session.summary)
     }
 
@@ -383,7 +401,46 @@ final class AppModel: ObservableObject {
     // MARK: Listening
 
     func toggleListening() {
-        if isListening { transcriber.stop() } else { Task { await transcriber.startMic() } }
+        if isListening { stopListening() } else { Task { await startListening() } }
+    }
+
+    /// Listen, or Record in podcast mode. The recording comes first and doesn't wait for speech recognition.
+    private func startListening() async {
+        if PodcastMode.isOn {
+            let s = session
+            if let problem = await recorder.start(in: s.dir) {
+                NSLog("[Theseus] Can't record: %@", problem)
+                if TestLaunch.isOn { return }   // an alert would bring a background test to the front
+                notice = ("Theseus can’t record", problem + "\n\nTo listen without recording, turn off Podcast mode in Settings.")
+                return
+            }
+            guard s === session, recorder.isOn else { return }   // stopped, or another session opened, meanwhile
+            s.recordedHere = true
+        }
+        await transcriber.startMic()
+    }
+
+    private func stopListening() {
+        recorder.stop()
+        transcriber.stop()
+    }
+
+    var listenCommand: String {
+        if recorder.isOn { return "Pause Recording" }
+        return isListening ? "Pause Listening" : PodcastMode.isOn ? "Start Recording" : "Start Listening"
+    }
+
+    // MARK: Podcast episodes
+
+    /// The open session has a recording.
+    var hasEpisode: Bool { EpisodeAudio.exists(in: session.dir) }
+    var openEpisode: EpisodeTarget? {
+        hasEpisode ? EpisodeTarget(dir: session.dir, title: session.summary.displayTitle) : nil
+    }
+
+    func exportEpisode() {
+        guard !ending, !isListening else { return }
+        exporting = openEpisode
     }
 
     /// ⌃⌥Space held down: everything said until it is let go is a question for Theseus. Starts the mic if it was
@@ -392,12 +449,13 @@ final class AppModel: ObservableObject {
         guard !ending, !session.askHeld else { return }   // ignore key repeat
         askHintTask?.cancel()
         askHint = nil
-        if !isListening {
-            askStartedMic = true
+        if !transcriberIsOn {
+            askStartedMic = true   // only to hear the question: it isn't recorded while the recording is paused
             Task { await transcriber.startMic() }
         }
         session.beginAsk(flush: transcriber.flushPending)
-        NSSound(named: "Tink")?.play()
+        // Silent while recording, or the sound ends up in the episode.
+        if !recorder.isOn { NSSound(named: "Tink")?.play() }
     }
 
     /// ⌃⌥Space let go: the question is sent, and Theseus goes back to listening as before.
@@ -407,9 +465,9 @@ final class AppModel: ObservableObject {
         Task {
             let sent = await s.endAsk(flush: transcriber.flushPending)
             guard !s.askHeld else { return }   // pressed again meanwhile: still the same question
-            if askStartedMic, s === session, isListening, !ending { transcriber.stop() }
+            if askStartedMic, s === session, transcriberIsOn, !recorder.isOn, !ending { transcriber.stop() }
             askStartedMic = false
-            if sent { NSSound(named: "Pop")?.play() } else { showAskHint("Nothing heard. Hold ⌃⌥Space while you speak, then let go.") }
+            if sent { if !recorder.isOn { NSSound(named: "Pop")?.play() } } else { showAskHint("Nothing heard. Hold ⌃⌥Space while you speak, then let go.") }
         }
     }
 
@@ -488,7 +546,7 @@ final class AppModel: ObservableObject {
 
     func replayTranscript(_ text: String) {
         stopReplay()
-        transcriber.stop()
+        stopListening()
         let lines = ReplayText.utterances(text)
         replayingTranscript = true
         replayTask = Task { [weak self] in
@@ -509,6 +567,7 @@ final class AppModel: ObservableObject {
         panel.message = "Choose a recording. It is transcribed on this Mac first, then replayed at the replay speed."
         guard panel.runModal() == .OK, let url = panel.url else { return }
         stopReplay()
+        recorder.stop()
         Task { await transcriber.replayAudio(url: url, speed: replaySpeed) }
     }
 
