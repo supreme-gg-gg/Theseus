@@ -288,6 +288,12 @@ final class PhoneModel: ObservableObject {
         }
     }
 
+    func micStatus(at now: Date) -> MicStatus {
+        if paused { return .paused }
+        if replayTask != nil { return .listening }
+        return MicStatus(transcriber, paused: interrupted, at: now)
+    }
+
     var micError: String? {
         if case .error(let e) = transcriber.state { return e }
         return nil
@@ -320,6 +326,7 @@ final class PhoneModel: ObservableObject {
         seenCards = Set(session.cards.map(\.id))
         session.objectWillChange.sink { [weak self] _ in self?.objectWillChange.send() }.store(in: &liveCancellables)
         replayTask = Task { while !Task.isCancelled { try? await Task.sleep(for: .seconds(60)) } }
+        if Self.argument("-showResearching") != nil { session.playbackResearching("Co-op graduates earn more than other graduates") }
     }
     #endif
 

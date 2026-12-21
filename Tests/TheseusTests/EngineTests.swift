@@ -21,6 +21,11 @@ final class PatternTests: XCTestCase {
         // Mishearings count after "hey" only.
         XCTAssertEqual(wake("hey thesis how big is the army"), "how big is the army")
         XCTAssertEqual(wake("Hey these us, who won?"), "who won?")
+        // Heard in the Dec 20 session.
+        XCTAssertEqual(wake("Hey, sis, yes, how much is $14 today?"), "yes, how much is $14 today?")
+        XCTAssertEqual(wake("Hey, CCS. How long do students sleep?"), "How long do students sleep?")
+        XCTAssertEqual(wake("Hey C.C.S, who won?"), "who won?")
+        XCTAssertEqual(wake("Hey. Theseus, who won?"), "who won?")
     }
 
     func testWakePhraseIgnoresOrdinaryWords() {
@@ -28,6 +33,11 @@ final class PatternTests: XCTestCase {
         XCTAssertNil(wake("Okay thesis number two is about housing."))
         XCTAssertNil(wake("hi these us folks"))
         XCTAssertNil(wake("They read Theseus in school."))
+        XCTAssertNil(wake("My sis went to Waterloo."))
+        XCTAssertNil(wake("Are you still listening, CCS?"))
+        XCTAssertNil(wake("Hey, this is a good point."))
+        XCTAssertNil(wake("Hey, CS majors earn more."))
+        XCTAssertNil(wake("They say sister schools help."))
     }
 
     func testHedges() {
@@ -135,6 +145,53 @@ final class MapTests: XCTestCase {
         let dto = decode(MapMergeDTO.self, #"{"topic_summary": "", "ops": [\#(ops.joined(separator: ","))]}"#)
         let m = rentMap.applyingMerge(dto, topic: "t-rent", atLine: 7, maxGaps: 1)
         XCTAssertEqual(m.nodes.filter { $0.type == .gap }.count, 1)
+    }
+
+    func testGarbledTextIsCutOrRejected() {
+        XCTAssertEqual(ArgumentMap.readable("Pay data is being checked.}"), "Pay data is being checked.")
+        XCTAssertEqual(ArgumentMap.readable("No answer was found.]"), "No answer was found.")
+        XCTAssertEqual(ArgumentMap.readable("Pay varies.\"}"), "Pay varies.")
+        XCTAssertEqual(ArgumentMap.readable("They quoted it [sic]"), "They quoted it [sic]")
+        XCTAssertEqual(ArgumentMap.readable("Ben said \"never\""), "Ben said \"never\"")
+        XCTAssertEqual(ArgumentMap.readable("Rents rose <5% (2–3% a year)"), "Rents rose <5% (2–3% a year)")
+        XCTAssertEqual(ArgumentMap.readable("ImportError_placeholder"), "")
+        XCTAssertEqual(ArgumentMap.readable("{\"topic_summary\": \"x\"}"), "")
+        XCTAssertEqual(ArgumentMap.readable(nil), "")
+    }
+
+    func testGarbledSummaryKeepsTheOneBefore() {
+        var start = rentMap
+        start.nodes[1].summary = "Whether caps help tenants."
+        let step = decode(MapEditDTO.self, #"{"route": "continue", "route_topic_id": "t-rent", "topic_summary": "ImportError_placeholder", "ops": []}"#)
+        XCTAssertEqual(start.applyingStep(step, upTo: 5).node("t-rent")?.summary, "Whether caps help tenants.")
+        let merge = decode(MapMergeDTO.self, #"{"topic_summary": "Caps help some tenants, not all.}", "ops": []}"#)
+        XCTAssertEqual(start.applyingMerge(merge, topic: "t-rent", atLine: 5).node("t-rent")?.summary, "Caps help some tenants, not all.")
+    }
+
+    private func card(_ headline: String, origin: CardOrigin = .proactive, question: String? = nil, verdict: Verdict = .na,
+                      node: String? = nil) -> Card {
+        Card(id: headline, createdAt: Date(), origin: origin, question: question, kind: .data, about: "caps", headline: headline,
+             detail: "", verdict: verdict, confidence: .high, sources: [], mapNodeId: node, line: 4)
+    }
+
+    func testMapStepsSeeEveryCard() {
+        let cards = [card("About 6.5–7 hours", origin: .direct, question: "How long do students sleep?"),
+                     card("Pay is $19–51 an hour"), card("Caps cut supply", verdict: .supported)]
+        for task in [Prompts.mapTask(previous: rentMap, cards: cards, lastLine: 5),
+                     Prompts.mapMergeTask(map: rentMap, topic: "t-rent", lines: "L4 hi", cards: cards)] {
+            XCTAssertTrue(task.contains(#"L4: asked "How long do students sleep?" -> About 6.5–7 hours"#))
+            XCTAssertTrue(task.contains("Pay is $19–51 an hour (about: caps)"))
+            XCTAssertTrue(task.contains("Caps cut supply (about: caps; verdict supported)"))
+        }
+    }
+
+    func testCardsFollowAFoldedNode() {
+        var m = rentMap
+        m.aliases = ["c-old": "c-cap"]
+        let byNode = [card("A", node: "c-old"), card("B", node: "t-rent"), card("C", node: "gone"), card("D")].byNode(m)
+        XCTAssertEqual(byNode["c-cap"]?.map(\.id), ["A"])
+        XCTAssertEqual(byNode["t-rent"]?.map(\.id), ["B"])
+        XCTAssertEqual(byNode.count, 2)
     }
 
     func testNormalizeFixesParentsAndLooseClaims() {

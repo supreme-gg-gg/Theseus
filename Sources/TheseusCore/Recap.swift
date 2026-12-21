@@ -145,6 +145,7 @@ struct Recap {
         // Cards saved before they recorded their line: the last line said before the card appeared.
         let lineOfCard: [String: Int] = Dictionary(cards.compactMap { c in
             lines.last(where: { $0.at <= c.createdAt }).map { (c.id, $0.n) } }, uniquingKeysWith: { a, _ in a })
+        let cardsByNode = cards.byNode(map)
         for t in map.topics.sorted(by: { rank($0) < rank($1) }) where t.firstLine > 0 {
             var agreed: [String] = [], contested: [String] = [], open: [String] = [], gaps: [String] = []
             let ids = map.subtree(t.id)
@@ -163,7 +164,7 @@ struct Recap {
                 default: break
                 }
             }
-            let checked = cards.filter { c in c.mapNodeId.map { ids.contains($0) } ?? false }.count
+            let checked = ids.reduce(0) { $0 + (cardsByNode[$1]?.count ?? 0) }
             topics.append(Topic(id: t.id, label: t.label, summary: t.summary, firstLine: t.firstLine, drift: t.drift,
                                 agreed: agreed, contested: contested, open: open, gaps: gaps, checked: checked))
         }

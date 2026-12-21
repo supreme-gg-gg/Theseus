@@ -78,6 +78,8 @@ Also return topic_summary: 1-2 sentences (at most 35 words) on what was argued i
 
 Size budget: people must take in a topic at a glance, so after your ops a topic should show about 10 nodes or fewer. When it has more, fold repeats and minor details into the points they support, keeping the main positions and the main reasons for and against them. When it is too big because it covers two subjects, split it.
 
+Research cards are what Theseus looked up and put on the shared screen. A question or claim that a card covers has been answered or checked: never write that it went unanswered or unchecked, or keep it as an open question. Only a card saying "No reliable answer found" leaves its question open. The cards are on screen already, so don't make a node out of one or present its figures as something a participant said; a summary can say in a few words what the card found.
+
 Check every node against what was said. Use only ids that appear in the topic.
 """
         let o = outline.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -133,8 +135,10 @@ Fields: label at most 6 words; summary at most 15 words, a faithful paraphrase; 
 
 Also return:
 - current_node_id: the node being discussed in the latest lines (the topic itself if nothing more specific).
-- topic_summary: the routed topic's rolling summary in 1-2 sentences (at most 35 words): what was argued and where it stands. "" if unchanged.
+- topic_summary: the routed topic's rolling summary in 1-2 sentences (at most 35 words): what was argued and where it stands. "" only when the topic already has a summary and it still holds.
 - central_question: set from the outline if there is one; otherwise infer it, and broaden it when the discussion deliberately covers more ground. "" if unchanged.\(reasoning ? reasoningFlagInstructions : "")
+
+Research cards are what Theseus looked up and put on the shared screen. A question or claim that a card covers has been answered or checked: never write that it went unanswered or unchecked, or keep it as an open question. Only a card saying "No reliable answer found" leaves its question open. The cards are on screen already, so don't make a node out of one or present its figures as something a participant said; a summary can say in a few words what the card found.
 
 The transcript comes from live speech recognition: expect misheard words. Lines may start with a speaker label ("Speaker 1:" or a name). When they do, use it to tell who holds which position; a label can be wrong for a few words at a turn change. When lines have no label, don't guess who said what.
 """

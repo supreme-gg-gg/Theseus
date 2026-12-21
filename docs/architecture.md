@@ -82,7 +82,7 @@ flowchart LR
     T --> End["Final pass at End<br/>finishMap"]
 ```
 
-All map calls are Haiku with structured outputs, so each reply is JSON in a fixed shape. The live edit sees the last ~400 words in full and other topics as one-line summaries, so the prompt stays small however long the talk runs. Every change is logged with the node before and after in `map-edits.jsonl`.
+All map calls are Haiku with structured outputs, so each reply is JSON in a fixed shape. The live edit sees the last ~400 words in full, the latest 8 cards, and other topics as one-line summaries, so the prompt stays small however long the talk runs. Every change is logged with the node before and after in `map-edits.jsonl`.
 
 The final pass runs when a chat ends: **End** on either app. On the Mac, a session left without End (New Session, or opening another) still gets it once, in the background.
 

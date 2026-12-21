@@ -198,6 +198,7 @@ struct ReadOnlyMapView: View {
     @ObservedObject var session: Session
     private var map: ArgumentMap { session.map }
     @State private var selected: String?
+    @State private var openCard: Card?
     @State private var zoom: CGFloat = 1
     @State private var fitRequest = 0
     @State private var expanded: Set<String> = []
@@ -205,12 +206,13 @@ struct ReadOnlyMapView: View {
 
     var body: some View {
         let notes = session.notes.byNode(map)
+        let cards = session.cards.byNode(map)
         if map.nodes.isEmpty {
             ContentUnavailableView("No map", systemImage: "point.3.connected.trianglepath.dotted",
                                    description: Text("This chat was too short to map."))
         } else {
             ZStack(alignment: .bottom) {
-                MapCanvas(map: map, collapsed: collapsed, flagged: Set(notes.keys), selected: $selected, zoom: $zoom, fitRequest: fitRequest,
+                MapCanvas(map: map, collapsed: collapsed, flagged: Set(notes.keys), withCards: Set(cards.keys), selected: $selected, zoom: $zoom, fitRequest: fitRequest,
                           toggle: { id, wasCollapsed in
                               if wasCollapsed { collapsedByUser.remove(id); expanded.insert(id) }
                               else { expanded.remove(id); collapsedByUser.insert(id) }
@@ -229,6 +231,10 @@ struct ReadOnlyMapView: View {
                             .padding(-Space.medium)   // a finger-sized target without a taller line
                         }
                         if !n.summary.isEmpty { Text(n.summary).font(.subheadline) }
+                        // The newest card: more would cover the map. The rest are in the Cards tab.
+                        if let card = cards[id]?.last {
+                            Button { openCard = card } label: { PhoneCardView(card: card) }.buttonStyle(.pressable)
+                        }
                         ForEach(notes[id] ?? []) { note in
                             ReasoningNoteView(note: note, name: session.displayName) { session.dismissNote(note.id) }
                         }
@@ -249,6 +255,7 @@ struct ReadOnlyMapView: View {
                     .padding(Space.large)
                 }
             }
+            .sheet(item: $openCard) { CardDetailView(card: $0) }
             .onAppear { if let first = map.topics.min(by: { ($0.firstLine > 0 ? $0.firstLine : .max) < ($1.firstLine > 0 ? $1.firstLine : .max) }) { expanded.insert(first.id) } }
         }
     }

@@ -102,10 +102,10 @@ final class Session: ObservableObject {
     private(set) var continued: (at: Date, talkedBefore: TimeInterval)?
     private var speakerOffset = 0
 
-    // "Hey Theseus" plus common speech-recognition mishearings. The mishearings ("thesis", "these us") are
-    // ordinary words, so they only count after "hey"; "hi" and "ok" need the exact name.
+    // "Hey Theseus" plus what speech recognition has made of it ("Hey sis" and "Hey, CCS" are from real sessions).
+    // The mishearings are ordinary words or names, so they only count after "hey"; "hi" and "ok" need the exact name.
     nonisolated static let wake = try! NSRegularExpression(
-        pattern: #"\b(?:hey[\s,]+(?:theseus|thesis|theseas|thesus|theseous|the seus|these us|thesius)|(?:hi|okay|ok)[\s,]+theseus)\b[\s,.:!?-]*(.*)$"#,
+        pattern: #"\b(?:hey[\s,.!]+(?:theseus|thesis|theses|theseas|thesus|theseous|the seus|these us|thesius|the sis|the zeus|sis|c\.? ?c\.? ?s|seuss|zeus|perseus)|(?:hi|okay|ok)[\s,]+theseus)\b[\s,.:!?-]*(.*)$"#,
         options: [.caseInsensitive])
     // A speaker signalling they're unsure: triggers an immediate check.
     nonisolated static let hedge = try! NSRegularExpression(
@@ -543,7 +543,6 @@ final class Session: ObservableObject {
         lastResearchLine = lines.count
         let heardAt = lines.last?.at ?? now
         let heardLine = lines.count
-        researchState = .working
 
         let newLines = lines.count > from ? lines[from...].map { format($0) }.joined(separator: "\n") : "(nothing new)"
         let cfg = config
@@ -563,6 +562,8 @@ final class Session: ObservableObject {
                 return
             }
             // 2. Research on the card model (Opus on the Mac), with web search.
+            // Only now is something being researched: triage alone is part of listening, and mostly finds nothing.
+            researchState = .working
             checkingClaim = claim
             defer { checkingClaim = nil }
             let model = cfg.cards()
@@ -726,11 +727,15 @@ final class Session: ObservableObject {
             if words > 1800 { break }
         }
         let said = picked.isEmpty ? "(not available)" : picked.map { format($0) }.joined(separator: "\n")
+        // The cards about this topic: linked to one of its points, or shown while it was being discussed.
+        let ids = map.subtree(topic), onMap = cards.byNode(map)
+        let linked = Set(ids.flatMap { onMap[$0] ?? [] }.map(\.id))
+        let about = Array(cards.filter { c in linked.contains(c.id) || c.line.map { nums.contains($0) } ?? false }.suffix(12))
         let model = config.map()
         let (data, u, answeredBy) = try await timed("merge") {
             try await model.structured(
                 system: Prompts.mapMergeSystem(outline: meta.outline),
-                input: .task(Prompts.mapMergeTask(map: map, topic: topic, lines: said)),
+                input: .task(Prompts.mapMergeTask(map: map, topic: topic, lines: said, cards: about)),
                 schema: Prompts.mapMergeSchema, effort: .medium)
         }
         record(u, model: answeredBy)
@@ -993,12 +998,14 @@ final class Session: ObservableObject {
         onEvent?(.card(card, atLine: lines.count))
         // Link the evidence into the map right away; the next map refresh keeps it.
         if let nodeId = card.mapNodeId, let i = map.nodes.firstIndex(where: { $0.id == nodeId }),
-           [.claim, .pro, .con].contains(map.nodes[i].type) {
+           [.claim, .pro, .con, .question].contains(map.nodes[i].type) {
             switch card.verdict {
             case .supported: map.nodes[i].evidence = .supported
             case .disputed: map.nodes[i].evidence = .disputed
             case .mixed: map.nodes[i].evidence = .mixed
-            default: break
+            // Plain data and answers give no verdict, but the point is no longer "not checked yet".
+            case .na: if map.nodes[i].evidence == .unverified { map.nodes[i].evidence = .none }
+            case .unclear: break
             }
             map.nodes[i].cardId = card.id
             saveMap()
@@ -1026,8 +1033,6 @@ final class Session: ObservableObject {
         cards[i].pinned = true // restored cards stay until dismissed
         saveCards()
     }
-
-    func card(_ id: String) -> Card? { cards.first { $0.id == id } }
 
     // MARK: Status / persistence
 
@@ -1159,6 +1164,9 @@ extension Session {
     }
 
     func playbackMap(_ m: ArgumentMap) { map = m }
+
+    /// Screenshots: shows the session as if this were being researched. Nothing is sent.
+    func playbackResearching(_ claim: String) { checkingClaim = claim; researchState = .working }
 }
 
 extension ArgumentMap {
