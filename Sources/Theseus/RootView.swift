@@ -18,13 +18,15 @@ struct RootView: View {
             SessionView(session: app.session, transcriber: app.transcriber)
                 .id(app.session.dir.path)
         }
-        // `--show recap|outline|settings|ask|researching` opens that on launch, for screenshots with `--record-frames`.
+        .sheet(item: $app.exporting) { EpisodeExportView(target: $0) }
+        // `--show recap|outline|export|settings|ask|researching` opens that on launch, for screenshots with `--record-frames`.
         .task {
             guard let i = CommandLine.arguments.firstIndex(of: "--show"), i + 1 < CommandLine.arguments.count else { return }
             try? await Task.sleep(for: .seconds(1))
             switch CommandLine.arguments[i + 1] {
             case "recap": app.showRecapRequest += 1
             case "outline": app.showOutlineRequest += 1
+            case "export": app.exportEpisode()
             case "settings": openSettings()
             case "ask": app.session.beginAsk(flush: {})
             case "researching": app.session.playbackResearching("Co-op graduates earn more than other graduates")
@@ -52,6 +54,7 @@ struct SessionView: View {
     @State private var showRecap = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @AppStorage("showTranscript") private var showTranscript = false
+    @AppStorage(PodcastMode.key) private var podcastMode = false
     /// True while focus mode has hidden the transcript; it comes back on pause.
     @State private var transcriptHiddenForFocus = false
 
@@ -72,6 +75,7 @@ struct SessionView: View {
         .sheet(isPresented: $showOutline) { OutlineSheet(session: session) }
         .sheet(isPresented: $showRecap) {
             RecapView(recap: session.recap, cost: session.estimatedCost,
+                      episode: app.isListening ? nil : app.openEpisode,
                       shareTitle: app.needsEndToShare ? "End and Share…" : "Share Session…",
                       share: session.lines.isEmpty || app.ending ? nil : {
                           if app.canEnd { showRecap = false }   // End shows the finished recap, with Share in it
@@ -105,12 +109,12 @@ struct SessionView: View {
     @ToolbarContentBuilder private var toolbar: some ToolbarContent {
         ToolbarItem(placement: .navigation) {
             Button { app.toggleListening() } label: {
-                Label(listenTitle, systemImage: app.isListening ? "pause.fill" : "mic.fill")
+                Label(listenTitle, systemImage: app.isListening ? "pause.fill" : podcastMode ? "record.circle" : "mic.fill")
             }
             .labelStyle(.titleAndIcon)
             .buttonStyle(.glassProminent)
             .disabled(app.ending)
-            .help(app.isListening ? "Pause listening (⌘L)" : "Start listening (⌘L)")
+            .help(app.listenCommand + " (⌘L)")
         }
         ToolbarSpacer(.fixed, placement: .navigation)
         ToolbarItem(placement: .navigation) {
@@ -133,8 +137,9 @@ struct SessionView: View {
     }
 
     private var listenTitle: String {
+        if app.recorder.isOn { return "Pause" }   // audio is saved from the first moment, before speech recognition is ready
         switch transcriber.state {
-        case .off, .error: return "Listen"
+        case .off, .error: return podcastMode ? "Record" : "Listen"
         case .starting: return "Starting…"
         case .listening: return "Pause"
         case .replaying: return "Replaying"
@@ -163,25 +168,49 @@ struct LevelMeter: View {
 struct StatusIndicator: View {
     @ObservedObject var session: Session
     @ObservedObject var transcriber: Transcriber
+    @ObservedObject var recorder: EpisodeRecorder
 
     var body: some View {
         TimelineView(.periodic(from: .now, by: 1)) { ctx in
             // Paused only when there is something to go on with; a past session that is just open isn't.
             let mic = MicStatus(transcriber, paused: session.linesAddedHere > 0, at: ctx.date)
             Group {
-                if case .error(let m) = transcriber.state {
-                    problem("Microphone: \(m)", symbol: "mic.slash.fill")
+                if let recording, case .failed = recording {
+                    StatusLine(mic: .off, work: nil, recording: recording)   // nothing else matters as much
+                } else if case .error(let m) = transcriber.state {
+                    // The recording doesn't depend on speech recognition, so it may be fine: say so first.
+                    if let recording {
+                        HStack(spacing: Space.medium) {
+                            StatusLine(mic: .off, work: nil, recording: recording).fixedSize()
+                            problem("Not transcribing: \(m)", symbol: "mic.slash.fill")
+                        }
+                    } else {
+                        problem("Microphone: \(m)", symbol: "mic.slash.fill")
+                    }
                 } else if hasError, let e = session.lastError {
                     HStack(spacing: Space.small) {
-                        Image(systemName: mic.symbol).foregroundStyle(mic.color).accessibilityLabel(mic.title)
+                        if let recording {
+                            StatusLine(mic: .off, work: nil, recording: recording).fixedSize()
+                        } else {
+                            Image(systemName: mic.symbol).foregroundStyle(mic.color).accessibilityLabel(mic.title)
+                        }
                         problem(e, symbol: "exclamationmark.triangle.fill")
                     }
                 } else {
-                    StatusLine(mic: mic, work: WorkStatus(session))
+                    StatusLine(mic: mic, work: WorkStatus(session), recording: recording)
                 }
             }
             .font(.subheadline)
             .help(details(ctx.date))
+        }
+    }
+
+    private var recording: RecordingStatus? {
+        switch recorder.state {
+        case .off: return nil
+        case .starting, .recording: return .recording(recorder.seconds)
+        case .silent: return .silent
+        case .failed(let why): return .failed(why)
         }
     }
 
@@ -198,6 +227,8 @@ struct StatusIndicator: View {
     private func details(_ now: Date) -> String {
         func s(_ w: WorkState) -> String { w == .working ? "working" : w == .error ? "error" : "ok" }
         var out = "Research: \(s(session.researchState)) · Answers: \(s(session.answerState)) · Map: \(s(session.mapState))"
+        if let r = recording { out = r.title + "\n" + out }
+        if case .error(let m) = transcriber.state { out += "\nMicrophone: \(m)" }
         if let t = transcriber.lastHeardAt { out += "\nLast heard \(Int(now.timeIntervalSince(t))) s ago" }
         if let e = session.lastError { out += "\nLast error: \(e)" }
         return out

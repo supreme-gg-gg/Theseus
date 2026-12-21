@@ -23,6 +23,8 @@ struct SessionSummary: Codable, Identifiable, Hashable {
     var notes: Int? = nil
     /// Folder on disk; filled in when loaded, not stored.
     var path: String = ""
+    /// It has recorded audio (podcast mode), so an episode can be exported from it.
+    var hasAudio: Bool { !path.isEmpty && EpisodeAudio.exists(in: URL(fileURLWithPath: path)) }
 
     private enum CodingKeys: String, CodingKey {
         case id, title, createdAt, updatedAt, minutes, lines, cards, centralQuestion, topics, costUSD, medianCardLatency, notes
@@ -78,7 +80,7 @@ struct SessionSummary: Codable, Identifiable, Hashable {
     /// Every session under a library folder that has something in it, newest first.
     static func all(in root: URL) -> [SessionSummary] {
         let dirs = (try? FileManager.default.contentsOfDirectory(at: root, includingPropertiesForKeys: nil)) ?? []
-        return dirs.compactMap { load(dir: $0) }.filter { $0.lines > 0 }.sorted { $0.createdAt > $1.createdAt }
+        return dirs.compactMap { load(dir: $0) }.filter { $0.lines > 0 || $0.hasAudio }.sorted { $0.createdAt > $1.createdAt }
     }
 
     func matches(_ query: String) -> Bool {

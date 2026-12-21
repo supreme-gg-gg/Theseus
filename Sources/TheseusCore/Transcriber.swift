@@ -180,6 +180,16 @@ final class Transcriber: ObservableObject {
     }
     #endif
 
+    /// What the microphone delivers. On the Mac, an input chosen by name keeps the *default* input's format on the
+    /// node's output side, and starting then fails when the two differ (AirPods as default: 24 kHz); its input side is right.
+    nonisolated static func format(_ input: AVAudioInputNode) -> AVAudioFormat {
+        #if os(macOS)
+        return input.inputFormat(forBus: 0)
+        #else
+        return input.outputFormat(forBus: 0)
+        #endif
+    }
+
     /// How the hosts are recorded (Settings → Microphones).
     enum MicSetup: String, CaseIterable, Identifiable {
         /// One shared microphone (the Mac's own, by default): speakers are told apart on device.
@@ -271,7 +281,7 @@ final class Transcriber: ObservableObject {
                 try input?.auAudioUnit.setDeviceID(id)
             }
             #endif
-            guard let micFormat = file?.processingFormat ?? input?.outputFormat(forBus: 0) else { return fail("No microphone input found.") }
+            guard let micFormat = file?.processingFormat ?? input.map(Self.format) else { return fail("No microphone input found.") }
             #if DEBUG
             NSLog("[Theseus] input format %@", micFormat.description)
             #endif
@@ -476,7 +486,7 @@ final class Transcriber: ObservableObject {
     }
 
     /// Reads the file in mic-sized buffers and hands them to the tap at `speed`× real time.
-    nonisolated private static func feed(_ file: AVAudioFile, speed: Double, into tap: @escaping AVAudioNodeTapBlock) -> Task<Void, Never> {
+    nonisolated static func feed(_ file: AVAudioFile, speed: Double, into tap: @escaping AVAudioNodeTapBlock) -> Task<Void, Never> {
         Task.detached(priority: .userInitiated) {
             let format = file.processingFormat
             let frames: AVAudioFrameCount = 2048

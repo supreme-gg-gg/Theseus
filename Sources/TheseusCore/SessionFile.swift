@@ -118,11 +118,14 @@ extension SessionFile {
 
     /// The session's title as a file name.
     var fileName: String {
-        let title = SessionSummary.displayTitle(title: meta.title, centralQuestion: map.centralQuestion)
+        Self.fileName(SessionSummary.displayTitle(title: meta.title, centralQuestion: map.centralQuestion)) + "." + Self.fileExtension
+    }
+
+    static func fileName(_ title: String) -> String {
         let clean = title.components(separatedBy: CharacterSet(charactersIn: "/\\:?*\"<>|").union(.controlCharacters).union(.newlines))
             .joined(separator: " ").split(separator: " ").joined(separator: " ")
         let short = String(clean.prefix(60)).trimmingCharacters(in: CharacterSet(charactersIn: " ."))
-        return (short.isEmpty ? "Theseus session" : short) + "." + Self.fileExtension
+        return short.isEmpty ? "Theseus session" : short
     }
 
     // MARK: Receive

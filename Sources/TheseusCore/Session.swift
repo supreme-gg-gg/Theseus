@@ -90,6 +90,8 @@ final class Session: ObservableObject {
     private var createdHere = false
     /// Lines heard since this session was made or opened: a session only browsed needs no final pass.
     private(set) var linesAddedHere = 0
+    /// Audio was recorded into it since it was opened (podcast mode).
+    var recordedHere = false
     /// Listening is paused: the scheduler starts no unprompted checks or map steps, so nothing is spent.
     /// Asked questions are still answered.
     var paused = false
@@ -207,14 +209,15 @@ final class Session: ObservableObject {
         return nil
     }
 
-    /// Stops the scheduler and saves the session list entry. An empty session this process created is removed.
+    /// Stops the scheduler and saves the session list entry. An empty session this process created is removed,
+    /// unless it holds a recording.
     func close() {
         timer?.invalidate()
         timer = nil
         if abandoned { return }
         // Only if it heard something: a copy that was just looked at may be older than what is on disk by now.
         if !lines.isEmpty { if linesAddedHere > 0 { saveSummary() } }
-        else if createdHere { try? FileManager.default.removeItem(at: dir) }
+        else if createdHere && !EpisodeAudio.exists(in: dir) { try? FileManager.default.removeItem(at: dir) }
     }
 
     /// Lets go of every open copy of the session in this folder: they start nothing and save nothing from now on.

@@ -25,7 +25,7 @@
     <key>NSPrincipalClass</key>
     <string>NSApplication</string>
     <key>NSMicrophoneUsageDescription</key>
-    <string>Theseus listens to the discussion so it can research claims and map the argument.</string>
+    <string>Theseus listens to the discussion so it can research claims and map the argument, and records it if you turn on Podcast mode.</string>
     <key>NSSpeechRecognitionUsageDescription</key>
     <string>Theseus transcribes the discussion on this Mac to research what you talk about and hear "Hey Theseus".</string>
     <key>UTExportedTypeDeclarations</key>
