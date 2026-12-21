@@ -22,7 +22,11 @@ final class Session: ObservableObject {
     @Published private(set) var usage = Usage()
     /// Usage per model id, for the cost estimate.
     @Published private(set) var usageByModel: [String: Usage] = [:]
+    /// "Hey Theseus" said on its own: the next line is the question, if it comes before this time.
     @Published private(set) var askArmedUntil: Date?
+    /// Ask is held down (⌃⌥Space on the Mac, the Ask button on the phone): everything said until it is let go
+    /// is the question.
+    @Published private(set) var askHeld = false
     @Published private(set) var pendingQuestions: [String] = []
     /// The claim being researched for an unprompted card, from triage, until the card lands or is dropped.
     /// The phone shows it as a placeholder so the stack reacts within seconds (never as a card: it isn't checked yet).
@@ -51,7 +55,16 @@ final class Session: ObservableObject {
     var profile: EngineProfile { config.profile }
     private var mapMinInterval: TimeInterval { profile.mapMinInterval }
     private var mapMinNewWords: Int { profile.mapMinNewWords }
-    private let askWindow: TimeInterval = 12
+    /// How long "Hey Theseus" on its own waits for the question's line.
+    private let askWindow: TimeInterval = 10
+    /// After Ask is let go, speech recognition gets this long to catch up with the last words before they are sent.
+    nonisolated static let askReleaseTail: TimeInterval = 0.6
+    /// The lines said while Ask is held, and whether it has been let go and is waiting for the tail.
+    private var heldLines: [(text: String, line: Int)] = []
+    private var askReleasing = false
+    private var askGeneration = 0
+    /// Tests: called with each question instead of researching it.
+    var askOverride: ((String, Int?) -> Void)?
     /// Reasoning notes are at least this far apart. Flags raised in between wait, up to `flagLifetime`.
     private let noteCooldown: TimeInterval = 60
     private let flagLifetime: TimeInterval = 240
@@ -249,16 +262,45 @@ final class Session: ObservableObject {
         saveMeta()
     }
 
-    /// Hotkey, hold to ask or "Hey Theseus" alone: the next utterance is a question for Theseus.
-    func armQuestion() {
+    /// "Hey Theseus" on its own: the next line is the question, if it comes within `askWindow`.
+    private func armQuestion() {
         askArmedUntil = clock.now().addingTimeInterval(askWindow)
     }
 
-    /// The phone's Ask button was let go: the question is being said or was just said, so wait only a few
-    /// seconds for its line instead of the full window (a later remark shouldn't become the question).
-    func releaseQuestion(after seconds: TimeInterval = 3) {
-        guard let until = askArmedUntil else { return }
-        askArmedUntil = min(until, clock.now().addingTimeInterval(seconds))
+    /// Ask pressed (⌃⌥Space held down, or the phone's Ask button): everything said from now until `endAsk` is the
+    /// question. `flush` commits the line already in progress first, as an ordinary line, so it can't become part
+    /// of the question. Pressing again while the release is still waiting for its last words carries on the same question.
+    func beginAsk(flush: () -> Void) {
+        if askHeld {
+            if askReleasing { askReleasing = false; askGeneration += 1 }
+            return   // key repeat, or pressed again before the last release was sent
+        }
+        askArmedUntil = nil   // a waiting "Hey Theseus" mustn't take the flushed line as its question
+        flush()
+        askHeld = true
+        heldLines = []
+    }
+
+    /// Ask let go: wait `tail` seconds for speech recognition to catch up with the last words, commit them with
+    /// `flush`, and send everything said while held as one question. Then it's back to listening as usual:
+    /// nothing said after this is part of the question. Returns whether a question was sent (false when nothing
+    /// was heard while held, or Ask was pressed again meanwhile).
+    @discardableResult
+    func endAsk(tail: TimeInterval = Session.askReleaseTail, flush: () -> Void) async -> Bool {
+        guard askHeld, !askReleasing else { return false }
+        askReleasing = true
+        let generation = askGeneration
+        if tail > 0 { try? await Task.sleep(for: .seconds(tail)) }
+        guard askHeld, askReleasing, generation == askGeneration else { return false }
+        flush()
+        askHeld = false
+        askReleasing = false
+        let parts = heldLines
+        heldLines = []
+        let question = parts.map(\.text).joined(separator: " ").trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !question.isEmpty else { return false }
+        ask(question, line: parts.first?.line)
+        return true
     }
 
     /// A finished utterance from speech recognition, a replay, or typing.
@@ -269,14 +311,25 @@ final class Session: ObservableObject {
 
         var question: String?
         var isAsk = false
+        var heldPart: String?
         let range = NSRange(text.startIndex..., in: text)
+        let wakeRest = Self.wake.firstMatch(in: text, range: range).flatMap { Range($0.range(at: 1), in: text) }
+            .map { String(text[$0]).trimmingCharacters(in: .whitespacesAndNewlines) }
         if forceAsk {
             question = text
             isAsk = true
-        } else if let m = Self.wake.firstMatch(in: text, range: range), let r = Range(m.range(at: 1), in: text) {
+        } else if askHeld {
+            // Ask is held: part of the question, sent when it is let go. "Hey Theseus" in it isn't needed.
             isAsk = true
-            let rest = String(text[r]).trimmingCharacters(in: .whitespacesAndNewlines)
-            if rest.wordCount >= 3 { question = rest } else { armQuestion() }   // "Hey Theseus" … pause … question
+            heldPart = wakeRest ?? text
+        } else if let rest = wakeRest {
+            isAsk = true
+            if rest.wordCount >= 3 {
+                question = rest
+                askArmedUntil = nil
+            } else {
+                armQuestion()   // "Hey Theseus" … pause … question
+            }
         } else if let until = askArmedUntil, clock.now() < until {
             question = text
             isAsk = true
@@ -294,7 +347,9 @@ final class Session: ObservableObject {
         saved(Files.appendLine(line, to: dir.appendingPathComponent("transcript.jsonl")), "the transcript")
         onEvent?(.line(line))
 
-        if let question {
+        if let heldPart, !heldPart.isEmpty {
+            heldLines.append((heldPart, line.n))
+        } else if let question {
             ask(question, line: line.n)
         } else if !isAsk, Self.hedge.firstMatch(in: text, range: range) != nil {
             pendingHedge = text
@@ -549,6 +604,7 @@ final class Session: ObservableObject {
     /// A direct question (typed, hotkey, or "Hey Theseus …"). Runs alongside proactive work.
     /// `line`: the transcript line it was asked on.
     func ask(_ question: String, line: Int? = nil) {
+        if let askOverride { askOverride(question, line); return }
         pendingQuestions.append(question)
         answerState = .working
         let item = (question: question, line: line, askedAt: clock.now())

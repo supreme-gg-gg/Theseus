@@ -46,7 +46,7 @@ You need an iPhone on iOS 27, a Mac with Xcode 27, and a Claude API key. The app
 
 |                    |                                                                                                                                                             |
 | ------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **Ask Theseus**    | Say "Hey Theseus, …", press **⌃⌥Space** and speak, or type in the field under the cards (**⌘K**).                                                                         |
+| **Ask Theseus**    | Hold **⌃⌥Space** while you speak and let go to send, say "Hey Theseus, …", or type in the field under the cards (**⌘K**).                                                                         |
 | **Card frequency** | The menu beside **Cards** (or in the Session menu): Off, Quiet, Balanced or Eager.                                                                                                   |
 | **Map**            | Drag to pan, pinch to zoom, **Zoom to Fit** (⌘0) to see it all. Other topics fold to `+N`; click to open. Click a node for its summary, line and card.                   |
 | **Past sessions**  | The sidebar lists them by day. Search, click to reopen, right-click to rename or delete.                                                                    |
@@ -61,7 +61,7 @@ Sessions are stored in `~/Documents/Theseus Sessions/`. Relaunching within 30 mi
 |                    |                                                                                                                                  |
 | ------------------ | -------------------------------------------------------------------------------------------------------------------------------- |
 | **Live screen**    | The current topic on top with its latest points (**Show All Points** opens the rest), cards newest first, then earlier topics. **Pause** stops the mic and the checking until **Resume**; **End** finishes the chat. |
-| **Ask**            | Hold the wide button and speak, or tap the keyboard button to type.                                                                                |
+| **Ask**            | Hold the wide button while you speak and let go to send, or tap the keyboard button to type.                                                                                |
 | **Card frequency** | Settings: Off, Quiet or Balanced.                                                                                                |
 | **Past chats**     | Home lists them by day, with search. Each opens on its recap, with Map, Cards and Transcript tabs; tap a speaker to rename them. |
 | **Share, Continue** | **Share Session** sends the whole chat to your Mac with AirDrop. **Continue This Chat** picks up any saved chat, including one sent from the Mac. |

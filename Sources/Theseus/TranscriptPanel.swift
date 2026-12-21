@@ -177,7 +177,7 @@ struct SettingsView: View {
                 Toggle("Reasoning notes", isOn: $reasoningNotes)
                 Text("Points out a step in an argument that doesn’t seem to follow. A suggestion, not a checked fact: dismiss any you don’t find useful. Only shown when the menu beside Cards is set to Eager.")
                     .font(.caption).foregroundStyle(.secondary)
-                Text("Ask directly: say “Hey Theseus, …”, press ⌃⌥Space and speak, or type in the field under the cards (⌘K).")
+                Text("Ask directly: hold ⌃⌥Space while you speak, say “Hey Theseus, …”, or type in the field under the cards (⌘K).")
                     .font(.caption).foregroundStyle(.secondary)
             }
             // DEV ONLY: model choice is for testing; remove for production (see DEVELOPER.md, "Developer-only UI").

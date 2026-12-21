@@ -389,13 +389,19 @@ final class Transcriber: ObservableObject {
             do {
                 for try await result in lane.module.results {
                     guard let self else { return }
-                    let text = String(result.text.characters)
+                    var text = String(result.text.characters)
                     let r = result.range
                     if result.isFinal {
-                        // Its volatile guess was already committed as a line (a question was armed).
+                        // Its volatile guess was already committed as a line (Ask was pressed or let go): skip it, or
+                        // keep only the words after it, so they aren't said twice.
                         if r.end.isNumeric, r.end.seconds <= lane.committedThrough + 0.05 { continue }
+                        var from = r.start.seconds
+                        if r.start.isNumeric, r.start.seconds < lane.committedThrough {
+                            text = Self.words(of: result.text, after: lane.committedThrough)
+                            from = lane.committedThrough
+                        }
                         if r.start.isNumeric, r.duration.isNumeric {
-                            if lane.start == nil || lane.finalized.isEmpty { lane.start = r.start.seconds }
+                            if lane.start == nil || lane.finalized.isEmpty { lane.start = from }
                             lane.end = max(lane.end, r.end.seconds)
                         }
                         lane.finalized = [lane.finalized, text.trimmingCharacters(in: .whitespaces)]
@@ -418,8 +424,18 @@ final class Transcriber: ObservableObject {
         }
     }
 
-    /// Commits whatever is in progress as an ordinary line, now. Called when a question is armed, so a line
-    /// someone was already saying can't become the question.
+    /// The words of a result that end after `seconds` of audio, by their time ranges. Words without a time are kept.
+    nonisolated static func words(of text: AttributedString, after seconds: Double) -> String {
+        var kept = AttributedString()
+        for run in text.runs {
+            if let range = run.audioTimeRange, range.end.isNumeric, range.end.seconds <= seconds + 0.05 { continue }
+            kept.append(text[run.range])
+        }
+        return String(kept.characters).trimmingCharacters(in: .whitespaces)
+    }
+
+    /// Commits whatever is in progress as a line, now. Called when Ask is pressed, so a line someone was already
+    /// saying stays an ordinary line, and when it is let go, so the question ends with the last word heard.
     func flushPending() {
         for lane in lanes where !(lane.finalized.isEmpty && lane.volatile.isEmpty) {
             if !lane.volatile.isEmpty {

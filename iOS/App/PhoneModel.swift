@@ -389,16 +389,19 @@ final class PhoneModel: ObservableObject {
 
     // MARK: Asking out loud
 
-    /// Ask held down: the next line is the question. A line already in progress is committed first, as an
-    /// ordinary line, so it can't become the question.
-    func armQuestion() {
-        guard let session = live else { return }
-        transcriber.flushPending()
-        session.armQuestion()
+    /// Ask held down: everything said until it is let go is the question. A line already in progress is
+    /// committed first, as an ordinary line, so it can't become part of the question.
+    func beginAsk() {
+        guard let session = live, !ending else { return }
+        session.beginAsk(flush: transcriber.flushPending)
     }
 
-    /// Ask let go: wait a few more seconds for the question's line, not the full window.
-    func releaseQuestion() { live?.releaseQuestion() }
+    /// Ask let go: send what was said while held, then go back to listening as usual. Returns whether a
+    /// question was sent (false when nothing was heard).
+    func endAsk() async -> Bool {
+        guard let session = live else { return false }
+        return await session.endAsk(flush: transcriber.flushPending)
+    }
 
     // MARK: Cards: a light haptic on arrival, a notification when the phone is locked
 

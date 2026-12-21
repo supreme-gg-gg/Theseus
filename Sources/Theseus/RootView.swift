@@ -26,7 +26,7 @@ struct RootView: View {
             case "recap": app.showRecapRequest += 1
             case "outline": app.showOutlineRequest += 1
             case "settings": openSettings()
-            case "ask": app.session.armQuestion()
+            case "ask": app.session.beginAsk(flush: {})
             default: break
             }
         }
