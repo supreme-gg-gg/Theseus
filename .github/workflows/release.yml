@@ -1,0 +1,181 @@
+# Build the Mac app (DMG) and the iPhone app (unsigned IPA for sideloading) and publish them as a GitHub Release.
+#
+#   git tag v0.6.0 && git push origin v0.6.0     builds and publishes "Theseus v0.6.0"
+#   a tag with a dash (v1.0.0-beta.1)            is published as a pre-release
+#   Actions > Release > Run workflow              builds only, and keeps the files as a workflow artifact
+#
+# The Mac app is signed and notarized when these repository secrets exist (Settings > Secrets and variables > Actions);
+# without them it gets an ad-hoc signature and the release notes tell people how to open it:
+#   MACOS_CERT_P12          base64 of the "Developer ID Application" certificate exported as .p12
+#   MACOS_CERT_PASSWORD     the .p12's password
+#   NOTARY_KEY_P8           base64 of an App Store Connect API key (.p8), role Developer
+#   NOTARY_KEY_ID           that key's ID
+#   NOTARY_ISSUER           the Issuer ID shown above the keys in App Store Connect
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Version to stamp on a test build (no release is made)"
+        default: "0.0.0"
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  VERSION: ${{ github.event_name == 'push' && github.ref_name || inputs.version }}
+
+jobs:
+  mac:
+    name: Mac app
+    # GitHub's Xcode 27 image (macOS 27, Apple silicon). The app needs the macOS 27 SDK.
+    runs-on: xcode-27
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Toolchain
+        run: |
+          sw_vers
+          xcodebuild -version
+          swift --version
+
+      - name: Unit tests (tier 0, offline)
+        run: swift test
+
+      - name: Import the Developer ID certificate
+        id: cert
+        env:
+          MACOS_CERT_P12: ${{ secrets.MACOS_CERT_P12 }}
+          MACOS_CERT_PASSWORD: ${{ secrets.MACOS_CERT_PASSWORD }}
+        run: |
+          if [ -z "$MACOS_CERT_P12" ]; then
+            echo "No MACOS_CERT_P12 secret: the app gets an ad-hoc signature."
+            exit 0
+          fi
+          KEYCHAIN="$RUNNER_TEMP/release.keychain-db"
+          KEYCHAIN_PASSWORD=$(uuidgen)
+          echo "$MACOS_CERT_P12" | base64 --decode > "$RUNNER_TEMP/cert.p12"
+          security create-keychain -p "$KEYCHAIN_PASSWORD" "$KEYCHAIN"
+          security set-keychain-settings -lut 21600 "$KEYCHAIN"
+          security unlock-keychain -p "$KEYCHAIN_PASSWORD" "$KEYCHAIN"
+          security import "$RUNNER_TEMP/cert.p12" -P "$MACOS_CERT_PASSWORD" -A -t cert -f pkcs12 -k "$KEYCHAIN"
+          security set-key-partition-list -S apple-tool:,apple: -k "$KEYCHAIN_PASSWORD" "$KEYCHAIN" >/dev/null
+          security list-keychains -d user -s "$KEYCHAIN" $(security list-keychains -d user | tr -d '"')
+          rm "$RUNNER_TEMP/cert.p12"
+          IDENTITY=$(security find-identity -v -p codesigning "$KEYCHAIN" | sed -nE 's/.*"(Developer ID Application: .*)"$/\1/p' | head -1)
+          [ -n "$IDENTITY" ] || { echo "The .p12 has no Developer ID Application identity"; exit 1; }
+          echo "identity=$IDENTITY" >> "$GITHUB_OUTPUT"
+
+      - name: Build, sign and pack the DMG
+        env:
+          SIGN_IDENTITY: ${{ steps.cert.outputs.identity }}
+          NOTARY_KEY_P8: ${{ secrets.NOTARY_KEY_P8 }}
+          NOTARY_KEY_ID: ${{ secrets.NOTARY_KEY_ID }}
+          NOTARY_ISSUER: ${{ secrets.NOTARY_ISSUER }}
+          BUILD_NUMBER: ${{ github.run_number }}
+        run: |
+          if [ -n "$SIGN_IDENTITY" ] && [ -n "$NOTARY_KEY_P8" ]; then
+            export NOTARY_KEY_PATH="$RUNNER_TEMP/notary.p8"
+            echo "$NOTARY_KEY_P8" | base64 --decode > "$NOTARY_KEY_PATH"
+          fi
+          tools/package-mac.sh "${VERSION#v}"
+          if [ -n "$SIGN_IDENTITY" ] && [ -n "$NOTARY_KEY_P8" ]; then echo notarized; else echo unsigned; fi > dist/mac-signing.txt
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: mac
+          path: dist/
+          if-no-files-found: error
+
+  ios:
+    name: iPhone app (unsigned IPA)
+    runs-on: xcode-27
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Build for iPhone without signing
+        run: |
+          xcodebuild -project iOS/Theseus.xcodeproj -scheme Theseus -configuration Release \
+            -destination 'generic/platform=iOS' -derivedDataPath build/ios-release \
+            MARKETING_VERSION="${VERSION#v}" CURRENT_PROJECT_VERSION="${{ github.run_number }}" \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" \
+            build -quiet
+
+      - name: Pack the IPA
+        run: |
+          mkdir -p dist ipa/Payload
+          cp -R build/ios-release/Build/Products/Release-iphoneos/Theseus.app ipa/Payload/
+          IPA="Theseus-${VERSION#v}-iphone-unsigned.ipa"
+          (cd ipa && zip -qry "../dist/$IPA" Payload)
+          (cd dist && shasum -a 256 "$IPA" > "$IPA.sha256")
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ios
+          path: dist/
+          if-no-files-found: error
+
+  release:
+    name: Publish the release
+    if: github.event_name == 'push'
+    needs: [mac, ios]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+
+      - name: Write the release notes
+        run: |
+          V="${VERSION#v}"
+          # Notes from docs/release-v0.6.0.md, or docs/release-v0.6.md for a .0 patch, if either exists.
+          for f in "docs/release-v$V.md" "docs/release-v${V%.0}.md"; do
+            if [ -f "$f" ]; then tail -n +2 "$f" > notes.md; break; fi
+          done
+          touch notes.md
+          SIGNING=$(cat dist/mac-signing.txt)
+          {
+            echo
+            echo "## Install"
+            echo
+            echo "**Mac** (macOS 27, Apple silicon): download \`Theseus-$V-mac.dmg\`, open it and drag Theseus to Applications."
+            if [ "$SIGNING" != notarized ]; then
+              echo
+              echo "This build isn't notarized by Apple, so macOS blocks it the first time. Open it once, click **Done**, then go to"
+              echo "**System Settings > Privacy & Security**, scroll down and click **Open Anyway**. Or run this once in Terminal:"
+              echo
+              echo '```'
+              echo 'xattr -dr com.apple.quarantine /Applications/Theseus.app'
+              echo '```'
+            fi
+            echo
+            echo "**iPhone** (iOS 27): \`Theseus-$V-iphone-unsigned.ipa\` isn't signed. Install it with a sideloading tool such as"
+            echo "AltStore, SideStore or Sideloadly, which signs it with your own Apple ID. With a free Apple ID it has to be"
+            echo "refreshed every 7 days."
+            echo
+            echo "You need your own Claude API key: paste it in Settings the first time you open the app."
+          } >> notes.md
+          rm dist/mac-signing.txt
+
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          PRE=""
+          case "$VERSION" in *-*) PRE="--prerelease" ;; esac
+          gh release create "$VERSION" dist/* --verify-tag --title "Theseus $VERSION" \
+            --notes-file notes.md --generate-notes $PRE

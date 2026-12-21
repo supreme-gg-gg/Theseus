@@ -14,7 +14,7 @@ ARGS   ?=
 ENVARG := $(if $(wildcard .env),--env-file "$(abspath .env)")
 
 .DEFAULT_GOAL := help
-.PHONY: help build test app release run open library replay score ios ios-device test-ios test-replay test-live test-live-phone test-live-long test-report icon clean
+.PHONY: help build test app release dmg run open library replay score ios ios-device test-ios test-replay test-live test-live-phone test-live-long test-report icon clean
 
 help: ## List the targets
 	@grep -E '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*## "} {printf "  make %-15s %s\n", $$1, $$2}'
@@ -41,6 +41,9 @@ app: ## Build build/Theseus.app (CONFIG=debug by default)
 
 release: ## Build the app optimised
 	$(MAKE) app CONFIG=release
+
+dmg: ## Pack a release DMG into dist/ as the Release workflow does: make dmg VERSION=0.6.0 (SIGN_IDENTITY=... to sign)
+	tools/package-mac.sh $(or $(VERSION),0.0.0)
 
 run: app ## Build the app and open it
 	open $(APP) --args $(ENVARG)

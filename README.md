@@ -18,6 +18,15 @@ Past sessions are saved automatically, and each has a one-screen recap. The Mac 
 
 ![Theseus on the iPhone](docs/images/iphone.png)
 
+## Download
+
+Each version is on the [Releases page](https://github.com/supreme-gg-gg/Theseus/releases/latest):
+
+- **Mac** (macOS 27, Apple silicon): download `Theseus-<version>-mac.dmg`, open it and drag Theseus to Applications. If macOS says it can't check the app, see the release notes for the one-time step.
+- **iPhone** (iOS 27): `Theseus-<version>-iphone-unsigned.ipa` is installed with a sideloading tool such as AltStore, SideStore or Sideloadly, using your own Apple ID.
+
+Then add your Claude API key in the app's Settings, as below. To build from source instead, read on.
+
 ## Get started on the Mac
 
 You need macOS 27, Xcode 27 (or its Command Line Tools: `xcode-select --install`) and a Claude API key.
