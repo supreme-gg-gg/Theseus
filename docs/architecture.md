@@ -24,7 +24,7 @@ flowchart LR
 ```
 
 - **TheseusCore** is the engine. It has no AppKit or UIKit, so both apps compile it as is. The apps differ only in their screens and in their `EngineProfile` (`.mac` or `.shortChat`): how often things run, how many searches, and the phone's cost ceiling.
-- **Audio never leaves the device.** Speech-to-text and speaker labels run locally. Only text goes to the Claude API.
+- **Audio never leaves the device.** Speech-to-text and speaker labels run locally, and podcast mode's recordings stay in the session folder on the Mac. Only text goes to the Claude API.
 
 ## From a spoken line to the screen
 
@@ -117,6 +117,7 @@ Each session is a folder: `~/Documents/Theseus Sessions/<id>/` on the Mac, and t
 | `map-edits.jsonl` | Every map change, with the node before and after |
 | `usage.json` | Tokens and cost per model |
 | `summary.json` | The small entry the session list reads: title, length, card count, topics, cost |
+| `audio/take-01.caf`, … | Mac, podcast mode only: the microphone as recorded, 24-bit, a new take after each pause or microphone change. Not part of a shared session |
 
 The recap is built from these files with no model call. A file that can't be read is renamed `*.bad` and reported, never overwritten. CLI runs (`make replay`) also write `events.jsonl` and `summary.md` for tests.
 

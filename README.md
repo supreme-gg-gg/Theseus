@@ -63,6 +63,7 @@ You need an iPhone on iOS 27, a Mac with Xcode 27, and a Claude API key. The app
 | **End (⇧⌘E)**      | Stops listening, finishes the map and shows the recap. Listen continues the session later.                                                                  |
 | **Recap (⌘R)**     | One screen per session: the central question, each topic with what was agreed, contested and open, and every checked claim. **Copy as Markdown** for notes. |
 | **Share** | In the recap, the Session menu, or by right-clicking a session: AirDrop the whole session to your iPhone or another Mac and continue it there. |
+| **Podcast mode** | Off by default; turn it on in Settings. **Listen** becomes **Record**, and each session's audio is saved on your Mac. Afterwards, **Export Episode…** in the recap or the Session menu lets you listen back, trim the start and end, even out the loudness, and save an M4A file to upload. The original recording is never changed. |
 
 Sessions are stored in `~/Documents/Theseus Sessions/`. Relaunching within 30 minutes of the last line carries on the same session; otherwise a new one starts, and pressing Listen on a past session continues it.
 
@@ -79,7 +80,7 @@ Sessions are stored in `~/Documents/Theseus Sessions/`. Relaunching within 30 mi
 
 Chats are stored in the app's Documents folder (visible in the Files app).
 
-**Privacy:** audio is never stored, but transcripts are plain text files: on the iPhone they show in the Files app and go into device backups. A card's text shows in a notification when another app is in front. The transcript is sent to Claude with each request.
+**Privacy:** audio is never sent to Claude, and it isn't stored unless you turn on podcast mode on the Mac, which keeps recordings in the session's folder on that Mac (sharing a session doesn't include them). Transcripts are plain text files: on the iPhone they show in the Files app and go into device backups. A card's text shows in a notification when another app is in front. The transcript is sent to Claude with each request.
 
 ## Cost
 

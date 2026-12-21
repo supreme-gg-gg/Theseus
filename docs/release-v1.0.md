@@ -12,10 +12,12 @@ Theseus listens to a live discussion and works in the background. It checks clai
 | Argument map | Live on screen beside the cards. | The current topic while you talk; the full map in each saved chat. |
 | Reasoning notes | On the Eager level, points out a step in an argument that doesn't follow. | Shown in sessions shared from the Mac. |
 | Afterwards | A one-screen recap, which you can copy as Markdown. | Recap, map, cards and transcript for each chat. |
+| Podcast mode | Off by default. Records the audio of a session on the Mac, then exports it as one episode, trimmed and with even loudness. | Not on the iPhone. |
 | Sharing | Send a whole session to another Mac or an iPhone with AirDrop, and continue it there. | The same, to a Mac or another iPhone. |
 
 ## New since the v0.6 alpha
 
+- **Podcast mode (Mac):** turn it on in Settings to record a session while Theseus listens, then use **Export Episode…** to listen back, trim the ends, even out the loudness and save an M4A file to upload. It is hidden until you turn it on.
 - **Map:**
   - It takes every card into account, so a question that a card has answered no longer shows as unanswered.
   - A point with a card has a small symbol, and opening the point shows the card.

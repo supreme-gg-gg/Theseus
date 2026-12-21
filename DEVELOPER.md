@@ -29,9 +29,9 @@ App launch flags (after `open build/Theseus.app --args`):
 - `--open <session dir>` opens a session or run folder. `--library <dir>` uses another folder as the session library.
 - `--env-file <path>` takes the API key from a `.env` file and never reads the Keychain. The make targets pass it when `.env` exists, so rebuilt apps don't trigger Keychain prompts.
 - `--input-device "<name>"` listens to another input (a USB interface, or the BlackHole loopback for test audio). `--listen` starts listening on launch. `--input-file <audio>` feeds a recording into the live speech path instead of the mic (`--input-speed N`).
-- `--record-frames <dir>` saves a PNG of the window as it looks on screen twice a second (no Screen Recording permission needed; the window is in the background, so its toolbar is greyed out), for scripted demo videos, tests and screenshots (an open sheet or Settings goes to `panel-1.png`). `-showTranscript YES` opens the transcript panel.
+- `--record-frames <dir>` saves a PNG of the window as it looks on screen twice a second (no Screen Recording permission needed; the window is in the background, so its toolbar is greyed out), for scripted demo videos, tests and screenshots (an open sheet or Settings goes to `panel-1.png`). `-showTranscript YES` opens the transcript panel, and `-podcastMode YES` turns podcast mode on for that launch only.
 - With `--record-frames` the app counts as a **test launch** (`TestLaunch.swift`): it stays in the background without taking focus, doesn't offer to reopen windows, quits cleanly on `kill <pid>` (forced after 5 s if it is stuck), and writes a crash to `<dir>/crash.txt` and exits instead of showing "Theseus quit unexpectedly". Use it for every scripted launch, and check for `crash.txt` afterwards.
-- `--show recap|outline|settings|ask|researching` opens that on launch (`researching` shows a card on its way, without a call), and `--appearance light|dark` sets the look, for screenshots.
+- `--show recap|outline|export|settings|ask|researching` opens that on launch (`researching` shows a card on its way, without a call), and `--appearance light|dark` sets the look, for screenshots.
 - `--playback <run folder>` shows a saved run as if it were happening: its lines, cards and map edits arrive at their recorded times (`--playback-speed N`, default 2). Frames are saved opaque, and the GIF uses no transparency, so it shows the same in every viewer, with no API calls and no microphone. Use it with `--record-frames` for the README GIF:
 
   ```bash
@@ -120,6 +120,8 @@ make replay FILE=samples/external/shapiro-destiny-35min.txt OUT=runs/my-test ARG
 
 `transcribe --speakers` runs the same diarizer the app uses on a shared mic and writes `Speaker n: text` lines. Replay reads such labels back (when most lines start with a short `Name:`), so a labelled transcript tests speaker-aware prompts without audio. The speaker model downloads from Hugging Face on first use.
 
+`.build/debug/Theseus episode <session folder> -o out.m4a` exports a podcast-mode recording as the app does, with `--start S`, `--end S` and `--as-recorded` (no levelling). It makes no API calls. To test recording without a microphone, launch the app with `-podcastMode YES --listen --input-file <audio>`.
+
 The run report also gives the median card latency: seconds from the newest line the check had heard to the card. In step mode that is model time only; use `--speed` or a live run for the real figure.
 
 Replay options (pass through `ARGS`): `--model` (research), `--map-model`, `--proactivity off|quiet|balanced|eager`, `--outline FILE`, `--lines A-B`, `--no-map`, `--reasoning on|off` (notes also need `--proactivity eager`), `--speed N`, `--quiet`. The exit code is 0 when every call succeeded and 3 when any failed.
@@ -190,7 +192,7 @@ The map and card design is in [docs/design.md](docs/design.md).
 | `ClaudeClient.swift` | Claude HTTP client: search, cards, JSON output, caching, retries, credentials. |
 | `Transcriber.swift` | Mic and audio files through SpeechAnalyzer, one recognizer per mic channel, utterance and sentence splitting, audio replay. |
 | `Speakers.swift` | On-device speaker labels for a shared mic (FluidAudio Sortformer). |
-| `CLI.swift`, `MapScore.swift` | `replay`, `transcribe` and `score` commands. |
+| `CLI.swift`, `MapScore.swift` | `replay`, `transcribe`, `episode` and `score` commands. |
 | `Recap.swift` | Session list entries and the recap. |
 | `SessionFile.swift` | The `.theseus` file that moves a session between devices: format, export, and saving a received one. |
 | `Shared.swift` | Keychain, `.env`-style replay text parsing and small helpers. |
@@ -200,6 +202,9 @@ The map and card design is in [docs/design.md](docs/design.md).
 | `iOS/App/` | The iPhone app: Home and library, Live, recap and session detail, Settings, audio session and the debug replay input. |
 | `RootView.swift`, `CardsView.swift`, `TranscriptPanel.swift`, `TheseusApp.swift` | Window, toolbar, cards, transcript, Settings, menus. |
 | `TestLaunch.swift` | How the app behaves when a script runs it (`--record-frames`). |
+| `EpisodeRecorder.swift`, `MicrophoneTap.swift` | Podcast mode: saves the microphone to the session's `audio/` folder, apart from `Transcriber`. It reads the device through Core Audio, because a second `AVAudioEngine` beside the transcriber's keeps being stopped. |
+| `EpisodeSource.swift`, `EpisodeLoudness.swift` | Joins the takes, evens out the loudness (−16 LUFS, as podcast apps expect) and writes the M4A. |
+| `EpisodeEditor.swift`, `EpisodeExportView.swift` | The Export Episode sheet: playback, trimming, saving. |
 | `Support.swift` | The Mac's global hotkey. |
 | `Tests/TheseusTests/` | Offline unit tests (`make test`). |
 

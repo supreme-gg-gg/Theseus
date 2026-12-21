@@ -84,9 +84,17 @@ On the Mac, Settings → Microphones picks the input and the setup: **one shared
 
 ## Past sessions and recap
 
-Every session saves itself as it goes, including a small `summary.json` index entry (title, date, length, card count, central question, topic names, plus the estimated cost and median card latency for tuning) and `usage.json` (tokens and cost per model). The sidebar reads only the summaries, so it stays fast with many sessions; sessions with no lines aren't listed. Reopening a session restores it as it ended, with every card shown; pressing Listen continues it, and its cards fade as usual from then on. On launch the Mac carries on the newest session if its last line was under 30 minutes ago, and otherwise starts a new one.
+Every session saves itself as it goes, including a small `summary.json` index entry (title, date, length, card count, central question, topic names, plus the estimated cost and median card latency for tuning) and `usage.json` (tokens and cost per model). The sidebar reads only the summaries, so it stays fast with many sessions; sessions with no lines and no recording aren't listed. Reopening a session restores it as it ended, with every card shown; pressing Listen continues it, and its cards fade as usual from then on. On launch the Mac carries on the newest session if its last line was under 30 minutes ago, and otherwise starts a new one.
 
 The recap is built from the map and cards with no model call: central question, each topic with its summary and its agreed / contested / unresolved / unexplored points, outline topics never discussed, and every checked claim with its verdict and source. `Recap.swift` is shared by both apps. On the iPhone the recap is the first tab of each chat, next to Map, Cards and Transcript.
+
+### Podcast mode (Mac)
+
+A switch in Settings, off by default; until it is on, nothing about recording shows. The app isn't a podcast tool: this records a session, makes it ready to upload, and leaves real editing to other apps (**Show Original in Finder**).
+
+- **Recording comes first.** The recorder shares nothing with speech recognition, so it goes on if transcription or Claude fails. It writes as it goes, so a crash or force quit keeps what was said. If the microphone changes, it carries on in a new take; if audio stops being saved, the status line says so in red and it keeps trying.
+- **The original is never changed.** The export works on a copy: the takes joined, the ends trimmed, loud moments turned down and the whole set to −16 LUFS. Someone who sits far from the microphone is not turned up on their own.
+- **The app's ask sounds are silent while recording**, so they don't end up in the episode.
 
 ### Moving a session between devices
 
