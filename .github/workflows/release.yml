@@ -2,6 +2,7 @@
 #
 #   git tag v0.6.0 && git push origin v0.6.0     builds and publishes "Theseus v0.6.0"
 #   a tag with a dash (v1.0.0-beta.1)            is published as a pre-release
+#   a release published by hand on GitHub        gets the files and install notes added; its title and text stay
 #   Actions > Release > Run workflow              builds only, and keeps the files as a workflow artifact
 #
 # The Mac app is signed and notarized when these repository secrets exist (Settings > Secrets and variables > Actions);
@@ -175,7 +176,19 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          PRE=""
-          case "$VERSION" in *-*) PRE="--prerelease" ;; esac
-          gh release create "$VERSION" dist/* --verify-tag --title "Theseus $VERSION" \
-            --notes-file notes.md --generate-notes $PRE
+          if gh release view "$VERSION" >/dev/null 2>&1; then
+            # The release was made by hand on GitHub (publishing it there is what pushed the tag). Keep its title,
+            # text and pre-release setting; add the files, and the install notes once.
+            gh release upload "$VERSION" dist/* --clobber
+            BODY=$(gh release view "$VERSION" --json body --jq .body)
+            case "$BODY" in
+              *"## Install"*) ;;
+              *) { printf '%s\n\n' "$BODY"; cat notes.md; } > body.md
+                 gh release edit "$VERSION" --notes-file body.md ;;
+            esac
+          else
+            PRE=""
+            case "$VERSION" in *-*) PRE="--prerelease" ;; esac
+            gh release create "$VERSION" dist/* --verify-tag --title "Theseus $VERSION" \
+              --notes-file notes.md --generate-notes $PRE
+          fi
