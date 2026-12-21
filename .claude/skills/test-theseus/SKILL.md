@@ -76,11 +76,11 @@ The checks can't judge everything. For each live run, open 4–6 frames spread o
 - Focus mode: transcript and sidebar hidden while listening.
 - The map is readable at its zoom and shows the topic being discussed; nothing cut off.
 - 2–3 cards on screen in busy stretches; card text fits.
-- The status pill and Listen button look right. (Known capture artifacts, not bugs: the Listen
+- The status line and Listen button look right. (Known capture artifacts, not bugs: the Listen
   button can render blank and the selected sidebar row black in recorded frames.)
 
 For iPhone screenshots (`runs/test-ios-<stamp>/`), check: the live screen's Now panel (latest points, All points), the
-"Checking…" placeholder and cards; the earlier-topics list shows Agreed / Contested / Unresolved; the recap, Map
+"Researching" placeholder and cards; the earlier-topics list shows Agreed / Contested / Unresolved; the recap, Map
 (root visible), Cards and Transcript tabs; nothing clipped in portrait.
 
 For every card in the reports, judge whether it is correct given its sources. For a release candidate,

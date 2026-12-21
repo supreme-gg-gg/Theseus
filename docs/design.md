@@ -14,7 +14,7 @@ A standard argument-mapping structure, adapted for live speech:
 - **Drift:** each topic is on track, a tangent (dashed orange) or off track (faded, tagged). Off-topic talk is kept, not dropped.
 - **Now:** the node being discussed is outlined and kept in view.
 
-### Short-term and long-term memory (v0.2)
+### Short-term and long-term memory
 
 - **Live step (Haiku, about every 40 s):** first *routes* the new lines (continue the active topic, switch back to an earlier one, start a new one, or a tangent; a distinct subject held for a while counts as new). Then it edits **only the active topic**, seeing the last ~400 words, that topic's subtree, and every other topic as one line with a rolling summary. At most 2 new nodes per step, 6 top-level topics.
 - **Topic merger (Haiku):** when the talk leaves a topic, every ~10 minutes on a long one, or sooner once a topic is over ~14 nodes, it tidies that topic using only what was said on it. It folds minor detail and duplicates into a parent (kept in an archive with an alias, shown under "N related points folded in" when you click the node), moves misplaced nodes, shortens labels, sets status, adds up to 2 gaps, and can **split** a topic that holds two subjects. Its budget is about 10 visible nodes per topic.

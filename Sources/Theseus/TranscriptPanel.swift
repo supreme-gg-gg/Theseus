@@ -4,6 +4,7 @@ struct TranscriptPanel: View {
     @ObservedObject var session: Session
     @ObservedObject var transcriber: Transcriber
     @State private var typed = ""
+    @AppStorage("showDeveloper") private var showDeveloper = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
@@ -33,15 +34,17 @@ struct TranscriptPanel: View {
                 .onChange(of: session.lines.count) { withAnimation(.unlessReduced(reduceMotion, .default)) { proxy.scrollTo("bottom") } }
                 .onChange(of: transcriber.partial) { proxy.scrollTo("bottom") }
             }
-            Divider()
-            // Type a line as if it were spoken: handy for testing without a mic.
-            TextField("Type a line as if spoken…", text: $typed)
-                .textFieldStyle(.roundedBorder)
-                .padding(Space.medium)
-                .onSubmit {
-                    session.addUtterance(typed, source: .typed)
-                    typed = ""
-                }
+            if showDeveloper {
+                Divider()
+                // Type a line as if it were spoken: handy for testing without a mic.
+                TextField("Type a line as if spoken…", text: $typed)
+                    .textFieldStyle(.roundedBorder)
+                    .padding(Space.medium)
+                    .onSubmit {
+                        session.addUtterance(typed, source: .typed)
+                        typed = ""
+                    }
+            }
         }
     }
 }
@@ -180,7 +183,7 @@ struct SettingsView: View {
                 Text("Ask directly: hold ⌃⌥Space while you speak, say “Hey Theseus, …”, or type in the field under the cards (⌘K).")
                     .font(.caption).foregroundStyle(.secondary)
             }
-            // DEV ONLY: model choice is for testing; remove for production (see DEVELOPER.md, "Developer-only UI").
+            // For developers only (DEVELOPER.md, "Developer-only UI"): the model choice is for testing.
             Section("Developer") {
                 Toggle("Show developer tools", isOn: $showDeveloper)
                 if showDeveloper {

@@ -7,19 +7,19 @@ Theseus listens to a live discussion and works backstage: it checks claims as **
 | If you want to… | Read |
 |---|---|
 | Install and use the apps | [README](../README.md) |
-| See what is in this release, and what it can't do yet | [Release notes: v0.5](release-v0.5.md) |
+| See what is in this release, and what it can't do yet | [Release notes: v1.0](release-v1.0.md) |
 | Understand how it works, with diagrams | [Architecture](architecture.md) |
 | Know why the map and cards behave as they do, and the Mac and iPhone differences | [Design notes](design.md) |
 | Build, test and change the code | [DEVELOPER.md](../DEVELOPER.md) |
 | Work on it as a coding agent | [AGENTS.md](../AGENTS.md) |
-| See where it might go next (a draft, not a plan) | [Product brief for v1](product-brief.md) |
+| Make a release | [Releasing](releasing.md) |
 
 ## Onboarding in 15 minutes
 
 1. **Run it.** `make run` builds and opens the Mac app. Add a Claude API key in Settings (⌘,), then open **Developer → Replay Transcript File…** and pick `samples/sample-discussion.txt` to watch cards and the map appear without talking.
 2. **Read [Architecture](architecture.md).** It has one diagram per moving part: how a spoken line becomes a card or a map edit, the model calls, and the files a session writes.
 3. **Find the knobs.** Prompts are in `Sources/TheseusCore/PromptText.swift` and `Prompts.swift`. Timing and limits are at the top of `Session.swift`, in `Models.swift`, and in `EngineProfile` (`ModelProvider.swift`) for the Mac and iPhone settings.
-4. **Test a change.** `make test` costs nothing. `make test-replay` replays two transcripts through the real engine (about $0.65). The tiers are in [DEVELOPER.md](../DEVELOPER.md#testing).
+4. **Test a change.** `make test` costs nothing. `make test-replay` replays two transcripts through the real engine (about $0.30). The tiers are in [DEVELOPER.md](../DEVELOPER.md#testing).
 
 ## Three rules that shape everything
 

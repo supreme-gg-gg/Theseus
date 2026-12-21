@@ -203,9 +203,10 @@ The map and card design is in [docs/design.md](docs/design.md).
 | `Support.swift` | The Mac's global hotkey. |
 | `Tests/TheseusTests/` | Offline unit tests (`make test`). |
 
-## Developer-only UI (remove before a real release)
+## Developer-only UI
 
-- **Settings → Show developer tools** (off by default) shows the two below.
+Hidden from users unless **Settings → Show developer tools** is on (it is off by default):
+
 - The **Developer** menu: open run folder, replay transcript or audio file, replay speed, estimated cost, reveal session folder.
 - The model fields in **Settings → Developer**.
-- Typed input in the transcript panel, if the panel stays at all.
+- The field under the transcript that types a line as if it were spoken.

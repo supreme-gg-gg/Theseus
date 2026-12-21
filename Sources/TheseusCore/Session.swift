@@ -523,9 +523,6 @@ final class Session: ObservableObject {
         objectWillChange.send()
     }
 
-    /// True once any line carries a speaker, so prompts can say whether names are available.
-    var hasSpeakers: Bool { lines.contains { $0.speaker != nil } }
-
     private func proactive() async {
         defer { researchInFlight = false }
         guard meta.proactivity != .off else { return }
@@ -1113,7 +1110,6 @@ final class ManualClock: SessionClock {
     private(set) var current: Date
     init(start: Date = Date()) { current = start }
     func now() -> Date { current }
-    func advance(_ seconds: TimeInterval) { current = current.addingTimeInterval(max(0, seconds)) }
     func set(_ date: Date) { if date > current { current = date } }
 }
 

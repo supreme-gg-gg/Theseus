@@ -72,7 +72,7 @@ struct TheseusApp: App {
                 Button("Ask Out Loud (Hold)") { app.showAskHint() }
                     .keyboardShortcut(.space, modifiers: [.control, .option])
             }
-            // DEV ONLY: remove this menu for production (see DEVELOPER.md, "Developer-only UI"). Off unless turned on in Settings.
+            // For developers only (DEVELOPER.md, "Developer-only UI"): hidden unless turned on in Settings.
             if showDeveloper {
                 CommandMenu("Developer") {
                     Button("Open Run Folder…") { app.pickRunFolder() }

@@ -283,7 +283,7 @@ extension Prompts {
         \(cardsForMap(cards.suffix(8)))
         </recent_research_cards>
 
-        The transcript above is the latest part of the discussion, up to line L\(lastLine). Lines marked (context) were handled last time. First route the new lines, then return the edits for the topic they belong to.
+        The transcript above is the latest part of the discussion, up to line L\(lastLine). Lines marked (context) were handled last time. First route the new lines, then return the edits for the topic they belong to and its topic_summary.
         """
     }
 }
