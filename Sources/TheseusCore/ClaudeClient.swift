@@ -53,8 +53,10 @@ struct ClaudeClient: Sendable {
     static let checkMaxTokens = 3000
 
     /// `maxTokens`: a reply cut off there counts as unfinished.
-    func research(system: String, input: PromptInput, maxSearches: Int, effort: Effort, maxTokens: Int = 16000) async throws -> ResearchResult {
-        var request = researchBody(system: system, input: input, maxSearches: maxSearches, effort: effort)
+    /// `fallback`: let another model answer when this one declines. Off where that answer wouldn't be used.
+    func research(system: String, input: PromptInput, maxSearches: Int, effort: Effort, maxTokens: Int = 16000,
+                  fallback: Bool) async throws -> ResearchResult {
+        var request = researchBody(system: system, input: input, maxSearches: maxSearches, effort: effort, fallback: fallback)
         request["max_tokens"] = maxTokens
         var messages = request["messages"] as? [[String: Any]] ?? []
         var searched: [String: String] = [:]
@@ -78,7 +80,7 @@ struct ClaudeClient: Sendable {
             Self.collectSearchResults(content, into: &searched)
 
             let stop = response["stop_reason"] as? String
-            if stop == "refusal" { throw ClaudeError(kind: .refusal, message: "Claude declined this request.") }
+            if stop == "refusal" { throw ClaudeError(kind: .refusal, message: "Claude declined this request.", usage: usage, model: served) }
 
             if stop == "max_tokens" { break }   // a show_cards call in it is only half there
 
@@ -96,18 +98,18 @@ struct ClaudeClient: Sendable {
         return ResearchResult(cardsJSON: nil, searchedURLs: searched, usage: usage, finished: false, model: served)
     }
 
-    private func researchBody(system: String, input: PromptInput, maxSearches: Int, effort: Effort) -> [String: Any] {
-        var body = baseBody(system: system, effort: effort)
+    private func researchBody(system: String, input: PromptInput, maxSearches: Int, effort: Effort, fallback: Bool) -> [String: Any] {
+        var body = baseBody(system: system, effort: effort, fallback: fallback)
         body["tools"] = [Prompts.webSearchTool(maxUses: maxSearches), Prompts.showCardsTool]
         body["tool_choice"] = ["type": "auto"]
         body["messages"] = [["role": "user", "content": Self.blocks(input)]]
         return body
     }
 
-    /// Reads the cached part of a research() call again without generating anything, which restarts its
-    /// 5-minute lifetime. Everything but the task has to match the research call, or it hits another cache entry.
+    /// Reads the cached part of an unprompted card's research() call again without generating anything, which
+    /// restarts its 5-minute lifetime. Everything but the task has to match the research call, or it hits another cache entry.
     func refreshCache(system: String, input: PromptInput, maxSearches: Int, effort: Effort) async throws -> (Usage, String) {
-        var body = researchBody(system: system, input: input, maxSearches: maxSearches, effort: effort)
+        var body = researchBody(system: system, input: input, maxSearches: maxSearches, effort: effort, fallback: false)
         body["max_tokens"] = 0
         let response = try await send(body)
         return (usage(of: response), answeringModel(response))
@@ -163,9 +165,10 @@ struct ClaudeClient: Sendable {
     // MARK: Structured JSON output
 
     /// Returns the JSON text, the usage and the model that answered.
-    func structured(system: String, input: PromptInput, schema: [String: Any], effort: Effort) async throws -> (Data, Usage, String) {
+    func structured(system: String, input: PromptInput, schema: [String: Any], effort: Effort,
+                    fallback: Bool = true) async throws -> (Data, Usage, String) {
         let userBlocks = Self.blocks(input)
-        var body = baseBody(system: system, effort: effort)
+        var body = baseBody(system: system, effort: effort, fallback: fallback)
         body["output_config"] = ["effort": effort.rawValue, "format": ["type": "json_schema", "schema": schema] as [String: Any]] as [String: Any]
         body["messages"] = [["role": "user", "content": userBlocks]]
 
@@ -202,7 +205,7 @@ struct ClaudeClient: Sendable {
 
     // MARK: Plumbing
 
-    private func baseBody(system: String, effort: Effort) -> [String: Any] {
+    private func baseBody(system: String, effort: Effort, fallback: Bool = true) -> [String: Any] {
         var body: [String: Any] = [
             "model": model,
             "max_tokens": 16000,
@@ -212,7 +215,7 @@ struct ClaudeClient: Sendable {
         ]
         // Server-side refusal fallback (beta): if a safety classifier declines,
         // the API retries on a fallback model inside the same call.
-        if supportsFallbacks { body["fallbacks"] = "default" }
+        if fallback && supportsFallbacks { body["fallbacks"] = "default" }
         return body
     }
 
@@ -292,16 +295,32 @@ struct ClaudeClient: Sendable {
     }
 
     /// One response's tokens, searches and price (priced per response: long prompts cost more on some models).
-    private func usage(of response: [String: Any]) -> Usage {
+    /// When a model declined and another answered, the declined attempt is only in `iterations`, and is added here.
+    func usage(of response: [String: Any]) -> Usage {
+        func count(_ u: [String: Any], model: String, declined: Bool, category: String?) -> Usage {
+            let server = u["server_tool_use"] as? [String: Any] ?? [:]
+            var out = Usage(input: u["input_tokens"] as? Int ?? 0,
+                            cacheRead: u["cache_read_input_tokens"] as? Int ?? 0,
+                            cacheWrite: u["cache_creation_input_tokens"] as? Int ?? 0,
+                            output: u["output_tokens"] as? Int ?? 0,
+                            searches: server["web_search_requests"] as? Int ?? 0)
+            // Declined before writing anything is free, except in these categories.
+            let free = declined && out.output == 0 && !["bio", "frontier_llm", "reasoning_extraction"].contains(category ?? "")
+            out.cost = free ? 0 : Pricing.dollars(out, model: model)
+            return out
+        }
         let u = response["usage"] as? [String: Any] ?? [:]
-        let server = u["server_tool_use"] as? [String: Any] ?? [:]
-        var out = Usage(input: u["input_tokens"] as? Int ?? 0,
-                        cacheRead: u["cache_read_input_tokens"] as? Int ?? 0,
-                        cacheWrite: u["cache_creation_input_tokens"] as? Int ?? 0,
-                        output: u["output_tokens"] as? Int ?? 0,
-                        searches: server["web_search_requests"] as? Int ?? 0)
-        out.cost = Pricing.dollars(out, model: answeringModel(response))
-        return out
+        var total = count(u, model: answeringModel(response), declined: response["stop_reason"] as? String == "refusal",
+                          category: (response["stop_details"] as? [String: Any])?["category"] as? String)
+        let attempts = u["iterations"] as? [[String: Any]] ?? []
+        guard attempts.contains(where: { $0["type"] as? String == "fallback_message" }) else { return total }
+        let handovers = (response["content"] as? [[String: Any]] ?? []).filter { $0["type"] as? String == "fallback" }
+        for a in attempts where a["type"] as? String == "message" {
+            let name = a["model"] as? String ?? model
+            let handover = handovers.first { ($0["from"] as? [String: Any])?["model"] as? String == name }
+            total = total + count(a, model: name, declined: true, category: (handover?["trigger"] as? [String: Any])?["category"] as? String)
+        }
+        return total
     }
 
     private static func collectSearchResults(_ content: [[String: Any]], into map: inout [String: String]) {

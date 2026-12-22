@@ -151,4 +151,54 @@ final class FailureTests: XCTestCase {
         await settle(s)
         XCTAssertEqual(s.cards.map(\.headline), ["Couldn't finish this one", "About 70,000"])
     }
+
+    // MARK: A check Claude declines
+
+    private func refusal(_ category: String, output: Int = 0) -> [String: Any] {
+        ["model": "claude-opus-5-5", "stop_reason": "refusal", "stop_details": ["category": category], "content": [[String: Any]](),
+         "usage": ["input_tokens": 10_000, "output_tokens": output]]
+    }
+
+    func testOnlyQuestionsAskForAnotherModel() async {
+        claude.reply[.triage] = { _ in StandInClaude.claim("Rents doubled.") }
+        claude.reply[.check] = { _ in StandInClaude.card("Rents rose 40%") }
+        claude.reply[.ask] = { _ in StandInClaude.card("About 70,000", model: "claude-opus-4-8") }
+        let s = session()
+        await talk(s)
+        s.ask("How big is the army?")
+        await settle(s)
+        XCTAssertEqual(claude.calls, [.triage, .check, .ask])
+        XCTAssertEqual(claude.bodies.map { $0["fallbacks"] != nil }, [false, false, true])
+        XCTAssertEqual(s.cards.map(\.headline), ["Rents rose 40%", "About 70,000"], "another model's answer to a question is shown")
+    }
+
+    func testADeclinedCheckGivesNoCardAndIsNotPickedAgain() async {
+        claude.reply[.triage] = { _ in StandInClaude.claim("Rents doubled.") }
+        claude.reply[.check] = { [self] _ in refusal("bio") }
+        let s = session()
+        await talk(s)
+        XCTAssertTrue(s.cards.isEmpty)
+        XCTAssertTrue(s.claims.isEmpty, "a tap would be declined too")
+        XCTAssertEqual(s.checkedNoCard, ["Rents doubled."])
+        XCTAssertNotEqual(s.researchState, .error)
+        XCTAssertEqual(s.usageByModel["claude-opus-5-5"]?.input, 10_000, "a declined check is in the cost")
+        XCTAssertGreaterThan(s.estimatedCost, 0.03)
+    }
+
+    func testDeclinedAttemptsAreInTheCost() {
+        let client = ClaudeClient(model: "claude-opus-5-5")
+        XCTAssertEqual(client.usage(of: refusal("bio")).cost, 0.04, accuracy: 1e-9)
+        XCTAssertEqual(client.usage(of: refusal("cyber")).cost, 0, "declined before writing anything, in a free category")
+        XCTAssertGreaterThan(client.usage(of: refusal("cyber", output: 5)).cost, 0.04)
+        // Another model answered: both attempts, each at its own model's price.
+        var answered = StandInClaude.card("x", model: "claude-opus-4-8")
+        answered["content"] = [["type": "fallback", "from": ["model": "claude-opus-5-5"], "to": ["model": "claude-opus-4-8"],
+                                "trigger": ["type": "refusal", "category": "bio"]]]
+        answered["usage"] = ["input_tokens": 10_000, "output_tokens": 1_000,
+                             "iterations": [["type": "message", "model": "claude-opus-5-5", "input_tokens": 10_000, "output_tokens": 0],
+                                            ["type": "fallback_message", "model": "claude-opus-4-8", "input_tokens": 10_000, "output_tokens": 1_000]]]
+        let u = client.usage(of: answered)
+        XCTAssertEqual(u.cost, 0.04 + 0.05 + 0.025, accuracy: 1e-9)
+        XCTAssertEqual(u.input, 20_000)
+    }
 }

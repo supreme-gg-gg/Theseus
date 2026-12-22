@@ -567,7 +567,7 @@ final class Session: ObservableObject {
 
     /// Notes what came of a check, and remembers a claim that was looked up properly but gave no card.
     private func checked(_ claim: String, _ outcome: CheckOutcome, evidence: [Evidence.Passage], atLine: Int) {
-        if outcome == .noCard || outcome == .dropped {
+        if outcome == .noCard || outcome == .dropped || outcome == .refused {
             checkedNoCard = Array((checkedNoCard + [claim]).suffix(Self.maxCheckedNoCard))
         }
         onEvent?(.checked(claim: claim, outcome: outcome, evidence: evidence, atLine: atLine))
@@ -642,7 +642,7 @@ final class Session: ObservableObject {
             defer { checkingClaim = nil }
             let outcome = try await check(claim, heardAt: heardAt, heardLine: heardLine, cfg)
             // It never got an answer: leave it for a tap.
-            if level.listsClaims, outcome == .unfinished || outcome == .fallbackModel {
+            if level.listsClaims, outcome == .unfinished {
                 list(claim, label: t.label, important: t.priority == "high", atLine: heardLine)
             }
             succeeded { researchState = .idle }
@@ -660,24 +660,25 @@ final class Session: ObservableObject {
         let model = cfg.cards()
         let found = await evidence(for: claim, cfg)
         cardCache.used(at: clock.now())
-        var res = try await timed("proactive") {
-            try await model.research(
-                system: Prompts.researchSystem(outline: meta.outline),
-                input: promptInput(Self.transcriptIntro,
-                                   task: Prompts.proactiveTask(claim: claim, fromLine: listed ? heardLine : nil, cards: cards, map: map,
-                                                               evidence: found.passages)),
-                maxSearches: cfg.profile.proactiveSearches, effort: Self.cardEffort,
-                maxTokens: ClaudeClient.checkMaxTokens)   // capped: each search adds a round of results to the input; keeps Balanced under $2/hour
+        var res: ResearchResult
+        do {
+            res = try await timed("proactive") {
+                try await model.research(
+                    system: Prompts.researchSystem(outline: meta.outline),
+                    input: promptInput(Self.transcriptIntro,
+                                       task: Prompts.proactiveTask(claim: claim, fromLine: listed ? heardLine : nil, cards: cards, map: map,
+                                                                   evidence: found.passages)),
+                    maxSearches: cfg.profile.proactiveSearches, effort: Self.cardEffort,
+                    maxTokens: ClaudeClient.checkMaxTokens,   // capped: each search adds a round of results to the input; keeps Balanced under $2/hour
+                    fallback: false)   // only the card model's own judgement becomes a card
+            }
+        } catch let e as LLMError where e.kind == .refusal {
+            checked(claim, .refused, evidence: found.passages, atLine: heardLine)   // asking again would be declined again
+            return .refused
         }
         record(res.usage, model: res.model)
         // Only pages it was shown a passage from, besides its own results: it can't cite one it never read.
         for p in found.passages { res.searchedURLs[HTTP.normalizeURL(p.url)] = p.title }
-        // A card written by a fallback model is not the card model's judgement: drop it.
-        if res.model != model.model {
-            NSLog("[Theseus] Dropped an unprompted card written by a fallback model")
-            checked(claim, .fallbackModel, evidence: found.passages, atLine: heardLine)
-            return .fallbackModel
-        }
         // The triage's map_node_id is a guess about the claim, not the card: only the card's own id badges the map.
         let (made, dropped) = Self.cards(from: res, origin: .proactive, question: nil, at: clock.now())
         if dropped > 0 { NSLog("[Theseus] Dropped %d unprompted card(s) that failed the accuracy rules", dropped) }
@@ -733,9 +734,9 @@ final class Session: ObservableObject {
                 }
                 switch outcome {
                 case .card: claims.removeAll { $0.id == id }
-                case .noCard, .dropped: if let i = claims.firstIndex(where: { $0.id == id }) { claims[i].noAnswer = true }
+                case .noCard, .dropped, .refused: if let i = claims.firstIndex(where: { $0.id == id }) { claims[i].noAnswer = true }
                 // It never got an answer, so it can be tapped again.
-                case .unfinished, .fallbackModel: reportError("That check didn't finish. Try it again.")
+                case .unfinished: reportError("That check didn't finish. Try it again.")
                 }
                 saveClaims()
             } catch {
@@ -782,7 +783,7 @@ final class Session: ObservableObject {
                     try await model.research(
                         system: Prompts.researchSystem(outline: meta.outline),
                         input: promptInput("Full transcript of the discussion so far:", task: task),
-                        maxSearches: config.profile.askSearches, effort: .medium)
+                        maxSearches: config.profile.askSearches, effort: .medium, fallback: true)
                 }
                 record(res.usage, model: res.model)
                 var made = Self.cards(from: res, origin: .direct, question: item.question, at: clock.now()).cards.prefix(2).map { $0 }
@@ -1077,18 +1078,14 @@ final class Session: ObservableObject {
                 try await model.structured(
                     system: Prompts.reasoningSystem(outline: meta.outline),
                     input: windowInput("The discussion so far:", task: Prompts.reasoningTask(flag: flag, notes: notes, map: map), words: 1200),
-                    schema: Prompts.reasoningSchema, effort: .medium)
+                    schema: Prompts.reasoningSchema, effort: .medium, fallback: false)   // as for cards: only this model's judgement is shown
             }
             record(u, model: answeredBy)
             reasoningUsage = reasoningUsage + u
             guard let dto = try? JSONDecoder().decode(ReasoningNoteDTO.self, from: data) else {
                 throw LLMError(kind: .format, message: "The reasoning note came back as invalid JSON.")
             }
-            // As with cards, a fallback model's judgement isn't shown.
-            let outcome = answeredBy == model.model
-                ? ReasoningRules.note(from: dto, lines: lines, existing: notes, at: clock.now())
-                : .dropped("written by a fallback model")
-            switch outcome {
+            switch ReasoningRules.note(from: dto, lines: lines, existing: notes, at: clock.now()) {
             case .note(var note):
                 let node = note.mapNodeId.map { map.aliases?[$0] ?? $0 }
                 note.mapNodeId = node.flatMap { $0 != map.rootId && map.node($0) != nil ? $0 : nil }
@@ -1295,7 +1292,7 @@ final class ScaledClock: SessionClock {
 /// What came of looking up a claim for an unprompted card.
 enum CheckOutcome: String {
     case card, noCard = "no card", dropped = "dropped by the accuracy rules"
-    case unfinished, fallbackModel = "written by a fallback model"
+    case refused = "declined by the card model", unfinished
 }
 
 enum EngineEvent {
