@@ -14,15 +14,15 @@ struct LiveView: View {
 
     var body: some View {
         NavigationStack {
-            ScrollView {
+            ScrollViewReader { scroll in ScrollView {
                 VStack(alignment: .leading, spacing: Space.large) {
                     if let banner { BannerView(text: banner.text, symbol: banner.symbol) }
                     CurrentTopicPanel(map: session.map, lines: session.lines.count, flagged: flagged) { openTopic = $0 }
-                    cardsSection
+                    cardsSection(scroll)
                     topicsSection
                 }
                 .padding(Space.large)
-            }
+            } }
             .background(Color(.systemGroupedBackground))
             .scrollEdgeEffectStyle(.hard, for: .bottom)   // cards scroll under Ask without showing through its words
             .safeAreaBar(edge: .bottom) { AskBar(session: session, typing: $typing) }
@@ -70,20 +70,36 @@ struct LiveView: View {
         StackItem.merged(session.cards.filter { !$0.dismissed }, session.notes.filter { !$0.dismissed })
     }
 
+    private var emptyHint: String {
+        switch session.meta.proactivity {
+        case .off: return "Cards are off. Hold the button below to ask a question."
+        case .quiet: return "Claims worth checking are listed here. Tap Check to look one up."
+        case .balanced, .eager: return "Cards appear here when something said is worth checking."
+        }
+    }
+
     /// Points with a reasoning note.
     private var flagged: Set<String> { Set(session.notes.byNode(session.map).keys) }
 
-    @ViewBuilder private var cardsSection: some View {
+    @ViewBuilder private func cardsSection(_ scroll: ScrollViewProxy) -> some View {
         let cards = visibleCards
+        let noCards = cards.isEmpty && session.pendingQuestions.isEmpty && session.checkingClaim == nil
         VStack(alignment: .leading, spacing: Space.medium) {
-            SectionLabel(text: "Cards")
+            // With claims to check and no cards yet, the list has its own heading.
+            if !noCards || session.claims.isEmpty {
+                HStack {
+                    SectionLabel(text: "Cards")
+                    Spacer()
+                    ClaimCountButton(session: session, scroll: scroll)
+                        .font(.subheadline)
+                        .padding(.vertical, -Space.medium)   // a finger-sized target without a taller heading
+                }
+            }
             ForEach(session.pendingQuestions, id: \.self) { q in PendingCard(title: WorkStatus.answering.rawValue, text: q) }
             if let claim = session.checkingClaim { PendingCard(title: WorkStatus.researching.rawValue, text: claim) }
-            if cards.isEmpty && session.pendingQuestions.isEmpty && session.checkingClaim == nil {
+            if noCards && session.claims.isEmpty {
                 VStack(alignment: .leading, spacing: Space.small) {
-                    Text(session.meta.proactivity == .off
-                         ? "Cards are off. Hold the button below to ask a question."
-                         : "Cards appear here when something said is worth checking.")
+                    Text(emptyHint)
                     Text("\(app.isListening ? PhoneAudio.inputName.map { "Listening with \($0). " } ?? "" : "")Only text is kept, never audio.")
                         .font(.footnote)
                 }
@@ -105,6 +121,7 @@ struct LiveView: View {
                 }
                     .transition(.move(edge: .top).combined(with: .opacity))
             }
+            ClaimList(session: session)
         }
         .animation(.unlessReduced(reduceMotion, .snappy), value: cards.map(\.id))
     }

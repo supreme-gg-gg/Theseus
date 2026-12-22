@@ -59,7 +59,7 @@ struct SettingsView: View {
                         ForEach(CardFrequency.allCases) { Text($0.title).tag($0.rawValue) }
                     }
                 } footer: {
-                    Text("Balanced: at most one card every 45 seconds. Quiet: fewer. Off: only answers to questions you ask.")
+                    Text("Balanced: checks up to 12 claims an hour on its own and lists the rest for you to check. Quiet: only lists them. Off: only answers to questions you ask.")
                 }
 
                 if let last = app.library.first(where: { $0.costUSD != nil }), let cost = last.costUSD {

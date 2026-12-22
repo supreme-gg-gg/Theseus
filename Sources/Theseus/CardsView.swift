@@ -24,52 +24,56 @@ struct CardsColumn: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            PanelHeader {
-                Text("Cards")
-                CardFrequencyPicker(session: session)
-                    .labelsHidden()
-                    .buttonStyle(.borderless)
-                    .fixedSize()
-            } controls: {
-                if !session.cards.isEmpty || !session.notes.isEmpty {
-                    Button { showHistory.toggle() } label: {
-                        Label("All Cards", systemImage: "clock.arrow.circlepath").labelStyle(.iconOnly)
-                    }
-                    .buttonStyle(.borderless)
-                    .help("All cards and notes (\(session.cards.count + session.notes.count))")
-                    .popover(isPresented: $showHistory, arrowEdge: .bottom) { CardHistory(session: session) }
-                }
-            }
-            ScrollView {
-                VStack(spacing: Space.medium) {
-                    ForEach(session.pendingQuestions, id: \.self) { q in PendingCard(title: WorkStatus.answering.rawValue, text: q) }
-                    if let claim = session.checkingClaim { PendingCard(title: WorkStatus.researching.rawValue, text: claim) }
-                    ForEach(visible) { item in
-                        Group {
-                            switch item {
-                            case .card(let card): CardView(card: card, session: session)
-                            case .note(let note):
-                                ReasoningNoteView(note: note, name: session.displayName) { session.dismissNote(note.id) }
-                            }
+        ScrollViewReader { scroll in
+            VStack(alignment: .leading, spacing: 0) {
+                PanelHeader {
+                    Text("Cards")
+                    CardFrequencyPicker(session: session)
+                        .labelsHidden()
+                        .buttonStyle(.borderless)
+                        .fixedSize()
+                } controls: {
+                    ClaimCountButton(session: session, scroll: scroll)
+                    if !session.cards.isEmpty || !session.notes.isEmpty {
+                        Button { showHistory.toggle() } label: {
+                            Label("All Cards", systemImage: "clock.arrow.circlepath").labelStyle(.iconOnly)
                         }
-                            .transition(.asymmetric(insertion: .move(edge: .top).combined(with: .opacity), removal: .opacity))
-                    }
-                    if visible.isEmpty && session.pendingQuestions.isEmpty && session.checkingClaim == nil {
-                        EmptyCardsHint()
+                        .buttonStyle(.borderless)
+                        .help("All cards and notes (\(session.cards.count + session.notes.count))")
+                        .popover(isPresented: $showHistory, arrowEdge: .bottom) { CardHistory(session: session) }
                     }
                 }
-                .padding(Space.medium)
-                .animation(.unlessReduced(reduceMotion, .spring(duration: 0.35)), value: visible.map(\.id))
+                ScrollView {
+                    VStack(spacing: Space.medium) {
+                        ForEach(session.pendingQuestions, id: \.self) { q in PendingCard(title: WorkStatus.answering.rawValue, text: q) }
+                        if let claim = session.checkingClaim { PendingCard(title: WorkStatus.researching.rawValue, text: claim) }
+                        ForEach(visible) { item in
+                            Group {
+                                switch item {
+                                case .card(let card): CardView(card: card, session: session)
+                                case .note(let note):
+                                    ReasoningNoteView(note: note, name: session.displayName) { session.dismissNote(note.id) }
+                                }
+                            }
+                                .transition(.asymmetric(insertion: .move(edge: .top).combined(with: .opacity), removal: .opacity))
+                        }
+                        if visible.isEmpty && session.pendingQuestions.isEmpty && session.checkingClaim == nil && session.claims.isEmpty {
+                            EmptyCardsHint()
+                        }
+                        ClaimList(session: session)
+                    }
+                    .padding(Space.medium)
+                    .animation(.unlessReduced(reduceMotion, .spring(duration: 0.35)), value: visible.map(\.id))
+                }
+                Divider()
+                AskRow(session: session, transcriber: transcriber)
             }
-            Divider()
-            AskRow(session: session, transcriber: transcriber)
         }
         .background(Color(nsColor: .windowBackgroundColor))
     }
 }
 
-/// How often unprompted cards appear: in the Cards header and the Session menu.
+/// How much is checked without being asked: in the Cards header and the Session menu.
 struct CardFrequencyPicker: View {
     @ObservedObject var session: Session
     var body: some View {
@@ -77,7 +81,7 @@ struct CardFrequencyPicker: View {
             ForEach(Proactivity.allCases) { Text($0.title).tag($0) }
         }
         .pickerStyle(.menu)
-        .help("How often Theseus shows cards on its own. Eager also points out gaps in reasoning. Direct questions always work.")
+        .help("How much Theseus checks on its own. Quiet lists claims for you to check. Balanced checks up to 12 an hour and lists the rest. Eager checks nearly everything and points out gaps in reasoning. Direct questions always work.")
     }
 }
 

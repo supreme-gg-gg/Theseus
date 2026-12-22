@@ -48,8 +48,14 @@ struct ClaudeClient: Sendable {
 
     // MARK: Research (web search + show_cards)
 
-    func research(system: String, input: PromptInput, maxSearches: Int, effort: Effort) async throws -> ResearchResult {
-        let request = researchBody(system: system, input: input, maxSearches: maxSearches, effort: effort)
+    /// A normal check writes at most about 800 tokens. Now and then a reply runs away and fills whatever limit it is
+    /// given: two of 24 checks did on Dec 22, at about 37 cents and 108 s each, for no card.
+    static let checkMaxTokens = 3000
+
+    /// `maxTokens`: a reply cut off there counts as unfinished.
+    func research(system: String, input: PromptInput, maxSearches: Int, effort: Effort, maxTokens: Int = 16000) async throws -> ResearchResult {
+        var request = researchBody(system: system, input: input, maxSearches: maxSearches, effort: effort)
+        request["max_tokens"] = maxTokens
         var messages = request["messages"] as? [[String: Any]] ?? []
         var searched: [String: String] = [:]
         var usage = Usage()
@@ -74,6 +80,8 @@ struct ClaudeClient: Sendable {
             let stop = response["stop_reason"] as? String
             if stop == "refusal" { throw ClaudeError(kind: .refusal, message: "Claude declined this request.") }
 
+            if stop == "max_tokens" { break }   // a show_cards call in it is only half there
+
             if let call = content.first(where: { ($0["type"] as? String) == "tool_use" && ($0["name"] as? String) == "show_cards" }),
                let input = call["input"] {
                 let data = try? JSONSerialization.data(withJSONObject: input)
@@ -83,7 +91,7 @@ struct ClaudeClient: Sendable {
                 messages.append(["role": "assistant", "content": content])
                 continue
             }
-            break   // max_tokens, or the turn ended without calling show_cards
+            break   // the turn ended without calling show_cards
         }
         return ResearchResult(cardsJSON: nil, searchedURLs: searched, usage: usage, finished: false, model: served)
     }

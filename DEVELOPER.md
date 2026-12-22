@@ -187,7 +187,7 @@ The map and card design is in [docs/design.md](docs/design.md).
 | `PromptText.swift`, `Prompts.swift` | All prompt text, the `show_cards` tool and the map schemas. **Edit these to change behaviour.** |
 | `Reasoning.swift` | Reasoning notes: the type, the rules that drop a note, the prompts and schema. |
 | `MapEngine.swift` | Applies map edits, merges, splits, folds and aliases. |
-| `Models.swift` | Data types, proactivity pacing, map limits. |
+| `Models.swift` | Data types, what each card level checks, map limits. |
 | `ModelProvider.swift` | Model choice, engine settings, the Mac and short-chat profiles (`EngineProfile`), pricing, `.env` loading. |
 | `ClaudeClient.swift` | Claude HTTP client: search, cards, JSON output, caching, retries, credentials. |
 | `Transcriber.swift` | Mic and audio files through SpeechAnalyzer, one recognizer per mic channel, utterance and sentence splitting, audio replay. |

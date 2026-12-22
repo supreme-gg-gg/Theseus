@@ -69,6 +69,10 @@ The card rules in `Session.cards(from:…)` are the accuracy gate:
 - An unprompted card is dropped if it is low confidence, has no detail, or says "disputed" without high confidence. One written by a fallback model is dropped too.
 - An answer to a direct question always shows, marked "Couldn't verify: treat with care" when confidence is low. If the search ran out before an answer, it shows "Couldn't finish this one".
 
+Whether a picked claim is checked at once depends on the level (`Proactivity.checksNow`). On Quiet, and on Balanced once its 2 checks per 10 minutes are used, it goes to the **Worth Checking** list instead; pressing **Check** there runs the same check through the same rules (`Session.checkListed`).
+
+A check's reply is limited to 3,000 tokens (`ClaudeClient.checkMaxTokens`). A normal one is under 1,000, but now and then one runs away until it hits the limit, and gives no card.
+
 Asked questions skip triage and use more searches (3 on the Mac, 2 on the phone). At most 2 run at once; the rest wait their turn.
 
 ## How the map keeps up
@@ -113,6 +117,7 @@ Each session is a folder: `~/Documents/Theseus Sessions/<id>/` on the Mac, and t
 | `meta.json` | Title, start time, outline, card frequency, speaker names |
 | `transcript.jsonl` | One line per utterance: time, text, speaker, and whether it was a question |
 | `cards.json` | Every card, with its verdict, confidence, sources and the line it came from |
+| `claims.json` | Claims left to check (Quiet, Balanced) and whether a check found no clear answer |
 | `map.json` | The argument map, including folded nodes and aliases |
 | `map-edits.jsonl` | Every map change, with the node before and after |
 | `usage.json` | Tokens and cost per model |

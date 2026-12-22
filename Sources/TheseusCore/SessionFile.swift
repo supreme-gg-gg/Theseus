@@ -29,6 +29,8 @@ struct SessionFile: Codable {
     var mapEdits: String
     /// Reasoning notes (notes.json), dismissed ones included. Files from before they existed don't have it.
     var notes: [ReasoningNote]? = nil
+    /// Claims left to check (claims.json). Files from before they existed don't have it.
+    var claims: [ListedClaim]? = nil
 
     enum Problem: LocalizedError, Equatable {
         case notASession, newerVersion, damaged, empty, couldNotSave
@@ -80,6 +82,7 @@ extension SessionFile {
         usage = Files.readJSON(dir.appendingPathComponent("usage.json"), as: [String: Usage].self) ?? [:]
         mapEdits = (try? String(contentsOf: dir.appendingPathComponent("map-edits.jsonl"), encoding: .utf8)) ?? ""
         notes = Files.readJSON(dir.appendingPathComponent("notes.json"), as: [ReasoningNote].self)
+        claims = Files.readJSON(dir.appendingPathComponent("claims.json"), as: [ListedClaim].self)
         guard !lines.isEmpty else { throw Problem.empty }
     }
 
@@ -96,6 +99,7 @@ extension SessionFile {
         return put(jsonl, "transcript.jsonl") && put(mapEdits, "map-edits.jsonl")
             && Files.writeJSON(cards, to: dir.appendingPathComponent("cards.json"))
             && (notes.map { Files.writeJSON($0, to: dir.appendingPathComponent("notes.json")) } ?? true)
+            && (claims.map { Files.writeJSON($0, to: dir.appendingPathComponent("claims.json")) } ?? true)
             && Files.writeJSON(map, to: dir.appendingPathComponent("map.json"))
             && Files.writeJSON(usage, to: dir.appendingPathComponent("usage.json"))
             && Files.writeJSON(meta, to: dir.appendingPathComponent("meta.json"))

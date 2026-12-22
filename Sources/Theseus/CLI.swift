@@ -320,6 +320,9 @@ final class RunRecorder {
                 obj["evidence"] = evidence.map { ["url": $0.url, "title": $0.title, "date": $0.date, "passage": $0.passage] }
             }
             checks.append((claim, outcome, line))
+        case .listed(let c, let important, let line):
+            obj["type"] = "listed"; obj["line"] = line; obj["label"] = c.label; obj["claim"] = c.text; obj["important"] = important
+            if !quiet { print("  L\(line) LISTED \(c.label)") }
         case .card(let c, let line):
             obj["type"] = "card"; obj["line"] = line; obj["origin"] = c.origin.rawValue; obj["kind"] = c.kind.rawValue
             obj["headline"] = c.headline; obj["detail"] = c.detail; obj["about"] = c.about
@@ -387,6 +390,10 @@ final class RunRecorder {
         if !without.isEmpty {
             md += "\nLooked up without a card (\(without.count) of \(checks.count) checks):\n\n"
             for c in without { md += "- L\(c.line) \(c.claim) (\(c.outcome.rawValue))\n" }
+        }
+        if !session.claims.isEmpty {
+            md += "\n## Claims left to check (\(session.claims.count))\n\n"
+            for c in session.claims { md += "- L\(c.line) \(c.label) (\(c.text))\n" }
         }
         md += "\n## Reasoning notes (\(session.notes.count))\n\n"
         if session.notes.isEmpty { md += "_None._\n" }

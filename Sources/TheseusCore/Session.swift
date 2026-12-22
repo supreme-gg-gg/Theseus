@@ -31,6 +31,10 @@ final class Session: ObservableObject {
     /// The claim being researched for an unprompted card, from triage, until the card lands or is dropped.
     /// The phone shows it as a placeholder so the stack reacts within seconds (never as a card: it isn't checked yet).
     @Published private(set) var checkingClaim: String?
+    /// Claims worth checking that Theseus left for you (Quiet, Balanced). None of them has been checked.
+    @Published private(set) var claims: [ListedClaim] = []
+    /// The ids of listed claims you asked to have checked, in order, until each gives a card or nothing.
+    @Published private(set) var checkingListed: [String] = []
     /// What the reasoning-note calls cost in this run (part of `usage`), for the run report.
     private(set) var reasoningUsage = Usage()
 
@@ -53,6 +57,8 @@ final class Session: ObservableObject {
     /// Claims that were looked up and gave no card, so triage doesn't pick them again.
     private(set) var checkedNoCard: [String] = []
     static let maxCheckedNoCard = 20
+    /// When Theseus made a check of its own, for Balanced's limit.
+    private var ownChecks: [Date] = []
     private var cardCache = CacheKeepAlive()
     private var cacheRefreshInFlight = false
 
@@ -188,6 +194,7 @@ final class Session: ObservableObject {
             for i in s.cards.indices { s.cards[i].dismissed = false }
         }
         s.notes = s.loadSaved([ReasoningNote].self, "notes.json") ?? []   // dismissed notes stay dismissed: someone chose to
+        s.claims = s.loadSaved([ListedClaim].self, "claims.json") ?? []
         s.map = s.loadSaved(ArgumentMap.self, "map.json") ?? ArgumentMap()
         s.usageByModel = s.loadSaved([String: Usage].self, "usage.json") ?? [:]
         s.usage = s.usageByModel.values.reduce(Usage(), +)
@@ -367,7 +374,8 @@ final class Session: ObservableObject {
     // MARK: Scheduler
 
     /// True while any model call is running or queued.
-    var isBusy: Bool { researchInFlight || mapInFlight || reasoningInFlight || cacheRefreshInFlight || !pendingQuestions.isEmpty }
+    var isBusy: Bool { researchInFlight || mapInFlight || reasoningInFlight || cacheRefreshInFlight
+        || !pendingQuestions.isEmpty || !checkingListed.isEmpty }
 
     /// Run the scheduler once: expire cards, then start a proactive check or a map refresh if due.
     func tick() {
@@ -582,13 +590,16 @@ final class Session: ObservableObject {
 
     private func proactive() async {
         defer { researchInFlight = false }
-        guard meta.proactivity != .off else { return }
+        let level = meta.proactivity
+        guard level != .off else { return }
         let now = clock.now()
         lastResearchAt = now
-        // Card budget: no more unprompted cards in this 10-minute window, so don't spend on looking. The new
-        // lines stay unread until the budget allows a check.
-        let recent = cards.filter { $0.origin == .proactive && now.timeIntervalSince($0.createdAt) < 600 }.count
-        guard recent < meta.proactivity.cardsPer10Min else { pendingHedge = nil; return }
+        // Eager's card budget: no more unprompted cards in this 10-minute window, so don't spend on looking. The new
+        // lines stay unread until the budget allows a check. The other levels go on looking, and list what they find.
+        if level == .eager {
+            let recent = cards.filter { $0.origin == .proactive && now.timeIntervalSince($0.createdAt) < 600 }.count
+            guard recent < Proactivity.eagerCardsPer10Min else { pendingHedge = nil; return }
+        }
         let hedge = pendingHedge
         pendingHedge = nil
         // Only the last ~2 minutes are worth checking: after a long wait, older claims are stale.
@@ -607,6 +618,7 @@ final class Session: ObservableObject {
                     system: Prompts.triageSystem(outline: meta.outline),
                     input: promptInput(Self.transcriptIntro,
                                        task: Prompts.triageTask(newLines: newLines, cards: cards, checkedNoCard: checkedNoCard,
+                                                                listed: claims.suffix(Self.maxListedInPrompt).map(\.text),
                                                                 map: map, hedge: hedge)),
                     schema: Prompts.triageSchema, effort: .low)
             }
@@ -616,47 +628,128 @@ final class Session: ObservableObject {
                 succeeded { researchState = .idle }
                 return
             }
-            // 2. Research on the card model (Opus on the Mac), with web search.
+            // 2. Check it now, or list it for a tap: that's where the levels differ.
+            ownChecks.removeAll { now.timeIntervalSince($0) >= 600 }
+            guard level.checksNow(important: t.priority == "high", recentChecks: ownChecks.count) else {
+                list(claim, label: t.label, important: t.priority == "high", atLine: heardLine)
+                succeeded { researchState = .idle }
+                return
+            }
+            ownChecks.append(now)
             // Only now is something being researched: triage alone is part of listening, and mostly finds nothing.
             researchState = .working
             checkingClaim = claim
             defer { checkingClaim = nil }
-            let model = cfg.cards()
-            let found = await evidence(for: claim, cfg)
-            cardCache.used(at: clock.now())
-            var res = try await timed("proactive") {
-                try await model.research(
-                    system: Prompts.researchSystem(outline: meta.outline),
-                    input: promptInput(Self.transcriptIntro,
-                                       task: Prompts.proactiveTask(claim: claim, cards: cards, map: map, evidence: found.passages)),
-                    maxSearches: cfg.profile.proactiveSearches, effort: Self.cardEffort)   // capped: each search adds a round of results to the input; keeps Balanced under $2/hour
+            let outcome = try await check(claim, heardAt: heardAt, heardLine: heardLine, cfg)
+            // It never got an answer: leave it for a tap.
+            if level.listsClaims, outcome == .unfinished || outcome == .fallbackModel {
+                list(claim, label: t.label, important: t.priority == "high", atLine: heardLine)
             }
-            record(res.usage, model: res.model)
-            // Only pages it was shown a passage from, besides its own results: it can't cite one it never read.
-            for p in found.passages { res.searchedURLs[HTTP.normalizeURL(p.url)] = p.title }
-            // A card written by a fallback model is not the card model's judgement: drop it.
-            if res.model != model.model {
-                NSLog("[Theseus] Dropped an unprompted card written by a fallback model")
-                checked(claim, .fallbackModel, evidence: found.passages, atLine: heardLine)
-                succeeded { researchState = .idle }
-                return
-            }
-            // The triage's map_node_id is a guess about the claim, not the card: only the card's own id badges the map.
-            let (made, dropped) = Self.cards(from: res, origin: .proactive, question: nil, at: clock.now())
-            if dropped > 0 { NSLog("[Theseus] Dropped %d unprompted card(s) that failed the accuracy rules", dropped) }
-            for var card in made.prefix(1) {
-                card.latency = clock.now().timeIntervalSince(heardAt)
-                card.line = heardLine
-                add(card)
-            }
-            checked(claim, !made.isEmpty ? .card : dropped > 0 ? .dropped : res.finished ? .noCard : .unfinished,
-                    evidence: found.passages, atLine: heardLine)
             succeeded { researchState = .idle }
         } catch {
             // A cut-off triage looked at nothing: let the next tick look at these lines again.
             if (error as? LLMError)?.kind == .cutOff, lastResearchLine == heardLine { lastResearchLine = from }
             failed(error) { researchState = .error }
         }
+    }
+
+    /// Researches one claim on the card model, with web search, and adds the card if it passes the accuracy rules.
+    /// The same for a claim Theseus picked and one you tapped. `heardAt`: when the wait for the card began.
+    /// `listed`: it was picked at `heardLine`, maybe long ago, rather than from what was just said.
+    private func check(_ claim: String, heardAt: Date, heardLine: Int, listed: Bool = false, _ cfg: EngineConfig) async throws -> CheckOutcome {
+        let model = cfg.cards()
+        let found = await evidence(for: claim, cfg)
+        cardCache.used(at: clock.now())
+        var res = try await timed("proactive") {
+            try await model.research(
+                system: Prompts.researchSystem(outline: meta.outline),
+                input: promptInput(Self.transcriptIntro,
+                                   task: Prompts.proactiveTask(claim: claim, fromLine: listed ? heardLine : nil, cards: cards, map: map,
+                                                               evidence: found.passages)),
+                maxSearches: cfg.profile.proactiveSearches, effort: Self.cardEffort,
+                maxTokens: ClaudeClient.checkMaxTokens)   // capped: each search adds a round of results to the input; keeps Balanced under $2/hour
+        }
+        record(res.usage, model: res.model)
+        // Only pages it was shown a passage from, besides its own results: it can't cite one it never read.
+        for p in found.passages { res.searchedURLs[HTTP.normalizeURL(p.url)] = p.title }
+        // A card written by a fallback model is not the card model's judgement: drop it.
+        if res.model != model.model {
+            NSLog("[Theseus] Dropped an unprompted card written by a fallback model")
+            checked(claim, .fallbackModel, evidence: found.passages, atLine: heardLine)
+            return .fallbackModel
+        }
+        // The triage's map_node_id is a guess about the claim, not the card: only the card's own id badges the map.
+        let (made, dropped) = Self.cards(from: res, origin: .proactive, question: nil, at: clock.now())
+        if dropped > 0 { NSLog("[Theseus] Dropped %d unprompted card(s) that failed the accuracy rules", dropped) }
+        for var card in made.prefix(1) {
+            card.latency = clock.now().timeIntervalSince(heardAt)
+            card.line = heardLine
+            add(card)
+        }
+        let outcome: CheckOutcome = !made.isEmpty ? .card : dropped > 0 ? .dropped : res.finished ? .noCard : .unfinished
+        checked(claim, outcome, evidence: found.passages, atLine: heardLine)
+        return outcome
+    }
+
+    // MARK: Listed claims
+
+    /// Triage is told about this many of the latest listed claims, so it doesn't pick them again.
+    private static let maxListedInPrompt = 20
+    /// At most this many tapped claims are checked at once; later ones wait their turn.
+    static let maxListedInFlight = 2
+    private var listedRunning = 0
+    /// Tests: what checking a listed claim comes to, instead of researching it.
+    var checkOverride: ((String) async -> CheckOutcome)?
+
+    func list(_ claim: String, label: String? = nil, important: Bool, atLine line: Int) {
+        let short = (label ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        let listed = ListedClaim(label: short.isEmpty ? claim : short, text: claim, line: line, at: clock.now())
+        claims.append(listed)
+        saveClaims()
+        onEvent?(.listed(listed, important: important, atLine: line))
+    }
+
+    /// You asked for a listed claim to be checked. It leaves the list when a card comes of it.
+    func checkListed(_ id: String) {
+        guard claims.contains(where: { $0.id == id && !$0.noAnswer }), !checkingListed.contains(id) else { return }
+        checkingListed.append(id)
+        if listedRunning < Self.maxListedInFlight { runListed(id) }
+    }
+
+    func removeListed(_ id: String) {
+        guard !checkingListed.contains(id) else { return }
+        claims.removeAll { $0.id == id }
+        saveClaims()
+    }
+
+    private func runListed(_ id: String) {
+        guard let claim = claims.first(where: { $0.id == id }) else { return }
+        listedRunning += 1
+        Task {
+            do {
+                let outcome: CheckOutcome
+                if let checkOverride { outcome = await checkOverride(claim.text) } else {
+                    outcome = try await check(claim.text, heardAt: clock.now(), heardLine: claim.line, listed: true, config)
+                }
+                switch outcome {
+                case .card: claims.removeAll { $0.id == id }
+                case .noCard, .dropped: if let i = claims.firstIndex(where: { $0.id == id }) { claims[i].noAnswer = true }
+                // It never got an answer, so it can be tapped again.
+                case .unfinished, .fallbackModel: reportError("That check didn't finish. Try it again.")
+                }
+                saveClaims()
+            } catch {
+                failed(error) {}
+            }
+            listedRunning -= 1
+            checkingListed.removeAll { $0 == id }
+            startNextListed()
+        }
+    }
+
+    /// The first `listedRunning` ids are running; the next one waits.
+    private func startNextListed() {
+        if listedRunning < Self.maxListedInFlight, checkingListed.count > listedRunning { runListed(checkingListed[listedRunning]) }
     }
 
     /// At most this many questions are researched at once; later ones wait their turn.
@@ -1141,6 +1234,7 @@ final class Session: ObservableObject {
     func saveMeta() { saved(Files.writeJSON(meta, to: dir.appendingPathComponent("meta.json")), "the session"); saveSummary() }
     private func saveCards() { saved(Files.writeJSON(cards, to: dir.appendingPathComponent("cards.json")), "the cards"); saveSummary() }
     private func saveNotes() { saved(Files.writeJSON(notes, to: dir.appendingPathComponent("notes.json")), "the reasoning notes"); saveSummary() }
+    private func saveClaims() { saved(Files.writeJSON(claims, to: dir.appendingPathComponent("claims.json")), "the claims to check") }
     private func saveMap() { saved(Files.writeJSON(map, to: dir.appendingPathComponent("map.json")), "the map"); saveSummary() }
     /// The session list's entry (summary.json): title, length, topics, card count.
     private func saveSummary() {
@@ -1195,6 +1289,8 @@ enum CheckOutcome: String {
 enum EngineEvent {
     /// `evidence`: the passages the cheap model found, when it did the searching.
     case checked(claim: String, outcome: CheckOutcome, evidence: [Evidence.Passage], atLine: Int)
+    /// A claim was left for a tap instead of being checked.
+    case listed(ListedClaim, important: Bool, atLine: Int)
     case line(TranscriptLine)
     case callStarted(kind: String, atLine: Int)
     case callFinished(kind: String, atLine: Int, seconds: Double, error: String?)
@@ -1235,7 +1331,11 @@ extension Session {
     func playbackMap(_ m: ArgumentMap) { map = m }
 
     /// Screenshots: shows the session as if this were being researched. Nothing is sent.
-    func playbackResearching(_ claim: String) { checkingClaim = claim; researchState = .working }
+    func playbackResearching(_ claim: String) {
+        checkingClaim = claim
+        researchState = .working
+        if let listed = claims.last { checkingListed = [listed.id] }
+    }
 }
 
 extension ArgumentMap {

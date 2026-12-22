@@ -82,3 +82,127 @@ final class EvidenceTests: XCTestCase {
         XCTAssertFalse(without.contains("search_results"))
     }
 }
+
+/// The levels: what is checked without being asked, and what is left for a tap.
+final class CardLevelTests: XCTestCase {
+    func testWhatEachLevelChecksOnItsOwn() {
+        for important in [true, false] {
+            XCTAssertFalse(Proactivity.off.checksNow(important: important, recentChecks: 0))
+            XCTAssertFalse(Proactivity.quiet.checksNow(important: important, recentChecks: 0))
+            XCTAssertTrue(Proactivity.eager.checksNow(important: important, recentChecks: 50))
+            XCTAssertTrue(Proactivity.balanced.checksNow(important: important, recentChecks: 0))
+            XCTAssertFalse(Proactivity.balanced.checksNow(important: important, recentChecks: 2))
+        }
+        // The second check in 10 minutes is kept for something disputed or important.
+        XCTAssertTrue(Proactivity.balanced.checksNow(important: true, recentChecks: 1))
+        XCTAssertFalse(Proactivity.balanced.checksNow(important: false, recentChecks: 1))
+        XCTAssertEqual(Proactivity.balancedChecksPer10Min * 6, 12)
+    }
+
+    func testOnlyQuietAndBalancedListClaims() {
+        XCTAssertEqual(Proactivity.allCases.filter(\.listsClaims), [.quiet, .balanced])
+    }
+
+    func testTriageSeesListedClaims() {
+        let task = Prompts.triageTask(newLines: "L9 hi", cards: [], listed: ["Rents doubled in 2021."], map: ArgumentMap(), hedge: nil)
+        XCTAssertTrue(task.contains("<already_noted_for_later>\n- Rents doubled in 2021.\n"))
+        XCTAssertFalse(Prompts.triageTask(newLines: "L9 hi", cards: [], map: ArgumentMap(), hedge: nil).contains("already_noted"))
+    }
+
+    func testATappedClaimSaysWhereItCameFrom() {
+        let tapped = Prompts.proactiveTask(claim: "It was 20%.", fromLine: 12, cards: [], map: ArgumentMap())
+        XCTAssertTrue(tapped.contains("flagged this from around line L12 of the conversation"))
+        let own = Prompts.proactiveTask(claim: "It was 20%.", cards: [], map: ArgumentMap())
+        XCTAssertTrue(own.contains("flagged this from the latest part of the conversation"))
+    }
+}
+
+/// The list of unchecked claims: tapping one, what comes of it, and keeping the list with the session.
+@MainActor
+final class ListedClaimTests: XCTestCase {
+    private var dir: URL!
+
+    override func setUp() async throws {
+        dir = FileManager.default.temporaryDirectory.appendingPathComponent("theseus-claims-\(UUID().uuidString)")
+    }
+    override func tearDown() async throws { try? FileManager.default.removeItem(at: dir) }
+
+    private func session(_ claims: [String]) -> Session {
+        let s = Session.create(title: "t", dir: dir, clock: ManualClock())
+        for (i, c) in claims.enumerated() { s.list(c, important: false, atLine: i + 1) }
+        return s
+    }
+
+    private func settle(_ s: Session) async {
+        for _ in 0..<200 where s.isBusy { try? await Task.sleep(for: .milliseconds(5)) }
+        XCTAssertFalse(s.isBusy)
+    }
+
+    func testACardTakesTheClaimOffTheList() async {
+        let s = session(["a", "b"])
+        s.checkOverride = { _ in .card }
+        s.checkListed(s.claims[0].id)
+        XCTAssertTrue(s.isBusy)
+        await settle(s)
+        XCTAssertEqual(s.claims.map(\.text), ["b"])
+    }
+
+    func testNoClearAnswerStaysAndIsntCheckedAgain() async {
+        let s = session(["a"])
+        var calls = 0
+        s.checkOverride = { _ in calls += 1; return .noCard }
+        s.checkListed(s.claims[0].id)
+        await settle(s)
+        XCTAssertTrue(s.claims[0].noAnswer)
+        s.checkListed(s.claims[0].id)
+        XCTAssertFalse(s.isBusy)
+        XCTAssertEqual(calls, 1)
+        s.removeListed(s.claims[0].id)
+        XCTAssertTrue(s.claims.isEmpty)
+    }
+
+    func testAnUnfinishedCheckCanBeTappedAgain() async {
+        let s = session(["a"])
+        s.checkOverride = { _ in .unfinished }
+        s.checkListed(s.claims[0].id)
+        await settle(s)
+        XCTAssertFalse(s.claims[0].noAnswer)
+        XCTAssertNotNil(s.lastError)
+    }
+
+    func testManyTapsAreCheckedTwoAtATimeAndAllFinish() async {
+        let s = session(["a", "b", "c", "d", "e"])
+        var running = 0, most = 0, done = 0
+        s.checkOverride = { _ in
+            running += 1; most = max(most, running)
+            try? await Task.sleep(for: .milliseconds(10))
+            running -= 1; done += 1
+            return .card
+        }
+        for c in s.claims { s.checkListed(c.id); s.checkListed(c.id) }
+        await settle(s)
+        XCTAssertEqual(done, 5)
+        XCTAssertEqual(most, Session.maxListedInFlight)
+        XCTAssertTrue(s.claims.isEmpty)
+    }
+
+    func testTheListShowsTheShortWordingAndChecksTheFullOne() async {
+        let s = session([])
+        s.list("Was the unemployment rate under 4% in 2019?", label: " Unemployment was under 4% in 2019 ", important: true, atLine: 3)
+        s.list("Rents doubled.", label: "", important: false, atLine: 4)
+        XCTAssertEqual(s.claims.map(\.label), ["Unemployment was under 4% in 2019", "Rents doubled."])
+        var asked = ""
+        s.checkOverride = { asked = $0; return .card }
+        s.checkListed(s.claims[0].id)
+        await settle(s)
+        XCTAssertEqual(asked, "Was the unemployment rate under 4% in 2019?")
+    }
+
+    func testTheListIsSavedWithTheSession() throws {
+        let s = session(["a", "b"])
+        XCTAssertEqual(Session.open(dir: dir)?.claims.map(\.text), ["a", "b"])
+        s.addUtterance("Hello there.", source: .replay)
+        let shared = try SessionFile.decode(try SessionFile(dir: dir).encoded())
+        XCTAssertEqual(shared.claims?.count, 2)
+    }
+}

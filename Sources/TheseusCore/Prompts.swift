@@ -73,10 +73,12 @@ extension Prompts {
     static let triageSchema: [String: Any] = [
         "type": "object",
         "additionalProperties": false,
-        "required": ["check", "claim", "map_node_id"],
+        "required": ["check", "claim", "label", "priority", "map_node_id"],
         "properties": [
             "check": ["type": "boolean"],
             "claim": ["type": "string"],
+            "label": ["type": "string"],
+            "priority": ["type": "string", "enum": ["high", "normal"]] as [String: Any],
             "map_node_id": ["type": "string"],
         ] as [String: Any],
     ]
@@ -231,7 +233,8 @@ extension Prompts {
         }.joined(separator: "\n")
     }
 
-    static func triageTask(newLines: String, cards: [Card], checkedNoCard: [String] = [], map: ArgumentMap, hedge: String?) -> String {
+    static func triageTask(newLines: String, cards: [Card], checkedNoCard: [String] = [], listed: [String] = [],
+                           map: ArgumentMap, hedge: String?) -> String {
         var s = """
         <cards_already_shown>
         \(cardsAlreadyShown(cards))
@@ -256,6 +259,16 @@ extension Prompts {
 
             """
         }
+        if !listed.isEmpty {
+            s += """
+
+            <already_noted_for_later>
+            \(listed.map { "- \($0)" }.joined(separator: "\n"))
+            </already_noted_for_later>
+            Don't pick one of these again, also not reworded.
+
+            """
+        }
         if let hedge { s += "\nSomeone just signalled uncertainty: \"\(hedge)\". Consider that first.\n" }
         s += "\nIs there one thing in the new lines worth researching right now? Pick the single most useful one, or say no."
         return s
@@ -266,7 +279,7 @@ extension Prompts {
     }
 
     /// `evidence`: what the cheap model found; empty when the card model does the searching itself.
-    static func proactiveTask(claim: String, cards: [Card], map: ArgumentMap, evidence: [Evidence.Passage] = []) -> String {
+    static func proactiveTask(claim: String, fromLine: Int? = nil, cards: [Card], map: ArgumentMap, evidence: [Evidence.Passage] = []) -> String {
         let research = evidence.isEmpty
             ? "Research it with web_search. If the results clearly settle it, call show_cards with ONE card. If they don't, or the card would repeat one already shown, call show_cards with an empty list."
             : """
@@ -288,7 +301,7 @@ extension Prompts {
         \(cardsAlreadyShown(cards))
         </cards_already_shown>
 
-        A colleague flagged this from the latest part of the conversation as worth checking:
+        A colleague flagged this from \(fromLine.map { "around line L\($0)" } ?? "the latest part") of the conversation as worth checking:
         "\(claim)"
 
         \(research)

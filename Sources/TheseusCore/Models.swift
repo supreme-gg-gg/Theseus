@@ -146,11 +146,13 @@ struct ArgumentMap: Codable, Hashable {
 
 // MARK: - Session
 
+/// How much Theseus does on its own. Every card is made the same way on every level; what changes is how many
+/// claims are checked without being asked, which is nearly all of the cost.
 enum Proactivity: String, Codable, CaseIterable, Identifiable {
     case off, quiet, balanced, eager
     var id: String { rawValue }
     var title: String { rawValue.capitalized }
-    /// (cooldown seconds, minimum new words) between checks for something worth researching.
+    /// (cooldown seconds, minimum new words) between looks for a claim worth checking (cheap).
     var pacing: (cooldown: TimeInterval, minWords: Int)? {
         switch self {
         case .off: return nil
@@ -159,13 +161,20 @@ enum Proactivity: String, Codable, CaseIterable, Identifiable {
         case .eager: return (20, 15)
         }
     }
-    /// At most this many unprompted cards in any 10 minutes. Direct questions don't count.
-    var cardsPer10Min: Int {
+    /// Quiet and Balanced list the claims they don't check themselves, to be checked with a tap.
+    var listsClaims: Bool { self == .quiet || self == .balanced }
+    /// Balanced: at most this many checks of its own in any 10 minutes (12 an hour, about $1).
+    static let balancedChecksPer10Min = 2
+    /// Eager: at most this many unprompted cards in any 10 minutes. Direct questions don't count.
+    static let eagerCardsPer10Min = 7
+
+    /// Whether a claim is checked right away. On Balanced an ordinary claim only gets a check when none was made
+    /// for 10 minutes, so there is one left when something disputed or important comes up.
+    func checksNow(important: Bool, recentChecks: Int) -> Bool {
         switch self {
-        case .off: return 0
-        case .quiet: return 2
-        case .balanced: return 4
-        case .eager: return 7
+        case .off, .quiet: return false
+        case .balanced: return recentChecks < (important ? Self.balancedChecksPer10Min : 1)
+        case .eager: return true
         }
     }
     /// Reasoning notes are the most forward thing Theseus does, so only the highest level has them.
@@ -267,6 +276,22 @@ struct MapTidyDTO: Decodable {
 struct TriageDTO: Decodable {
     var check: Bool?
     var claim: String?
+    var label: String?      // the claim in a few words, for the list
+    var priority: String?   // high | normal
+}
+
+/// A claim worth checking that Theseus didn't check on its own (Quiet, Balanced). A tap checks it.
+struct ListedClaim: Codable, Identifiable, Hashable {
+    var id = "claim-" + UUID().uuidString.prefix(8).lowercased()
+    /// In a few words, for the list.
+    var label: String
+    /// In full, for the check.
+    var text: String
+    /// The transcript line it was picked at.
+    var line: Int
+    var at: Date
+    /// It was checked, and nothing reliable enough for a card turned up.
+    var noAnswer = false
 }
 
 extension ArgumentMap {
