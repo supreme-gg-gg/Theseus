@@ -21,8 +21,8 @@ struct EngineConfig {
     /// The cheap model searches for an unprompted card and the card model writes it from what was found, searching
     /// again only when that falls short. Off: the card model searches. Asked questions always search on the
     /// research model. `defaults write` key "cards.cheapSearch", or `replay --card-search cheap|card`.
-    /// Off: on one 54-minute talk it cost $1.65 to $1.85 an hour against $2.64 and was no slower, but 4 of its 37
-    /// cards over two runs were wrong, against 1 of 19. Passages lost who said something or in which year, and
+    /// Off: on one 54-minute talk it cost about $1.75 an hour against $1.97 (leaving out two runaway Opus replies),
+    /// and 4 of its 37 cards over two runs were wrong, against 1 of 19. Passages lost who said something or in which year, and
     /// a weak source's "highest in the world" was taken as fact. A prompt fix for the first didn't hold.
     static let defaultCheapSearch = false
     var cheapSearch = EngineConfig.defaultCheapSearch
