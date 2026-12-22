@@ -123,4 +123,32 @@ final class FailureTests: XCTestCase {
         XCTAssertEqual(s.cards.map(\.headline), ["Rents rose 40%"])
         XCTAssertEqual(s.cards.first?.sources.map(\.url), ["https://example.org/report"])
     }
+
+    // MARK: A question that fails
+
+    func testAQuestionThatFailsLeavesACard() async throws {
+        claude.reply[.ask] = { _ in throw StandInClaude.offline }
+        let s = session()
+        s.ask("How big is the army?", line: 7)
+        await settle(s)
+        let card = try XCTUnwrap(s.cards.first)
+        XCTAssertEqual(card.question, "How big is the army?")
+        XCTAssertEqual(card.headline, "Couldn't finish this one")
+        XCTAssertTrue(card.detail.contains("couldn't reach Claude"))
+        XCTAssertEqual(card.line, 7)
+        XCTAssertEqual(card.confidence, .low)
+        XCTAssertEqual(s.answerState, .error)
+        XCTAssertEqual(Session.open(dir: dir)?.cards.count, 1, "saved like any answer")
+    }
+
+    func testOnlyTheQuestionThatFailedSaysSo() async {
+        var n = 0
+        claude.reply[.ask] = { _ in n += 1; if n == 1 { throw StandInClaude.offline }; return StandInClaude.card("About 70,000") }
+        let s = session()
+        s.ask("First?")
+        await settle(s)
+        s.ask("Second?")
+        await settle(s)
+        XCTAssertEqual(s.cards.map(\.headline), ["Couldn't finish this one", "About 70,000"])
+    }
 }

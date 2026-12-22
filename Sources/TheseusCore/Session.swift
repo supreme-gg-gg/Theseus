@@ -797,18 +797,30 @@ final class Session: ObservableObject {
                 }
                 succeeded { answerState = pendingQuestions.count > 1 ? .working : .idle }
             } catch {
+                // Someone asked and is waiting: say so where the answer would have been, not only in the status line.
+                var card = Self.noAnswerCard(question: item.question, finished: false, searched: false, at: clock.now(),
+                                             failure: (error as? LLMError)?.kind)
+                card.line = item.line
+                add(card)
                 failed(error) { answerState = .error }
             }
         }
     }
 
     /// The answer card when research produced none: the model found nothing reliable, or the call
-    /// ended before it could answer (then asking again may work).
-    nonisolated static func noAnswerCard(question: String, finished: Bool, searched: Bool, at now: Date) -> Card {
-        let (headline, detail) = finished
-            ? ("No reliable answer found",
-               searched ? "Theseus searched but couldn't find a trustworthy answer." : "Theseus couldn't find a trustworthy answer.")
-            : ("Couldn't finish this one", "Ask again.")
+    /// ended before it could answer (then asking again may work). `failure`: what the call failed with.
+    nonisolated static func noAnswerCard(question: String, finished: Bool, searched: Bool, at now: Date,
+                                         failure: LLMError.Kind? = nil) -> Card {
+        let headline = finished ? "No reliable answer found" : "Couldn't finish this one"
+        let detail: String
+        switch failure {
+        case _ where finished:
+            detail = searched ? "Theseus searched but couldn't find a trustworthy answer." : "Theseus couldn't find a trustworthy answer."
+        case .network: detail = "Theseus couldn't reach Claude. Check the connection, then ask again."
+        case .noCredentials, .auth: detail = "Claude didn't accept the API key. Check it in Settings, then ask again."
+        case .refusal: detail = "Claude declined to answer this question."
+        default: detail = "Ask again."
+        }
         return Card(id: newId(), createdAt: now, origin: .direct, question: question, kind: .answer, about: question,
                     headline: headline, detail: detail, verdict: .unclear, confidence: .low, sources: [])
     }
