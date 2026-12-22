@@ -108,7 +108,7 @@ struct EngineProfile: Sendable, Equatable {
 enum Effort: String { case low, medium, high }
 
 struct LLMError: LocalizedError {
-    enum Kind { case noCredentials, auth, rateLimit, refusal, network, api, format, cutOff }
+    enum Kind: String { case noCredentials, auth, rateLimit, refusal, network, api, format, cutOff }
     var kind: Kind
     var message: String
     /// What a call that did answer (refused or cut off) still cost, so it can be counted.

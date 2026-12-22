@@ -19,7 +19,7 @@ final class CardRulesTests: XCTestCase {
          "sources": (sources ?? [searched]).map { ["title": "Report", "url": $0] }]
     }
 
-    private func cards(_ res: ResearchResult, _ origin: CardOrigin) -> (cards: [Card], dropped: Int) {
+    private func cards(_ res: ResearchResult, _ origin: CardOrigin) -> (cards: [Card], dropped: [CardDrop]) {
         Session.cards(from: res, origin: origin, question: origin == .direct ? "What is it?" : nil, at: Date())
     }
 
@@ -44,7 +44,7 @@ final class CardRulesTests: XCTestCase {
     func testUnprompted_noSearchedSource_isDropped() {
         let out = cards(result([card(sources: ["https://made-up.example.com/page"])]), .proactive)
         XCTAssertTrue(out.cards.isEmpty)
-        XCTAssertEqual(out.dropped, 1)
+        XCTAssertEqual(out.dropped, [.noSource])
     }
 
     func testAnswer_noSearchedSource_showsAsLowConfidence() {
@@ -54,15 +54,15 @@ final class CardRulesTests: XCTestCase {
     }
 
     func testUnprompted_lowConfidence_isDropped() {
-        XCTAssertEqual(cards(result([card(confidence: "low")]), .proactive).dropped, 1)
+        XCTAssertEqual(cards(result([card(confidence: "low")]), .proactive).dropped, [.lowConfidence])
     }
 
     func testUnprompted_emptyDetail_isDropped() {
-        XCTAssertEqual(cards(result([card(detail: "  ")]), .proactive).dropped, 1)
+        XCTAssertEqual(cards(result([card(detail: "  ")]), .proactive).dropped, [.noDetail])
     }
 
     func testUnprompted_disputedNeedsHighConfidence() {
-        XCTAssertEqual(cards(result([card(verdict: "disputed", confidence: "medium")]), .proactive).dropped, 1)
+        XCTAssertEqual(cards(result([card(verdict: "disputed", confidence: "medium")]), .proactive).dropped, [.weakDispute])
         XCTAssertEqual(cards(result([card(verdict: "disputed", confidence: "high")]), .proactive).cards.count, 1)
         // A direct answer may still dispute with medium confidence: someone asked.
         XCTAssertEqual(cards(result([card(verdict: "disputed", confidence: "medium")]), .direct).cards.count, 1)

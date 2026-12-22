@@ -257,19 +257,7 @@ struct ClaudeClient: Sendable {
                                                                     : "Can't reach the Claude API: \(error.localizedDescription)")
             }
             let json = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] ?? [:]
-            if (200..<300).contains(http.statusCode) {
-                // Debug: THESEUS_LOG_USAGE=<file> appends each call's model, tool count and usage (no content, no key).
-                if let path = ProcessInfo.processInfo.environment["THESEUS_LOG_USAGE"],
-                   let u = json["usage"], let line = try? JSONSerialization.data(withJSONObject: [
-                       "model": body["model"] ?? "", "tools": (body["tools"] as? [Any])?.count ?? 0,
-                       "system_chars": ((body["system"] as? [[String: Any]])?.first?["text"] as? String)?.count ?? 0,
-                       "usage": u]) {
-                    if let h = FileHandle(forWritingAtPath: path) ?? { FileManager.default.createFile(atPath: path, contents: nil); return FileHandle(forWritingAtPath: path) }() {
-                        h.seekToEndOfFile(); h.write(line + Data("\n".utf8)); try? h.close()
-                    }
-                }
-                return json
-            }
+            if (200..<300).contains(http.statusCode) { return json }
 
             let message = ((json["error"] as? [String: Any])?["message"] as? String) ?? "HTTP \(http.statusCode)"
             // If this account or model doesn't accept the refusal-fallback beta, drop it for good and retry.

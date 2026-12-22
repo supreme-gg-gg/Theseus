@@ -122,6 +122,7 @@ Each session is a folder: `~/Documents/Theseus Sessions/<id>/` on the Mac, and t
 | `map.json` | The argument map, including folded nodes and aliases |
 | `map-edits.jsonl` | Every map change, with the node before and after |
 | `usage.json` | Tokens and cost per model |
+| `calls.jsonl` | One line per model call: step, model, tokens, seconds, cost, outcome, and why the rules dropped anything (`CallRecord`). Stays on the device it was made on |
 | `summary.json` | The small entry the session list reads: title, length, card count, topics, cost |
 | `audio/take-01.caf`, … | Mac, podcast mode only: the microphone as recorded, 24-bit, a new take after each pause or microphone change. Not part of a shared session |
 

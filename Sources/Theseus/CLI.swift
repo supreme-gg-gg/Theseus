@@ -9,8 +9,8 @@ import Foundation
 ///
 /// Replay writes to --out (default: ./runs/<name>-<time>/):
 ///   events.jsonl   one JSON object per line, call, card and map update, in order
-///   summary.md     cards, the final map as an outline, call timings, tokens and errors
-///   transcript.jsonl, cards.json, map.json, meta.json   the session files, same as the app's
+///   summary.md     cards, the final map as an outline, time and cost of each step, and errors
+///   calls.jsonl, transcript.jsonl, cards.json, map.json, meta.json   the session files, same as the app's
 enum CLI {
     static let usage = """
     Usage:
@@ -285,9 +285,9 @@ final class RunRecorder {
     let quiet: Bool
     private let events: FileHandle?
     private(set) var errors: [String] = []
-    private var calls: [(kind: String, seconds: Double, ok: Bool)] = []
+    private var calls: [CallRecord] = []
     private var cardLines: [String: Int] = [:]
-    private var checks: [(claim: String, outcome: CheckOutcome, line: Int)] = []
+    private var checks: [(claim: String, outcome: CheckOutcome, dropped: [CardDrop], line: Int)] = []
     private var flags: [(flag: ReasoningFlag, outcome: String, reason: String?)] = []
 
     init(dir: URL, start: Date, quiet: Bool) {
@@ -307,19 +307,20 @@ final class RunRecorder {
             if !quiet && l.ask { print("  L\(l.n) asks Theseus: \(l.text)") }
         case .callStarted(let kind, let line):
             obj["type"] = "call_start"; obj["kind"] = kind; obj["line"] = line
-        case .callFinished(let kind, let line, let secs, let err):
-            obj["type"] = "call_end"; obj["kind"] = kind; obj["line"] = line; obj["seconds"] = secs
-            if let err { obj["error"] = err; errors.append("L\(line) \(kind): \(err)") }
-            calls.append((kind, secs, err == nil))
+        case .callFinished(let c):
+            obj["type"] = "call_end"; obj["kind"] = c.step; obj["line"] = c.line; obj["seconds"] = c.seconds; obj["outcome"] = c.outcome
+            if let err = c.errorMessage { obj["error"] = err; errors.append("L\(c.line) \(c.step): \(err)") }
+            calls.append(c)
             if !quiet {
-                print(String(format: "  L%-4d %-9@ %5.1fs %@", line, kind as NSString, secs, (err.map { "ERROR \($0)" } ?? "ok") as NSString))
+                print(String(format: "  L%-4d %-9@ %5.1fs %@", c.line, c.step as NSString, c.seconds,
+                             (c.errorMessage.map { "ERROR \($0)" } ?? c.outcome) as NSString))
             }
-        case .checked(let claim, let outcome, let evidence, let line):
+        case .checked(let claim, let outcome, let dropped, let evidence, let line):
             obj["type"] = "check"; obj["line"] = line; obj["claim"] = claim; obj["outcome"] = outcome.rawValue
             if !evidence.isEmpty {
                 obj["evidence"] = evidence.map { ["url": $0.url, "title": $0.title, "date": $0.date, "passage": $0.passage] }
             }
-            checks.append((claim, outcome, line))
+            checks.append((claim, outcome, dropped, line))
         case .listed(let c, let important, let line):
             obj["type"] = "listed"; obj["line"] = line; obj["label"] = c.label; obj["claim"] = c.text; obj["important"] = important
             if !quiet { print("  L\(line) LISTED \(c.label)") }
@@ -366,17 +367,7 @@ final class RunRecorder {
             md += String(format: "  - %@: $%.3f (%d input, %d cache read, %d cache write, %d output tokens, %d searches)\n",
                          model as NSString, u.cost, u.input, u.cacheRead, u.cacheWrite, u.output, u.searches)
         }
-        for kind in ["triage", "search", "proactive", "refresh", "ask", "map", "merge", "tidy", "reasoning"] {
-            let ks = calls.filter { $0.kind == kind }
-            guard !ks.isEmpty else { continue }
-            let secs = ks.map(\.seconds).sorted()
-            md += String(format: "- %@ calls: %d (%d failed), median %.1fs, max %.1fs\n", kind, ks.count, ks.filter { !$0.ok }.count,
-                         secs[secs.count / 2], secs.last ?? 0)
-        }
-        if session.reasoningUsage.cost > 0 {
-            md += String(format: "- Reasoning notes: $%.3f of the cost above (%d reviews), about $%.2f per hour of talk\n", session.reasoningUsage.cost,
-                         calls.filter { $0.kind == "reasoning" }.count, talk > 0 ? session.reasoningUsage.cost * 3600 / talk : 0)
-        }
+        md += steps(talk: talk)
         md += "\n## Cards (\(session.cards.count))\n\n"
         if session.cards.isEmpty { md += "_None._\n" }
         for c in session.cards {
@@ -389,7 +380,10 @@ final class RunRecorder {
         let without = checks.filter { $0.outcome != .card }
         if !without.isEmpty {
             md += "\nLooked up without a card (\(without.count) of \(checks.count) checks):\n\n"
-            for c in without { md += "- L\(c.line) \(c.claim) (\(c.outcome.rawValue))\n" }
+            for c in without {
+                let why = c.dropped.isEmpty ? "" : ": " + c.dropped.map(\.rawValue).joined(separator: ", ")
+                md += "- L\(c.line) \(c.claim) (\(c.outcome.rawValue)\(why))\n"
+            }
         }
         if !session.claims.isEmpty {
             md += "\n## Claims left to check (\(session.claims.count))\n\n"
@@ -418,6 +412,33 @@ final class RunRecorder {
         }
         md += "\n## Errors (\(errors.count))\n\n" + (errors.isEmpty ? "_None._\n" : errors.map { "- \($0)" }.joined(separator: "\n") + "\n")
         try? md.write(to: dir.appendingPathComponent("summary.md"), atomically: true, encoding: .utf8)
+    }
+
+    /// Time, tokens and cost of each step, what came of its calls, and why the rules dropped anything.
+    private func steps(talk: Double) -> String {
+        var order: [String] = []
+        for c in calls where !order.contains(c.step) { order.append(c.step) }
+        guard !order.isEmpty else { return "" }
+        func counted(_ all: [String]) -> String {
+            Dictionary(grouping: all, by: { $0 }).map { ($0.key, $0.value.count) }.sorted { ($1.1, $0.0) < ($0.1, $1.0) }
+                .map { "\($0.0) \($0.1)" }.joined(separator: ", ")
+        }
+        var table = "\n## Calls\n\n| Step | Calls | Failed | Median | Longest | Output tokens, median | Cost | An hour |\n|---|---|---|---|---|---|---|---|\n"
+        var notes = ""
+        for step in order {
+            let cs = calls.filter { $0.step == step }
+            let secs = cs.map(\.seconds).sorted(), tokens = cs.map(\.usage.output).sorted()
+            let cost = cs.reduce(0) { $0 + $1.usage.cost }
+            table += String(format: "| %@ | %d | %d | %.1f s | %.1f s | %d | $%.3f | $%.2f |\n", step as NSString, cs.count,
+                            cs.filter { $0.errorType != nil }.count, secs[secs.count / 2], secs.last ?? 0, tokens[tokens.count / 2],
+                            cost, talk > 0 ? cost * 3600 / talk : 0)
+            // The map's outcomes are counts of edits: add them up instead.
+            let outcomes = Set(cs.map(\.outcome)).count <= 6 ? counted(cs.map(\.outcome)) : ""
+            let dropped = cs.flatMap(\.dropped)
+            if !outcomes.isEmpty { notes += "- \(step): \(outcomes)\n" }
+            if !dropped.isEmpty { notes += "- \(step), dropped by the rules: \(counted(dropped))\n" }
+        }
+        return table + "\n" + notes
     }
 
     private func outline(_ map: ArgumentMap) -> String {
