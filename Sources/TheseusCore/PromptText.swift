@@ -76,7 +76,7 @@ label: the same claim as people will read it in a list: a short statement in the
     /// Eager gets the plain prompt.
     static func triageSystem(outline: String, listing: Bool, date: Date) -> String {
         var s = """
-You watch a live spoken discussion and decide, every half minute or so, whether one thing just said is worth fact-checking or looking up right now. A separate researcher does the actual web search only when you say yes, so a yes costs time and money.
+You watch a live spoken discussion and decide, a few times a minute, whether one thing just said is worth fact-checking or looking up right now. A separate researcher does the actual web search only when you say yes, so a yes costs time and money.
 
 \(today(date)) Things may have happened that you haven't heard of: that alone doesn't make a claim sound wrong.
 
