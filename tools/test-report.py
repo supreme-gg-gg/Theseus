@@ -22,7 +22,7 @@ from pathlib import Path
 TARGETS = {
     "cost_per_hour": 2.00,        # US$ per hour of talk, Balanced, map on
     "errors": 0,                  # failed model calls
-    "live_latency_median": 45,    # s from the newest line heard to its card (live runs)
+    "live_latency_median": 45,    # s from the oldest line the look hadn't read yet to its card (live runs)
     "live_words_median": 60,      # words per transcript line (live runs)
     "question_changes_per_10min": 1,
     "min_minutes_for_cost": 8,    # shorter talks are dominated by fixed costs; cost is not judged

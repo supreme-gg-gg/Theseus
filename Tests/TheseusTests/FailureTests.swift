@@ -17,6 +17,23 @@ final class FailureTests: SessionTestCase {
         } catch { XCTAssertEqual((error as? LLMError)?.kind, .noCredentials) }
     }
 
+    /// The wait is counted from when the claim can have been said, not from the look that found it.
+    func testLatencyCountsFromTheOldestUnreadLine() async throws {
+        claude.reply[.triage] = { _ in StandInClaude.json(#"{"check": false}"#) }
+        let s = session()
+        await talk(s)
+        claude.reply[.triage] = { _ in StandInClaude.claim("Rents doubled.") }
+        claude.reply[.check] = { [self] _ in clock.set(clock.now().addingTimeInterval(9)); return StandInClaude.card("Rents rose 40%") }
+        clock.set(clock.now().addingTimeInterval(4))
+        s.addUtterance("Rents doubled.", source: .replay)
+        s.tick()
+        await settle(s)
+        XCTAssertEqual(claude.calls, [.triage], "too soon to look again")
+        await talk(s, after: 12, "And so on")
+        XCTAssertEqual(claude.calls, [.triage, .triage, .check], "16 s after the last look")
+        XCTAssertEqual(try XCTUnwrap(s.cards.first?.latency), 12 + 9, accuracy: 0.01)
+    }
+
     func testFromNewLinesToACard() async {
         claude.reply[.triage] = { _ in StandInClaude.claim("Rents doubled.") }
         claude.reply[.check] = { _ in StandInClaude.card("Rents rose 40%") }

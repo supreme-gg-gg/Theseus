@@ -366,8 +366,8 @@ final class RunRecorder {
         let cost = session.estimatedCost
         md += String(format: "- **Estimated cost: $%.2f, about $%.2f per hour of talk**\n", cost, talk > 0 ? cost * 3600 / talk : 0)
         if let lat = session.summary.medianCardLatency {
-            md += String(format: "- Card latency: median %.0f s from the newest line heard to the card%@\n", lat,
-                         mode.contains("step") ? " (step mode: measures model time only)" : "")
+            md += String(format: "- Card latency: median %.0f s from the oldest line the look hadn't read yet to the card%@\n", lat,
+                         mode.contains("step") ? " (step mode: without the time the calls took)" : "")
         }
         for (model, u) in session.usageByModel.sorted(by: { $0.key < $1.key }) {
             md += String(format: "  - %@: $%.3f (%d input, %d cache read, %d cache write, %d output tokens, %d searches)\n",

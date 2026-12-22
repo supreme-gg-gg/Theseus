@@ -393,11 +393,9 @@ final class Session: ObservableObject {
         guard now >= backoffUntil, !winding, !paused else { return }
 
         if let pacing = meta.proactivity.pacing, !researchInFlight, !overCostCeiling {
-            let cooldown = profile.cardCooldown.map { max($0, pacing.cooldown) } ?? pacing.cooldown
-            let minWords = profile.cardMinWords ?? pacing.minWords
             let newWords = wordsSince(lastResearchLine)
             let hedgeReady = pendingHedge != nil && now.timeIntervalSince(lastResearchAt) > 10
-            if hedgeReady || (newWords >= minWords && now.timeIntervalSince(lastResearchAt) >= cooldown) {
+            if hedgeReady || (newWords >= pacing.minWords && now.timeIntervalSince(lastResearchAt) >= pacing.cooldown) {
                 researchInFlight = true
                 Task { await self.proactive() }
             } else if !cacheRefreshInFlight, lines.count >= Self.stableBlockLines, cardCache.isDue(at: now) {
@@ -671,7 +669,8 @@ final class Session: ObservableObject {
         let fresh = lines.firstIndex { now.timeIntervalSince($0.at) <= 120 } ?? lines.count
         let from = max(lastResearchLine, fresh)
         lastResearchLine = lines.count
-        let heardAt = lines.last?.at ?? now
+        // The wait for a card counts from the first of these lines: any of them may hold the claim.
+        let heardAt = (from < lines.count ? lines[from] : lines.last)?.at ?? now
         let heardLine = lines.count
 
         let newLines = lines.count > from ? lines[from...].map { format($0) }.joined(separator: "\n") : "(nothing new)"

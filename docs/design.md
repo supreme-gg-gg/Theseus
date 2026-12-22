@@ -31,7 +31,7 @@ A standard argument-mapping structure, adapted for live speech:
 | Question | Default | Where to change it |
 |---|---|---|
 | Cards on screen | 4 at once, pinned first then newest. Proactive cards fade after 3 minutes unless pinned, but the 2 newest always stay; answers to direct questions stay until dismissed. The clock icon shows every card. | Settings |
-| Looking for claims | Haiku reads what was just said and picks at most one claim worth checking, for a fraction of a cent. **Balanced:** at most every 30 s, after 25+ new words. **Quiet:** 75 s / 50 words. **Eager:** 20 s / 15 words, plus [reasoning notes](#reasoning-notes). **Off:** never. A hedge like "don't quote me" triggers a look within ~10 s. | Menu in the Cards header, and the Session menu; `Proactivity.pacing` in `Models.swift` |
+| Looking for claims | Haiku reads what was just said and picks at most one claim worth checking, for a fraction of a cent. **Balanced:** every 15 to 20 s while people talk (at least 15 s and 15 new words apart, and not while a claim is being checked). **Quiet:** 75 s / 50 words. **Eager:** 20 s / 15 words, plus [reasoning notes](#reasoning-notes). **Off:** never. A hedge like "don't quote me" triggers a look within ~10 s. | Menu in the Cards header, and the Session menu; `Proactivity.pacing` in `Models.swift` |
 | What gets checked | Opus with web search, about 7 cents a claim and nearly all of the cost, so this is what the levels change. **Balanced:** at most 3 checks per 10 minutes (18 an hour); the third is kept for a claim Haiku marks as disputed, doubtful or central. **Quiet:** none on its own. **Eager:** every claim it picks, up to 7 cards per 10 minutes. The check itself is the same on every level. | `Proactivity.checksNow` in `Models.swift` |
 | Worth Checking | On Quiet and Balanced, a claim that wasn't checked is listed under the cards with a **Check** button, newest first, 3 at a time. Each row says "Not checked yet", so it can't be read as a card. Checking one makes a card and takes it off the list, or leaves it as "Checked, no clear answer". At most 2 run at once. "4 to Check" beside the Cards heading scrolls down to the list. | `ClaimList.swift`, `Session.checkListed` |
 | Research depth | 2 web searches per proactive card, 3 per direct question. | `Session.swift` |
@@ -68,7 +68,7 @@ The phone runs the same engine with the short-chat profile (`EngineProfile.short
 |---|---|---|
 | Layout | Map beside the cards | Portrait: the current topic with its latest 4 points (Show All Points opens its outline), cards, then up to 3 earlier topics (Show All for the rest); the full map is in the chat's detail |
 | Map step | about every 40 s | about every 20 s |
-| Unprompted cards | Looks for a claim every 30 s at most (Balanced), 2 searches a check | Every 45 s at most, 1 search a check; cards stay until the chat ends |
+| Unprompted cards | 2 searches a check | 1 search a check, otherwise paced the same; cards stay until the chat ends |
 | Card model | Opus | Opus (Sonnet made a wrong card in the Dec 17 test) |
 | Regrouping | Topic merger every ~10 min, global tidy every ~10 min and once at **End** (or when a session is left without End) | First central question after 3 min, one global tidy at End; Mac cadence after 20 min |
 | Gaps per topic | 2 | 1 |

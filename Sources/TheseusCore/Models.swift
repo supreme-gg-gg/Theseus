@@ -157,12 +157,13 @@ enum Proactivity: String, Codable, CaseIterable, Identifiable {
     case off, quiet, balanced, eager
     var id: String { rawValue }
     var title: String { rawValue.capitalized }
-    /// (cooldown seconds, minimum new words) between looks for a claim worth checking (cheap).
+    /// (cooldown seconds, minimum new words) between looks for a claim worth checking. A look is cheap, and Balanced's
+    /// checks are limited, so it looks often. Eager's aren't: looking as often there would cost far more.
     var pacing: (cooldown: TimeInterval, minWords: Int)? {
         switch self {
         case .off: return nil
         case .quiet: return (75, 50)
-        case .balanced: return (30, 25)
+        case .balanced: return (15, 15)
         case .eager: return (20, 15)
         }
     }

@@ -49,7 +49,7 @@ struct EngineConfig {
 }
 
 /// How the engine paces itself. `.mac` is tuned for long recorded sessions;
-/// `.shortChat` for ~20-minute chats on the phone: quicker map steps and cards, fewer and cheaper
+/// `.shortChat` for ~20-minute chats on the phone: quicker map steps, fewer and cheaper
 /// searches, no periodic regrouping. Past `longChatAfter` a short chat falls back to the Mac's
 /// merger and global-pass cadence so the topic list stays tidy.
 struct EngineProfile: Sendable, Equatable {
@@ -57,9 +57,6 @@ struct EngineProfile: Sendable, Equatable {
     /// Live map step: at most this often, once this many new words arrived.
     var mapMinInterval: TimeInterval
     var mapMinNewWords: Int
-    /// Unprompted-card check: overrides the proactivity's (cooldown, words) when set.
-    var cardCooldown: TimeInterval?
-    var cardMinWords: Int?
     var proactiveSearches: Int
     var askSearches: Int
     /// Merge the active topic every ~10 minutes / once it is crowded (always merged on leaving it).
@@ -78,12 +75,12 @@ struct EngineProfile: Sendable, Equatable {
     var longChatAfter: TimeInterval?
     var defaultCardModel: String?
 
-    static let mac = EngineProfile(name: "mac", mapMinInterval: 40, mapMinNewWords: 15, cardCooldown: nil, cardMinWords: nil,
+    static let mac = EngineProfile(name: "mac", mapMinInterval: 40, mapMinNewWords: 15,
                                    proactiveSearches: 2, askSearches: 3, periodicMerge: true, firstQuestionAfter: nil,
                                    tidyAtEnd: true, gapsPerTopic: 2, cardsStay: false, costCeiling: nil,
                                    longChatAfter: nil, defaultCardModel: nil)
 
-    static let shortChat = EngineProfile(name: "short", mapMinInterval: 20, mapMinNewWords: 15, cardCooldown: 45, cardMinWords: 20,
+    static let shortChat = EngineProfile(name: "short", mapMinInterval: 20, mapMinNewWords: 15,
                                          proactiveSearches: 1, askSearches: 2, periodicMerge: false, firstQuestionAfter: 180,
                                          tidyAtEnd: true, gapsPerTopic: 1, cardsStay: true, costCeiling: 2.5,
                                          longChatAfter: 1200, defaultCardModel: EngineConfig.defaultShortChatCardModel)
