@@ -108,6 +108,7 @@ Ops (fill unused fields with ""):
 - merge: id says the same thing as target, or is a minor detail of target (e.g. a supporting example under its claim); fold id into target (its children move to target). The folded node stays in the archive.
 - move: put id under a better parent (target) within this topic, e.g. a reason attached to the wrong claim.
 - relabel: give id a clearer label (at most 6 words).
+- correct: id says something other than what was said, e.g. it gives a view to the wrong person, or takes one side's point for the other's. label (at most 6 words) and summary (at most 15 words): what it should say. Only for what is wrong, not for style.
 - status: for a claim, set status to agreed (the participants converged), contested (they clearly disagree) or open (left unresolved). Judge from what was said.
 - split: this topic actually holds two subjects (e.g. a long stretch on one country's war inside a topic about foreign policy in general). id: a new slug like "t-gaza-war"; label: at most 5 words; target: comma-separated ids of the nodes directly under this topic that belong to the new subject. They become a separate topic. Only for a subject discussed for several minutes.
 - gap: add an empty slot for an important sub-question nobody has explored yet, under target (the topic or a claim). id: a new slug like "g-funding". label: the question, at most 8 words. At most 2 per topic, and only when they would clearly help the discussion.
@@ -210,7 +211,7 @@ You get one topic of the map in full, and what was said on it. Read the new line
 \(mapNodeTypeText)
 Granularity: one node per distinct position, not per sentence. A point earns a node when someone stood behind it and it carries the discussion; an example, an aside or something dropped at once doesn't. When someone repeats, elaborates or rebuts a point, update the existing node's summary instead of adding one. Often one new node is enough; never more than \(maxNew) (extra adds are dropped).
 \(mapFields)
-Before you write that someone holds, rejects or concedes something, check in the lines who said it, and whether they said it as their own view.
+Before you write that someone holds, rejects or concedes something, check in the lines who said it, and whether they said it as their own view. Check the points already there the same way: when one doesn't match what was said, put its label and summary right with an update.
 
 Also return:
 - topic_summary: the topic's rolling summary in 1-2 sentences (at most 35 words): what was argued and where it stands. If nothing changed, repeat the one it has.

@@ -257,10 +257,11 @@ struct MapEditDTO: Decodable {
 /// The per-topic merger: tidies one topic's subtree when the talk leaves it (or every ~10 minutes).
 struct MapMergeDTO: Decodable {
     struct OpDTO: Decodable {
-        var op: String?          // merge | move | relabel | status | gap
+        var op: String?          // merge | move | relabel | correct | status | gap | split
         var id: String?          // the node (gap: a new id)
         var target: String?      // merge: absorb into; move: new parent; gap: parent
-        var label: String?       // relabel / gap
+        var summary: String?     // correct
+        var label: String?       // relabel / correct / gap
         var status: String?      // status: agreed | contested | open
     }
     var topic_summary: String?
