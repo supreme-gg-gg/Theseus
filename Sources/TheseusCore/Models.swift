@@ -163,17 +163,17 @@ enum Proactivity: String, Codable, CaseIterable, Identifiable {
     }
     /// Quiet and Balanced list the claims they don't check themselves, to be checked with a tap.
     var listsClaims: Bool { self == .quiet || self == .balanced }
-    /// Balanced: at most this many checks of its own in any 10 minutes (12 an hour, up to about $1.20 in all).
-    static let balancedChecksPer10Min = 2
+    /// Balanced: at most this many checks of its own in any 10 minutes (18 an hour, up to about $1.60 in all).
+    static let balancedChecksPer10Min = 3
     /// Eager: at most this many unprompted cards in any 10 minutes. Direct questions don't count.
     static let eagerCardsPer10Min = 7
 
-    /// Whether a claim is checked right away. On Balanced an ordinary claim only gets a check when none was made
-    /// for 10 minutes, so there is one left when something disputed or important comes up.
+    /// Whether a claim is checked right away. On Balanced an ordinary claim can't take the last check of the
+    /// 10 minutes, so there is one left when something disputed or important comes up.
     func checksNow(important: Bool, recentChecks: Int) -> Bool {
         switch self {
         case .off, .quiet: return false
-        case .balanced: return recentChecks < (important ? Self.balancedChecksPer10Min : 1)
+        case .balanced: return recentChecks < (important ? Self.balancedChecksPer10Min : Self.balancedChecksPer10Min - 1)
         case .eager: return true
         }
     }

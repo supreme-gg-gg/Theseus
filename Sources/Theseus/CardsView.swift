@@ -81,7 +81,7 @@ struct CardFrequencyPicker: View {
             ForEach(Proactivity.allCases) { Text($0.title).tag($0) }
         }
         .pickerStyle(.menu)
-        .help("How much Theseus checks on its own. Quiet lists claims for you to check. Balanced checks up to 12 an hour and lists the rest. Eager checks nearly everything and points out gaps in reasoning. Direct questions always work.")
+        .help("How much Theseus checks on its own. Quiet lists claims for you to check. Balanced checks up to 18 an hour and lists the rest. Eager checks nearly everything and points out gaps in reasoning. Direct questions always work.")
     }
 }
 

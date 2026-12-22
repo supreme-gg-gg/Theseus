@@ -90,13 +90,13 @@ final class CardLevelTests: XCTestCase {
             XCTAssertFalse(Proactivity.off.checksNow(important: important, recentChecks: 0))
             XCTAssertFalse(Proactivity.quiet.checksNow(important: important, recentChecks: 0))
             XCTAssertTrue(Proactivity.eager.checksNow(important: important, recentChecks: 50))
-            XCTAssertTrue(Proactivity.balanced.checksNow(important: important, recentChecks: 0))
-            XCTAssertFalse(Proactivity.balanced.checksNow(important: important, recentChecks: 2))
+            XCTAssertTrue(Proactivity.balanced.checksNow(important: important, recentChecks: 1))
+            XCTAssertFalse(Proactivity.balanced.checksNow(important: important, recentChecks: 3))
         }
-        // The second check in 10 minutes is kept for something disputed or important.
-        XCTAssertTrue(Proactivity.balanced.checksNow(important: true, recentChecks: 1))
-        XCTAssertFalse(Proactivity.balanced.checksNow(important: false, recentChecks: 1))
-        XCTAssertEqual(Proactivity.balancedChecksPer10Min * 6, 12)
+        // The third check in 10 minutes is kept for something disputed or important.
+        XCTAssertTrue(Proactivity.balanced.checksNow(important: true, recentChecks: 2))
+        XCTAssertFalse(Proactivity.balanced.checksNow(important: false, recentChecks: 2))
+        XCTAssertEqual(Proactivity.balancedChecksPer10Min * 6, 18)
     }
 
     func testOnlyQuietAndBalancedListClaims() {
