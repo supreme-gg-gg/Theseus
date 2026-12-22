@@ -216,7 +216,11 @@ struct ClaudeClient: Sendable {
         return body
     }
 
+    /// Tests: answers each request instead of the API (a canned reply, or an error it throws).
+    nonisolated(unsafe) static var standIn: (([String: Any]) async throws -> [String: Any])?
+
     private func send(_ body: [String: Any], retryTimeouts: Bool = true) async throws -> [String: Any] {
+        if let standIn = Self.standIn { return try await standIn(body) }
         guard let cred = await Credentials.shared.current() else {
             throw ClaudeError(kind: .noCredentials, message: "No Claude API key. Add one in Settings (⌘,) or set ANTHROPIC_API_KEY.")
         }
@@ -324,11 +328,15 @@ actor Credentials {
     static let shared = Credentials()
     /// Set to false by the CLI so test runs never read the Keychain (no permission prompts).
     nonisolated(unsafe) static var useKeychain = true
+    /// Unit tests get no credential at all, wherever one is saved: a test that reaches a model call must never spend
+    /// money or bring up a Keychain prompt. Decided here, so no test has to remember to turn it off.
+    static let isUnitTest = NSClassFromString("XCTestCase") != nil
     enum Credential { case apiKey(String), bearer(String) }
 
     private var cachedBearer: (token: String, at: Date)?
 
     func current() async -> Credential? {
+        if Self.isUnitTest { return nil }
         if let k = ProcessInfo.processInfo.environment["ANTHROPIC_API_KEY"], !k.isEmpty { return .apiKey(k) }
         if Self.useKeychain, let k = Keychain.loadKey(account: Keychain.anthropicAccount), !k.isEmpty { return .apiKey(k) }
         #if os(macOS)
@@ -342,6 +350,7 @@ actor Credentials {
     }
 
     func describe() async -> String {
+        if Self.isUnitTest { return "none" }
         if ProcessInfo.processInfo.environment["ANTHROPIC_API_KEY"]?.isEmpty == false { return "ANTHROPIC_API_KEY" }
         if Self.useKeychain, let k = Keychain.loadKey(account: Keychain.anthropicAccount), !k.isEmpty { return "API key from Settings" }
         #if os(macOS)
