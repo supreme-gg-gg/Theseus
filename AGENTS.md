@@ -17,7 +17,7 @@ Theseus is a native SwiftUI Mac app (SwiftPM, macOS 27) and an iPhone app (`iOS/
 ## Rules
 
 - **Claude only.** Research uses `claude-opus-5-5` on both apps (Sonnet lost the phone's A/B test on wrong cards); map, triage, merge and tidy use `claude-haiku-5-5`. Don't add other providers.
-- **Cost ceiling:** Balanced aims for about $1 per hour of talk with the map on, and $2 is the hard limit. Check `summary.md` cost after changes that add calls or searches.
+- **Cost ceiling:** Balanced costs about $1.10 to $1.20 per hour of talk with the map on, and $2 is the hard limit. Check `summary.md` cost after changes that add calls or searches.
 - **No wrong cards.** A card with no source from that turn's search must stay low confidence. Prefer no card to a doubtful one.
 - **Credentials:** the CLI reads `ANTHROPIC_API_KEY` from `./.env` or the environment and must never touch the Keychain (it triggers macOS prompts). Never commit `.env`, keys, `runs/` or `samples/external/`.
 - **Git:** `main` holds the released Theseus app; each version goes to `main` through a PR from its own branch. Commit only the files you changed (check `git status`; leave stray files like `.DS_Store`). Don't push unless asked.

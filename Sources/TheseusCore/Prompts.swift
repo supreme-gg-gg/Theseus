@@ -70,23 +70,33 @@ extension Prompts {
         ] as [String: Any],
     ]
 
-    static func triageSchema(listing: Bool) -> [String: Any] {
-        var properties: [String: Any] = [
+    /// Built once each: a dictionary made anew can put its keys in another order, and the schema is part of what
+    /// the prompt cache matches, so a new one for every call would make the transcript miss the cache.
+    static func triageSchema(listing: Bool) -> [String: Any] { listing ? listingTriageSchema : plainTriageSchema }
+
+    private static let plainTriageSchema: [String: Any] = [
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["check", "claim", "map_node_id"],
+        "properties": [
             "check": ["type": "boolean"],
             "claim": ["type": "string"],
             "map_node_id": ["type": "string"],
-        ]
-        if listing {
-            properties["priority"] = ["type": "string", "enum": ["high", "normal"]] as [String: Any]
-            properties["label"] = ["type": "string"]
-        }
-        return [
-            "type": "object",
-            "additionalProperties": false,
-            "required": listing ? ["check", "claim", "priority", "map_node_id", "label"] : ["check", "claim", "map_node_id"],
-            "properties": properties,
-        ]
-    }
+        ] as [String: Any],
+    ]
+
+    private static let listingTriageSchema: [String: Any] = [
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["check", "claim", "priority", "map_node_id", "label"],
+        "properties": [
+            "check": ["type": "boolean"],
+            "claim": ["type": "string"],
+            "priority": ["type": "string", "enum": ["high", "normal"]] as [String: Any],
+            "map_node_id": ["type": "string"],
+            "label": ["type": "string"],
+        ] as [String: Any],
+    ]
 
     /// Node types the map model may use. ("evidence" nodes are gone: evidence is a badge on the claim.)
     static let mapNodeTypes = ["thread", "claim", "pro", "con", "question", "gap"]

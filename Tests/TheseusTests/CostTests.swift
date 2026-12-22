@@ -114,6 +114,13 @@ final class CardLevelTests: XCTestCase {
                        ["check", "claim", "priority", "map_node_id", "label"])
     }
 
+    func testTheTriageSchemaIsTheSameBytesEveryTime() throws {
+        for listing in [true, false] {
+            let sent = try (0..<50).map { _ in try JSONSerialization.data(withJSONObject: Prompts.triageSchema(listing: listing)) }
+            XCTAssertEqual(Set(sent).count, 1, "a changing key order would make every triage call miss the prompt cache")
+        }
+    }
+
     func testTriageSeesListedClaims() {
         let task = Prompts.triageTask(newLines: "L9 hi", cards: [], listed: ["Rents doubled in 2021."], map: ArgumentMap(), hedge: nil)
         XCTAssertTrue(task.contains("<already_noted_for_later>\n- Rents doubled in 2021.\n"))

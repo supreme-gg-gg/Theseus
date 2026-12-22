@@ -86,8 +86,8 @@ Chats are stored in the app's Documents folder (visible in the Files app).
 
 Research on Claude Opus 5.5 is most of the bill: about $0.06–0.07 per checked claim, mostly the web search results it reads. The map and triage on Claude Haiku 5.5 cost a few cents an hour.
 
-- **Quiet:** about $0.15 an hour, plus about 7 cents for each claim you check.
-- **Balanced:** about $1 an hour, plus the claims you check yourself. The 54-minute Shapiro debate cost $0.92; an hour that uses all 12 checks comes to about $1.20.
+- **Quiet:** about $0.15 an hour, plus about 7 to 9 cents for each claim you check.
+- **Balanced:** about $1.10 to $1.20 an hour, measured on the 54-minute Shapiro debate, plus the claims you check yourself. An hour that uses all 18 checks comes to about $1.60.
 - **Eager (Mac):** about $2 to $3 an hour in a talk full of claims.
 - **iPhone:** unprompted cards stop at $2.50 in one chat; Ask and **Check** still work.
 
@@ -97,4 +97,4 @@ Research on Claude Opus 5.5 is most of the bill: about $0.06–0.07 per checked 
 - [DEVELOPER.md](DEVELOPER.md): building both apps, testing, scoring, how it works, code layout.
 - [docs/design.md](docs/design.md): argument map design, card behaviour defaults, known limitations.
 - [AGENTS.md](AGENTS.md): rules and workflow for coding agents.
-- Plans and progress: [Mac tracker](https://claude.ai/artifact/Sft2okkET4Tnq3xKUtpShF), [iPhone design](https://claude.ai/artifact/DQ3ZbUTvYS28LQQ1aMsiQq) and [iPhone tracker](https://claude.ai/artifact/453mmTjp68K56svAt63Nn7).
+- Plans and progress: [Mac tracker](https://claude.ai/artifact/Sft2okkET4Tnq3xKUtpShF), [design docs](https://claude.ai/artifact/AUN9qoqMQWJWocX7WDcZ2X), including the [iPhone design](https://claude.ai/artifact/AUN9qoqMQWJWocX7WDcZ2X#2ce457a2-6a10), and [iPhone tracker](https://claude.ai/artifact/453mmTjp68K56svAt63Nn7).
