@@ -67,7 +67,7 @@ final class CallLogTests: SessionTestCase {
             let ops = (1...3).map { #"{"op": "add", "id": "c-\#($0)", "parent": "", "type": "claim", "label": "Position number \#($0) of three"}"# }
             return StandInClaude.json(#"{"route": "new", "new_topic_id": "t-rent", "new_topic_label": "Rent control", "ops": [\#(ops.joined(separator: ","))]}"#)
         }
-        let s = session(.off)
+        let s = session(.off, config: EngineConfig(profile: .mac, splitMap: false))
         s.disableMap = false
         await talk(s)
         let call = try XCTUnwrap(try log().first)

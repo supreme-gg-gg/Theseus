@@ -4,7 +4,7 @@ import Foundation
 /// map steps wrote 16,000 tokens, over 40 s each, for nothing. The longest normal ones in five 54-minute runs were 810
 /// tokens (triage), 1,820 (map step), 7,700 (merge) and 1,400 (tidy).
 enum ReplyLimit {
-    static let triage = 2000, mapStep = 3000, merge = 10_000, tidy = 3000
+    static let triage = 2000, mapStep = 3000, points = 5000, merge = 10_000, tidy = 3000
 }
 
 /// Minimal Claude Messages API client over URLSession (there is no official Swift SDK).

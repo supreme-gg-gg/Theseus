@@ -226,7 +226,8 @@ struct CardsDTO: Decodable {
     var cards: [CardDTO]?
 }
 
-/// What the map model returns: only what changed since the previous map.
+/// What the map model returns: only what changed since the previous map. When the step is split, the quick call fills
+/// in the route and the slow one the edits.
 struct MapEditDTO: Decodable {
     struct OpDTO: Decodable {
         var op: String?          // "add" | "update"
@@ -248,6 +249,7 @@ struct MapEditDTO: Decodable {
     var route_topic_id: String?  // switch: an existing topic id
     var new_topic_id: String?    // new / tangent
     var new_topic_label: String?
+    var from_line: Int?          // new / tangent / switch: the first line on that topic (split step)
     var topic_summary: String?   // rolling 1-2 sentence summary of the active topic ("" = unchanged)
     var reasoning_flag: ReasoningFlagDTO?   // an obvious reasoning problem in the new lines (Reasoning.swift)
 }
@@ -434,7 +436,7 @@ extension ArgumentMap {
     /// and the view collapses what isn't in focus.
     /// `onDrop`: told why, for each edit that is left out.
     func applying(_ dto: MapEditDTO, upTo lastLine: Int, scope initialScope: Set<String>? = nil, home: String? = nil,
-                  onDrop: (MapDrop) -> Void = { _ in }) -> ArgumentMap {
+                  maxNew: Int = ArgumentMap.maxAddsPerUpdate, onDrop: (MapDrop) -> Void = { _ in }) -> ArgumentMap {
         var m = self
         var scope = initialScope
         if m.rootId == nil {
@@ -468,15 +470,15 @@ extension ArgumentMap {
             }
         }
 
-        // Keep the map coarse: at most `maxAddsPerUpdate` new nodes per update, topics and positions first.
+        // Keep the map coarse: at most `maxNew` new nodes per update, topics and positions first.
         func isAdd(_ o: MapEditDTO.OpDTO) -> Bool { !existing.contains(resolve(clean(o.id))) && clean(o.op) != "update" }
         func rank(_ o: MapEditDTO.OpDTO) -> Int {
             switch NodeType(rawValue: clean(o.type)) { case .thread: return 0; case .claim: return 1; case .question: return 2; default: return 3 }
         }
         let adds = ops.enumerated().filter { isAdd($0.element) }
-        if adds.count > Self.maxAddsPerUpdate {
+        if adds.count > maxNew {
             let keep = Set(adds.sorted { (rank($0.element), $0.offset) < (rank($1.element), $1.offset) }
-                .prefix(Self.maxAddsPerUpdate).map(\.offset))
+                .prefix(maxNew).map(\.offset))
             for _ in keep.count..<adds.count { onDrop(.overLimit) }
             ops = ops.enumerated().filter { !isAdd($0.element) || keep.contains($0.offset) }.map(\.element)
         }

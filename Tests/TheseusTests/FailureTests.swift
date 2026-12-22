@@ -251,15 +251,16 @@ final class FailureTests: SessionTestCase {
         clock.set(clock.now().addingTimeInterval(1200))   // opened, looked at, then continued
 
         let same = #"{"route": "continue", "route_topic_id": "t-rent", "topic_summary": "", "ops": []}"#
-        claude.reply[.map] = { _ in StandInClaude.json(same) }
+        claude.reply[.whereNow] = { _ in StandInClaude.json(same) }
+        claude.reply[.points] = { _ in StandInClaude.json(same) }
         claude.reply[.merge] = { _ in StandInClaude.json(#"{"topic_summary": "", "ops": []}"#) }
         claude.reply[.tidy] = { _ in StandInClaude.json(#"{"central_question": "", "ops": []}"#) }
         await talk(s, "Back to rents")
-        XCTAssertEqual(claude.calls, [.map], "no tidy the moment it continues")
+        XCTAssertEqual(claude.calls, [.whereNow], "no tidy the moment it continues")
 
         await talk(s, after: 601, "Still on rents")
-        XCTAssertEqual(claude.calls, [.map, .map, .merge, .tidy], "ten minutes on, as usual")
-        let merge = try XCTUnwrap((((claude.bodies[2]["messages"] as? [[String: Any]])?.first?["content"]) as? [[String: Any]])?.first?["text"] as? String)
+        XCTAssertEqual(claude.calls, [.whereNow, .whereNow, .points, .merge, .tidy], "ten minutes on, as usual")
+        let merge = try XCTUnwrap((((claude.bodies[3]["messages"] as? [[String: Any]])?.first?["content"]) as? [[String: Any]])?.first?["text"] as? String)
         XCTAssertTrue(merge.contains("Words of line 3"), "with what was said before the break")
         XCTAssertFalse(merge.contains("Words of line 10"), "that was about the other topic")
         XCTAssertTrue(merge.contains("Still on rents"))
