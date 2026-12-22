@@ -115,6 +115,21 @@ final class MapStepTests: SessionTestCase {
         XCTAssertEqual(Session.open(dir: dir, tickInterval: nil)?.map.children(of: "t-rent").count, 1)
     }
 
+    func testEndReadsATopicWhoseLastReadFailed() async throws {
+        let s = mapped()
+        for w in ["One", "Two", "Three"] { await talk(s, w); route = rent }
+        await talk(s, "Four")
+        let works = claude.reply[.points]
+        claude.reply[.points] = { _ in throw StandInClaude.offline }
+        route = #"{"route": "new", "new_topic_id": "t-tax", "new_topic_label": "Property tax", "from_line": 5, "current_node_id": ""}"#
+        await talk(s, "Now tax")
+        XCTAssertEqual(s.map.children(of: "t-rent").count, 1)
+        claude.reply[.points] = works
+        await s.finish()
+        XCTAssertEqual(s.map.children(of: "t-rent").count, 2)
+        XCTAssertEqual(s.map.children(of: "t-tax").count, 1)
+    }
+
     func testAShortChatTidiesItsLastTopicAtEnd() async throws {
         for profile in [EngineProfile.shortChat, .mac] {
             points = 0
