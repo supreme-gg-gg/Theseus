@@ -103,8 +103,10 @@ final class CardLevelTests: XCTestCase {
         XCTAssertEqual(Proactivity.allCases.filter(\.listsClaims), [.quiet, .balanced])
     }
 
+    private let day = Date(timeIntervalSince1970: 1_790_000_000)
+
     func testEagersTriageIsntAskedToRankOrName() {
-        let plain = Prompts.triageSystem(outline: "", listing: false), listing = Prompts.triageSystem(outline: "", listing: true)
+        let plain = Prompts.triageSystem(outline: "", listing: false, date: day), listing = Prompts.triageSystem(outline: "", listing: true, date: day)
         for field in ["\npriority:", "\nlabel:"] {
             XCTAssertFalse(plain.contains(field))
             XCTAssertTrue(listing.contains(field))

@@ -27,6 +27,7 @@ enum CLI {
           --speed N             real-time mode at N× (calls take real time, so pacing and latency matter)
                                 default is step mode: after each line, wait for every call it triggered,
                                 which is deterministic and as fast as the model allows
+          --date YYYY-MM-DD     the day the talk took place, for the prompts (default: today)
           --lines A-B           only replay lines A to B (1-based, inclusive)
           --no-map              skip argument-map updates (faster, research cards only)
           --reasoning on|off    reasoning notes (default: on; they need --proactivity eager and the map)
@@ -230,8 +231,13 @@ enum CLI {
         }
         try FileManager.default.createDirectory(at: outDir, withIntermediateDirectories: true)
 
-        let manual = ManualClock()
-        let clock: SessionClock = speed.map { ScaledClock(speed: $0) } ?? manual
+        var began = Date()
+        if let d = o.value("date") {
+            guard let day = try? Date(d + "T12:00:00Z", strategy: .iso8601) else { print("--date needs a day like 2024-01-23"); return 2 }
+            began = day
+        }
+        let manual = ManualClock(start: began)
+        let clock: SessionClock = speed.map { ScaledClock(speed: $0, from: began) } ?? manual
         let session = Session.create(title: input.lastPathComponent, dir: outDir, clock: clock, config: config,
                                      tickInterval: speed.map { 2 / $0 })
         session.setProactivity(proactivity)

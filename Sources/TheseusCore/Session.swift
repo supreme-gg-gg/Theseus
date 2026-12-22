@@ -601,6 +601,9 @@ final class Session: ObservableObject {
         objectWillChange.send()
     }
 
+    /// The day this is being said, for the prompts: a session continued on another day is about that day.
+    private var talkDate: Date { continued?.at ?? meta.createdAt }
+
     private static let transcriptIntro = "Full transcript of the discussion so far:"
     /// Unprompted cards use this effort. The cache refresh has to match it.
     private static let cardEffort = Effort.low
@@ -612,7 +615,7 @@ final class Session: ObservableObject {
         let cfg = config, at = clock.now()
         do {
             let (_, call) = try await timed("refresh", cfg.cards()) {
-                let (u, model) = try await $0.refreshCache(system: Prompts.researchSystem(outline: meta.outline),
+                let (u, model) = try await $0.refreshCache(system: Prompts.researchSystem(outline: meta.outline, date: talkDate),
                                                            input: promptInput(Self.transcriptIntro, task: "(no task)"),
                                                            maxSearches: cfg.profile.proactiveSearches, effort: Self.cardEffort)
                 return ((), u, model)
@@ -679,12 +682,12 @@ final class Session: ObservableObject {
             // 1. Triage on the cheap model: is anything here worth a web search?
             let (data, call) = try await timed("triage", cfg.map()) {
                 try await $0.structured(
-                    system: Prompts.triageSystem(outline: meta.outline, listing: level.listsClaims),
+                    system: Prompts.triageSystem(outline: meta.outline, listing: level.listsClaims, date: talkDate),
                     input: promptInput(Self.transcriptIntro,
                                        task: Prompts.triageTask(newLines: newLines, cards: cards, checkedNoCard: checkedNoCard,
                                                                 listed: level.listsClaims ? claims.suffix(Self.maxListedInPrompt).map(\.text) : [],
                                                                 map: map, hedge: hedge)),
-                    schema: Prompts.triageSchema(listing: level.listsClaims), effort: .low)
+                    schema: Prompts.triageSchema(listing: level.listsClaims), effort: .low, maxTokens: ReplyLimit.triage)
             }
             guard let t = try? JSONDecoder().decode(TriageDTO.self, from: data), t.check == true,
                   let claim = t.claim?.trimmingCharacters(in: .whitespacesAndNewlines), !claim.isEmpty else {
@@ -741,7 +744,7 @@ final class Session: ObservableObject {
         do {
             (res, call) = try await timed("proactive", cfg.cards()) {
                 let r = try await $0.research(
-                    system: Prompts.researchSystem(outline: meta.outline),
+                    system: Prompts.researchSystem(outline: meta.outline, date: talkDate),
                     input: promptInput(Self.transcriptIntro,
                                        task: Prompts.proactiveTask(claim: claim, fromLine: listed ? heardLine : nil, cards: cards, map: map,
                                                                    evidence: found.passages)),
@@ -857,7 +860,7 @@ final class Session: ObservableObject {
                 let task = Prompts.directTask(question: item.question, cards: cards, map: map)
                 let (res, call) = try await timed("ask", config.research()) {
                     let r = try await $0.research(
-                        system: Prompts.researchSystem(outline: meta.outline),
+                        system: Prompts.researchSystem(outline: meta.outline, date: talkDate),
                         input: promptInput("Full transcript of the discussion so far:", task: task),
                         maxSearches: config.profile.askSearches, effort: .medium, fallback: true)
                     return (r, r.usage, r.model)
@@ -920,7 +923,7 @@ final class Session: ObservableObject {
                 try await $0.structured(
                     system: Prompts.mapSystem(outline: meta.outline, reasoning: reasoning),
                     input: windowInput("Latest part of the discussion:", task: task, words: 400, markFrom: lastMapLine),
-                    schema: Prompts.mapEditSchema(reasoning: reasoning), effort: .low)
+                    schema: Prompts.mapEditSchema(reasoning: reasoning), effort: .low, maxTokens: ReplyLimit.mapStep)
             }
             guard let dto = try? JSONDecoder().decode(MapEditDTO.self, from: data) else {
                 throw invalid(call, "The argument map update came back as invalid JSON.")
@@ -987,7 +990,7 @@ final class Session: ObservableObject {
             try await $0.structured(
                 system: Prompts.mapMergeSystem(outline: meta.outline),
                 input: .task(Prompts.mapMergeTask(map: map, topic: topic, lines: said, cards: about)),
-                schema: Prompts.mapMergeSchema, effort: .medium)
+                schema: Prompts.mapMergeSchema, effort: .medium, maxTokens: ReplyLimit.merge)
         }
         guard let dto = try? JSONDecoder().decode(MapMergeDTO.self, from: data) else {
             _ = invalid(call, "The topic's tidy came back as invalid JSON.")
@@ -1086,7 +1089,7 @@ final class Session: ObservableObject {
             try await $0.structured(
                 system: Prompts.mapTidySystem(outline: meta.outline),
                 input: .task(Prompts.mapTidyTask(map: map)),
-                schema: Prompts.mapTidySchema, effort: .medium)
+                schema: Prompts.mapTidySchema, effort: .medium, maxTokens: ReplyLimit.tidy)
         }
         guard var dto = try? JSONDecoder().decode(MapTidyDTO.self, from: data) else {
             _ = invalid(call, "The map's tidy came back as invalid JSON.")
@@ -1373,10 +1376,10 @@ final class ManualClock: SessionClock {
 
 /// Wall time sped up by a factor.
 final class ScaledClock: SessionClock {
-    private let start = Date()
+    private let start = Date(), base: Date
     let speed: Double
-    init(speed: Double) { self.speed = max(0.1, speed) }
-    func now() -> Date { start.addingTimeInterval(Date().timeIntervalSince(start) * speed) }
+    init(speed: Double, from base: Date = Date()) { self.speed = max(0.1, speed); self.base = base }
+    func now() -> Date { base.addingTimeInterval(Date().timeIntervalSince(start) * speed) }
 }
 
 /// What came of looking up a claim for an unprompted card.

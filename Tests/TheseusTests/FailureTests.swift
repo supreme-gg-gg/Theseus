@@ -164,6 +164,27 @@ final class FailureTests: SessionTestCase {
 
     // MARK: A session that is continued
 
+    func testThePromptsSayTheDayOfTheTalk() async throws {
+        claude.reply[.triage] = { _ in StandInClaude.claim("Rents doubled.") }
+        claude.reply[.check] = { _ in StandInClaude.card("Rents rose 40%") }
+        func systems() -> [String] {
+            claude.bodies.compactMap { (($0["system"] as? [[String: Any]])?.first)?["text"] as? String }
+        }
+        let s = session()
+        await talk(s)
+        await talk(s)
+        XCTAssertEqual(claude.calls, [.triage, .check, .triage, .check])
+        XCTAssertTrue(systems().allSatisfy { $0.contains("September 21, 2026") }, "the clock's day")
+        XCTAssertEqual(Set(systems()).count, 2, "the same all session, so they stay cached")
+        s.close()
+
+        clock.set(clock.now().addingTimeInterval(3 * 86_400))
+        let again = try XCTUnwrap(Session.open(dir: dir, clock: clock, config: EngineConfig(profile: .mac), tickInterval: nil))
+        again.disableMap = true
+        await talk(again)
+        XCTAssertTrue(systems().last?.contains("September 24, 2026") ?? false, "continued three days later")
+    }
+
     func testAContinuedSessionRemembersItsChecks() async throws {
         var n = 0
         claude.reply[.triage] = { _ in n += 1; return StandInClaude.claim("Claim number \(n).") }

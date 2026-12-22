@@ -1,5 +1,12 @@
 import Foundation
 
+/// How long Haiku's replies may get, thinking included. Now and then one runs away until it hits its limit: on Dec 22 two
+/// map steps wrote 16,000 tokens, over 40 s each, for nothing. The longest normal ones in five 54-minute runs were 810
+/// tokens (triage), 1,820 (map step), 7,700 (merge) and 1,400 (tidy).
+enum ReplyLimit {
+    static let triage = 2000, mapStep = 3000, merge = 10_000, tidy = 3000
+}
+
 /// Minimal Claude Messages API client over URLSession (there is no official Swift SDK).
 /// Three call shapes, and one that only keeps the prompt cache warm (`refreshCache`):
 ///  - research(): web search (server-side) + the `show_cards` client tool
@@ -166,9 +173,10 @@ struct ClaudeClient: Sendable {
 
     /// Returns the JSON text, the usage and the model that answered.
     func structured(system: String, input: PromptInput, schema: [String: Any], effort: Effort,
-                    fallback: Bool = true) async throws -> (Data, Usage, String) {
+                    maxTokens: Int = 16000, fallback: Bool = true) async throws -> (Data, Usage, String) {
         let userBlocks = Self.blocks(input)
         var body = baseBody(system: system, effort: effort, fallback: fallback)
+        body["max_tokens"] = maxTokens
         body["output_config"] = ["effort": effort.rawValue, "format": ["type": "json_schema", "schema": schema] as [String: Any]] as [String: Any]
         body["messages"] = [["role": "user", "content": userBlocks]]
 
