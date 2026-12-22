@@ -552,9 +552,24 @@ final class Transcriber: ObservableObject {
         }
     }
 
+    /// The last . ? or ! that ends a sentence: not one inside "2.5", "U.S." or "example.com", nor a full stop after
+    /// a number at the very end, where the rest of the number may still be coming.
+    nonisolated static func sentenceEnd(in text: String) -> String.Index? {
+        text.indices.last { i in
+            guard ".?!".contains(text[i]) else { return false }
+            let before = text[..<i], after = text[text.index(after: i)...]
+            if let next = after.first, !next.isWhitespace, !"\"'”’)".contains(next) { return false }
+            guard text[i] == "." else { return true }
+            if after.isEmpty, before.last?.isNumber == true { return false }
+            // A single capital letter: an initial or an abbreviation, but not the word "I".
+            if let letter = before.last, letter.isUppercase, letter != "I", before.dropLast().last?.isLetter != true { return false }
+            return true
+        }
+    }
+
     /// Commits finalized text up to its last sentence end (. ? !) and keeps the rest for the next line.
     private func commitCompleteSentences(_ lane: Lane) {
-        guard let end = lane.finalized.lastIndex(where: { ".?!".contains($0) }) else { return }
+        guard let end = Self.sentenceEnd(in: lane.finalized) else { return }
         let head = String(lane.finalized[...end]).trimmingCharacters(in: .whitespaces)
         guard head.wordCount >= 8 else { return }
         let total = max(1, lane.finalized.wordCount)

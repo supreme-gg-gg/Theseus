@@ -82,6 +82,21 @@ import XCTest
         XCTAssertTrue(asked.isEmpty)
     }
 
+    /// Where a long stretch of talk is cut into lines.
+    func testALineIsNeverCutInsideANumberOrAnAbbreviation() {
+        func head(_ text: String) -> String? { Transcriber.sentenceEnd(in: text).map { String(text[...$0]) } }
+        XCTAssertEqual(head("Rents went up. It comes out to roughly 2.5 percent a year"), "Rents went up.")
+        XCTAssertEqual(head("Rents went up. It comes out to roughly 2."), "Rents went up.", "the rest may be on its way")
+        XCTAssertEqual(head("That was in 2013. Since then it fell"), "That was in 2013.")
+        XCTAssertEqual(head("It fell here. In the U.S it stayed nearer"), "It fell here.")
+        XCTAssertEqual(head("It fell here. In the U.S. it stayed nearer"), "It fell here.")
+        XCTAssertEqual(head("It fell here! See example.com for more"), "It fell here!")
+        XCTAssertEqual(head("So did I. Then we left"), "So did I.")
+        XCTAssertEqual(head("He said \"never.\" Then we left"), "He said \"never.")
+        XCTAssertEqual(head("Is it true? I don't know"), "Is it true?")
+        XCTAssertNil(head("about 6.4 percent in the U.S"))
+    }
+
     func testFinalResultKeepsOnlyWordsAfterTheCommittedAudio() {
         func word(_ w: String, _ start: Double) -> AttributedString {
             var a = AttributedString(w)
