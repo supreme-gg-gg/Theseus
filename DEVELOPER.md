@@ -7,7 +7,7 @@ Everything goes through `make`. Run `make` alone to list the targets.
 | Command | What it does |
 |---|---|
 | `make build` | Compile (debug). The command-line tool is `.build/debug/Theseus`. |
-| `make test` | Offline unit tests (`Tests/TheseusTests`): card rules, map edits, wake phrase, caching layout, pricing, shared session files. Free. |
+| `make test` | Offline unit tests (`Tests/TheseusTests`): card rules, map edits, wake phrase, caching layout, pricing, shared session files, and what happens when a call fails or the session ends first. Free: tests never get an API key, and a stand-in (`StandInClaude`) answers for Claude. |
 | `make app` / `make release` | Build `build/Theseus.app` (debug / optimised). |
 | `make run` | Build the app and open it. |
 | `make open RUN=runs/<dir>` | Open a command-line run in the app. |

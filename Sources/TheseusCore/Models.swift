@@ -1,5 +1,10 @@
 import Foundation
 
+// Saved with every session: lines, cards, map, claims, checks, usage and meta here, notes in Reasoning.swift, the list
+// entry in Recap.swift. A new field on any of them must be optional (`var x: T? = nil`): a default value isn't enough,
+// because decoding a file that lacks the field fails and the session opens without its cards.
+// `testASessionSavedByVersion1StillOpens` checks it.
+
 // MARK: - Transcript
 
 enum LineSource: String, Codable { case mic, replay, typed }
