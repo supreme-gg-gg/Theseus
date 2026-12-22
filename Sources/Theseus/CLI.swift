@@ -314,8 +314,11 @@ final class RunRecorder {
             if !quiet {
                 print(String(format: "  L%-4d %-9@ %5.1fs %@", line, kind as NSString, secs, (err.map { "ERROR \($0)" } ?? "ok") as NSString))
             }
-        case .checked(let claim, let outcome, let line):
+        case .checked(let claim, let outcome, let evidence, let line):
             obj["type"] = "check"; obj["line"] = line; obj["claim"] = claim; obj["outcome"] = outcome.rawValue
+            if !evidence.isEmpty {
+                obj["evidence"] = evidence.map { ["url": $0.url, "title": $0.title, "date": $0.date, "passage": $0.passage] }
+            }
             checks.append((claim, outcome, line))
         case .card(let c, let line):
             obj["type"] = "card"; obj["line"] = line; obj["origin"] = c.origin.rawValue; obj["kind"] = c.kind.rawValue

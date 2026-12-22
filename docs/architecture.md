@@ -123,5 +123,5 @@ The recap is built from these files with no model call. A file that can't be rea
 
 ## Cost and credentials
 
-- **Cost** is priced per response from the token counts and saved in `usage.json`. Most of the transcript is read from the prompt cache: older lines go out in fixed 40-line blocks that only change when a new block fills.
+- **Cost** is priced per response from the token counts and saved in `usage.json`. Most of the transcript is read from the prompt cache: older lines go out in fixed 40-line blocks that only change when a new block fills. Through a quiet stretch the session refreshes that cache just before it lapses, because loading it again costs about 25 times as much.
 - **The API key** is kept in the Keychain on both apps (Settings). The CLI reads `ANTHROPIC_API_KEY` from `./.env` or the environment and never touches the Keychain.

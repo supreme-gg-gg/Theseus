@@ -558,11 +558,11 @@ final class Session: ObservableObject {
     }
 
     /// Notes what came of a check, and remembers a claim that was looked up properly but gave no card.
-    private func checked(_ claim: String, _ outcome: CheckOutcome, atLine: Int) {
+    private func checked(_ claim: String, _ outcome: CheckOutcome, evidence: [Evidence.Passage], atLine: Int) {
         if outcome == .noCard || outcome == .dropped {
             checkedNoCard = Array((checkedNoCard + [claim]).suffix(Self.maxCheckedNoCard))
         }
-        onEvent?(.checked(claim: claim, outcome: outcome, atLine: atLine))
+        onEvent?(.checked(claim: claim, outcome: outcome, evidence: evidence, atLine: atLine))
     }
 
     /// The cheap model's search for a claim. Empty when it is off, failed or found nothing: the card model then searches.
@@ -637,7 +637,7 @@ final class Session: ObservableObject {
             // A card written by a fallback model is not the card model's judgement: drop it.
             if res.model != model.model {
                 NSLog("[Theseus] Dropped an unprompted card written by a fallback model")
-                checked(claim, .fallbackModel, atLine: heardLine)
+                checked(claim, .fallbackModel, evidence: found.passages, atLine: heardLine)
                 succeeded { researchState = .idle }
                 return
             }
@@ -649,7 +649,8 @@ final class Session: ObservableObject {
                 card.line = heardLine
                 add(card)
             }
-            checked(claim, !made.isEmpty ? .card : dropped > 0 ? .dropped : res.finished ? .noCard : .unfinished, atLine: heardLine)
+            checked(claim, !made.isEmpty ? .card : dropped > 0 ? .dropped : res.finished ? .noCard : .unfinished,
+                    evidence: found.passages, atLine: heardLine)
             succeeded { researchState = .idle }
         } catch {
             // A cut-off triage looked at nothing: let the next tick look at these lines again.
@@ -1192,7 +1193,8 @@ enum CheckOutcome: String {
 }
 
 enum EngineEvent {
-    case checked(claim: String, outcome: CheckOutcome, atLine: Int)
+    /// `evidence`: the passages the cheap model found, when it did the searching.
+    case checked(claim: String, outcome: CheckOutcome, evidence: [Evidence.Passage], atLine: Int)
     case line(TranscriptLine)
     case callStarted(kind: String, atLine: Int)
     case callFinished(kind: String, atLine: Int, seconds: Double, error: String?)

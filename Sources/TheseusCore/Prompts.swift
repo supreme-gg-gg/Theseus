@@ -275,6 +275,8 @@ extension Prompts {
         \(evidence.map { "[\($0.title)](\($0.url)) \($0.date)\n\($0.passage)" }.joined(separator: "\n\n"))
         </search_results>
 
+        They are excerpts, so the page around them is missing. Put a date, figure, name or quote on the card only if a passage itself ties it to that event; never work out a year from the claim or from a neighbouring passage. Leave out what isn't tied down.
+
         If they clearly settle it, call show_cards with ONE card, without searching again. If the card would repeat one already shown, or the claim isn't worth a card, call show_cards with an empty list. Use web_search yourself only when a good card is within reach but these passages fall short: they conflict, a figure looks wrong or out of date, or they only report on a study, poll or official statistic that you should cite directly. If it still isn't clearly settled, call show_cards with an empty list.
         """
         return """
