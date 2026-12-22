@@ -431,7 +431,9 @@ extension ArgumentMap {
 
     /// Apply the model's edits. Nothing is ever deleted: the map only grows, moves and relabels,
     /// and the view collapses what isn't in focus.
-    func applying(_ dto: MapEditDTO, upTo lastLine: Int, scope initialScope: Set<String>? = nil, home: String? = nil) -> ArgumentMap {
+    /// `onDrop`: told why, for each edit that is left out.
+    func applying(_ dto: MapEditDTO, upTo lastLine: Int, scope initialScope: Set<String>? = nil, home: String? = nil,
+                  onDrop: (MapDrop) -> Void = { _ in }) -> ArgumentMap {
         var m = self
         var scope = initialScope
         if m.rootId == nil {
@@ -474,6 +476,7 @@ extension ArgumentMap {
         if adds.count > Self.maxAddsPerUpdate {
             let keep = Set(adds.sorted { (rank($0.element), $0.offset) < (rank($1.element), $1.offset) }
                 .prefix(Self.maxAddsPerUpdate).map(\.offset))
+            for _ in keep.count..<adds.count { onDrop(.overLimit) }
             ops = ops.enumerated().filter { !isAdd($0.element) || keep.contains($0.offset) }.map(\.element)
         }
 
@@ -484,7 +487,7 @@ extension ArgumentMap {
             // Working set: the live call may only touch the active topic. Edits elsewhere are dropped,
             // and new nodes pointed elsewhere land in the active topic.
             if let sc = scope {
-                if existing.contains(id) && !sc.contains(id) { continue }
+                if existing.contains(id) && !sc.contains(id) { onDrop(.outsideTopic); continue }
                 // A point that is already there stays where it is ("" means the parent isn't changing).
                 if !sc.contains(parent) { parent = existing.contains(id) ? "" : home ?? parent }
                 scope?.insert(id)   // nodes added in this update are part of the working set too
@@ -496,7 +499,7 @@ extension ArgumentMap {
             // A new node that repeats an existing one becomes an update of that one. Only in this topic: a point that
             // was also made in another one belongs in both. (A topic is the same topic wherever it is.)
             if isNew, let dup = m.duplicate(of: Self.readable(op.label), type: type ?? .claim, in: type == .thread ? nil : scope) {
-                if let sc = scope, !sc.contains(dup) { continue }   // a topic elsewhere: the route says when to go there
+                if let sc = scope, !sc.contains(dup) { onDrop(.outsideTopic); continue }   // a topic elsewhere: the route says when to go there
                 aliases[id] = dup
                 id = dup
                 isNew = false
@@ -513,7 +516,7 @@ extension ArgumentMap {
                 if ["agreed", "contested", "open"].contains(clean(op.status)) { m.nodes[i].status = clean(op.status) }
             } else if isNew && (clean(op.op) != "update" || !Self.readable(op.label).isEmpty) {
                 let label = Self.readable(op.label)
-                guard label.count >= 3 else { continue }   // skip junk like "x"
+                guard label.count >= 3 else { onDrop(.noLabel); continue }   // junk like "x"
                 m.nodes.append(MapNode(
                     id: id, parent: parent.isEmpty ? rootId : parent, type: type ?? .claim,
                     label: label, summary: Self.readable(op.summary),

@@ -91,7 +91,7 @@ Testing has a free tier 0 and four paid tiers, plus iPhone checks that reuse the
 | 4p. On the phone | By hand, on your iPhone | First-run download, a 5-minute two-person chat, a minute with the screen locked (transcription goes on; cards and the map pause until it is unlocked), a call partway through, plugging in or connecting a headset partway through, then the recap. The Simulator can't do any of this. | 15 min |
 | Card check | `python3 tools/judge-cards.py runs/<run> …`, then `make test-report RUN=…` | Opus with web search re-checks every card in one or more runs and counts wrong ones; the report then fails on any wrong card. Part of every release candidate (on the tier 1–3 runs), and used when comparing card models or prompts. | ~$0.08 a card |
 
-`replay --profile short` runs the CLI with the phone's settings, and `--card-model M` swaps the unprompted-card model. `THESEUS_LOG_USAGE=<file>` logs each call's token use, to see where the cost goes.
+`replay --profile short` runs the CLI with the phone's settings, and `--card-model M` swaps the unprompted-card model. `summary.md` breaks the time and cost down by step, from the run's `calls.jsonl`.
 
 **Release targets** (checked in the report; set in `TARGETS` at the top of `tools/test-report.py`): at most $2 per hour of talk on the Mac (on the iPhone, under $0.80 per 20-minute chat); no failed model calls; live median card latency at most 45 s; live median line at most 60 words; the central question changes at most once per 10 minutes of talk; no card the card judge marks wrong (n/a until `tools/judge-cards.py` has been run on the run). The map score from `FULL=1` (coverage, wrong nodes, wordiness) has no hard target yet: compare it with the previous version in the progress tracker.
 
@@ -131,8 +131,9 @@ Replay options (pass through `ARGS`): `--model` (research), `--map-model`, `--pr
 
 Each run folder (`runs/` is gitignored) holds:
 
-- `summary.md`: every card with its line, verdict, confidence and sources; every claim that was looked up without giving a card; every reasoning note; every flag with its outcome and the reviewer's reason; the final map as an outline; call counts, timings, tokens and estimated cost; errors. **Start here.**
+- `summary.md`: every card with its line, verdict, confidence and sources; every claim that was looked up without giving a card; every reasoning note; every flag with its outcome and the reviewer's reason; the final map as an outline; time and cost of each step, what came of its calls, and why the rules dropped anything; errors. **Start here.**
 - `events.jsonl`: every call start and end, card and map update, in order.
+- `calls.jsonl`: one line per model call: the step, model, tokens, seconds, cost, what came of it and why the rules dropped anything from it. The apps write it for real sessions too. The names are OpenTelemetry's for generative AI (`gen_ai.*`, ours are `theseus.*`), so that a trace exporter could send the lines as they are. As there, `gen_ai.usage.input_tokens` includes the cached ones.
 - `map-edits.jsonl`: every map change with the node before and after.
 - `transcript.jsonl`, `cards.json`, `notes.json` (reasoning notes), `map.json`, `meta.json`, `summary.json`: the same session files the app writes.
 

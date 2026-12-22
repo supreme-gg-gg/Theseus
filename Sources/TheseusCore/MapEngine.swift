@@ -74,7 +74,7 @@ extension ArgumentMap {
     }
 
     /// Route the latest lines, then apply the edits inside the (new) active topic only.
-    func applyingStep(_ dto: MapEditDTO, upTo lastLine: Int) -> ArgumentMap {
+    func applyingStep(_ dto: MapEditDTO, upTo lastLine: Int, onDrop: (MapDrop) -> Void = { _ in }) -> ArgumentMap {
         var m = self
         func clean(_ s: String?) -> String { (s ?? "").trimmingCharacters(in: .whitespacesAndNewlines) }
         if m.rootId == nil {
@@ -118,7 +118,7 @@ extension ArgumentMap {
 
         // 2. Edits inside the working set. With no topic yet, the first edits may create one.
         let scope = m.activeTopic.map { m.subtree($0) }
-        m = m.applying(dto, upTo: lastLine, scope: scope, home: m.activeTopic)
+        m = m.applying(dto, upTo: lastLine, scope: scope, home: m.activeTopic, onDrop: onDrop)
         if let t = m.activeTopic, let i = m.nodes.firstIndex(where: { $0.id == t }) {
             let summary = Self.shortSummary(Self.readable(dto.topic_summary))
             if summary.wordCount >= 3 { m.nodes[i].summary = summary }
