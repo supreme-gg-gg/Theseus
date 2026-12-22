@@ -123,7 +123,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 /// App-wide state: the open session, the transcriber, the hotkey and replay.
 @MainActor
 final class AppModel: ObservableObject {
-    @Published private(set) var session: Session
+    @Published private(set) var session: Session { didSet { connectMicrophone() } }
     let transcriber = Transcriber()
     /// Saves the audio in podcast mode, on its own: it runs whether or not the transcriber does.
     let recorder = EpisodeRecorder()
@@ -189,9 +189,10 @@ final class AppModel: ObservableObject {
             // Otherwise a fresh session; past ones are in the sidebar, and Listen continues one that is opened.
             session = Session.create()
         }
-        transcriber.onUtterance = { [weak self] text, source, speaker in
-            self?.session.addUtterance(text, source: source, speaker: speaker)
+        transcriber.onUtterance = { [weak self] text, source, speaker, startedAt in
+            self?.session.addUtterance(text, source: source, speaker: speaker, startedAt: startedAt)
         }
+        connectMicrophone()
         hotKey = GlobalHotKey(pressed: { [weak self] in
             MainActor.assumeIsolated { self?.askPressed() }
         }, released: { [weak self] in
@@ -225,6 +226,9 @@ final class AppModel: ObservableObject {
             }
         }
     }
+
+    /// The open session asks when the line being said began, to tell a slow question from later talk.
+    private func connectMicrophone() { session.lineStartedAt = { [transcriber] in transcriber.lineStartedAt } }
 
     /// The microphone is in use: for the transcript, the recording, or both.
     var isListening: Bool { transcriberIsOn || recorder.isOn }

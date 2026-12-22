@@ -56,8 +56,8 @@ final class PhoneModel: ObservableObject {
     init() {
         Self.configureForTesting()
         Transcriber.prepareAudioSession = { try PhoneAudio.activate() }
-        transcriber.onUtterance = { [weak self] text, source, speaker in
-            self?.live?.addUtterance(text, source: source, speaker: speaker)
+        transcriber.onUtterance = { [weak self] text, source, speaker, startedAt in
+            self?.live?.addUtterance(text, source: source, speaker: speaker, startedAt: startedAt)
         }
         transcriber.objectWillChange.sink { [weak self] _ in self?.objectWillChange.send() }.store(in: &cancellables)
         NotificationCenter.default.publisher(for: AVAudioSession.didBecomeInactiveNotification)
@@ -230,6 +230,7 @@ final class PhoneModel: ObservableObject {
             session = Session.create()
         }
         session.setProactivity(cardFrequency.proactivity)
+        session.lineStartedAt = { [weak self] in self?.transcriber.lineStartedAt }
         live = session
         seenCards = Set(session.cards.map(\.id))
         session.$cards

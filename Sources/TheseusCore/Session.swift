@@ -66,10 +66,12 @@ final class Session: ObservableObject {
     var profile: EngineProfile { config.profile }
     private var mapMinInterval: TimeInterval { profile.mapMinInterval }
     private var mapMinNewWords: Int { profile.mapMinNewWords }
-    /// How long "Hey Theseus" on its own waits for the question's line.
+    /// How long "Hey Theseus" on its own waits for someone to start the question.
     private let askWindow: TimeInterval = 10
     /// After Ask is let go, speech recognition gets this long to catch up with the last words before they are sent.
     nonisolated static let askReleaseTail: TimeInterval = 0.6
+    /// When the line now being said began (the apps connect the microphone), so a long question isn't cut off by `askWindow`.
+    var lineStartedAt: (() -> Date?)?
     /// The lines said while Ask is held, and whether it has been let go and is waiting for the tail.
     private var heldLines: [(text: String, line: Int)] = []
     private var askReleasing = false
@@ -277,7 +279,7 @@ final class Session: ObservableObject {
         saveMeta()
     }
 
-    /// "Hey Theseus" on its own: the next line is the question, if it comes within `askWindow`.
+    /// "Hey Theseus" on its own: the next line is the question, if it is begun within `askWindow`.
     private func armQuestion() {
         askArmedUntil = clock.now().addingTimeInterval(askWindow)
     }
@@ -319,8 +321,9 @@ final class Session: ObservableObject {
     }
 
     /// A finished utterance from speech recognition, a replay, or typing.
+    /// `startedAt`: when its first words were heard, if known.
     /// `forceAsk`: the whole text is a question for Theseus (typed into the Ask box).
-    func addUtterance(_ raw: String, source: LineSource, speaker: String? = nil, forceAsk: Bool = false) {
+    func addUtterance(_ raw: String, source: LineSource, speaker: String? = nil, startedAt: Date? = nil, forceAsk: Bool = false) {
         let text = raw.split(whereSeparator: { $0.isWhitespace }).joined(separator: " ")
         guard !text.isEmpty else { return }
 
@@ -345,7 +348,7 @@ final class Session: ObservableObject {
             } else {
                 armQuestion()   // "Hey Theseus" … pause … question
             }
-        } else if let until = askArmedUntil, clock.now() < until {
+        } else if let until = askArmedUntil, startedAt ?? clock.now() < until {
             question = text
             isAsk = true
             askArmedUntil = nil
@@ -381,7 +384,7 @@ final class Session: ObservableObject {
     func tick() {
         let now = clock.now()
         if !isReview && !profile.cardsStay { expireOldCards(now) }
-        if let until = askArmedUntil, now >= until { askArmedUntil = nil }
+        if let until = askArmedUntil, now >= until, lineStartedAt?() ?? now >= until { askArmedUntil = nil }
         guard now >= backoffUntil, !winding, !paused else { return }
 
         if let pacing = meta.proactivity.pacing, !researchInFlight, !overCostCeiling {
