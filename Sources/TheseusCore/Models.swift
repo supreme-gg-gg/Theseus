@@ -296,6 +296,8 @@ struct ListedClaim: Codable, Identifiable, Hashable {
 
 extension ArgumentMap {
     static let maxTopics = 6
+    /// The thread that the oldest topics are filed under when there are too many (`normalize`).
+    static let earlierTopicsId = "t-earlier-topics"
     static let maxAddsPerUpdate = 2
 
     var rootId: String? { nodes.first(where: { $0.type == .root })?.id }
@@ -606,7 +608,7 @@ extension ArgumentMap {
         }
 
         // Too many topics: tuck the least recently active ones under "Earlier topics".
-        let earlierId = "t-earlier-topics"
+        let earlierId = Self.earlierTopicsId
         var top = nodes.filter { $0.parent == rootId && $0.type == .thread && $0.id != earlierId }
         let limit = Self.maxTopics + 2
         if top.count > limit {
@@ -616,7 +618,7 @@ extension ArgumentMap {
             }
             let active = topLevel(of: currentNodeId)
             top.sort { lastActivity($0.id) < lastActivity($1.id) }
-            for t in top where t.id != active && nodes.filter({ $0.parent == rootId && $0.type == .thread }).count > Self.maxTopics {
+            for t in top where t.id != active && t.id != activeTopic && nodes.filter({ $0.parent == rootId && $0.type == .thread }).count > Self.maxTopics {
                 if let i = nodes.firstIndex(where: { $0.id == t.id }) { nodes[i].parent = earlierId }
             }
         }

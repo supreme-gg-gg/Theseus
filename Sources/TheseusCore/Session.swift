@@ -1020,7 +1020,7 @@ final class Session: ObservableObject {
         let frozen = Set(settledAt.filter { clock.now().timeIntervalSince($0.value) < 600 }.keys)
         map = map.applying(dto, frozen: frozen)
         if map.centralQuestion != before.centralQuestion { questionChangedAt = clock.now() }
-        if let t = map.activeTopic, map.topLevel(of: t) != t { map.activeTopic = map.topLevel(of: t) }
+        if let t = map.activeTopic, map.topLevel(of: t) != t { map.activeTopic = map.reopenTopic(of: t) }
         commitMap(before, source: "global", route: nil)
     }
 

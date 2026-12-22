@@ -92,7 +92,7 @@ extension ArgumentMap {
         let firstNew = max(1, lastLine)
         switch decision {
         case "switch", "continue":
-            if let t = m.topLevel(of: target) ?? (m.node(target)?.parent == rootId ? target : nil) {
+            if let t = m.reopenTopic(of: target) {
                 m.activeTopic = t
                 // An outline topic reached for the first time.
                 if let i = m.nodes.firstIndex(where: { $0.id == target }), m.nodes[i].firstLine == 0 { m.nodes[i].firstLine = firstNew }
@@ -101,7 +101,7 @@ extension ArgumentMap {
             let label = Self.readable(dto.new_topic_label)
             var id = clean(dto.new_topic_id)
             if label.count >= 3 {
-                if let dup = m.duplicate(of: label, type: .thread), let t = m.topLevel(of: dup) {
+                if let dup = m.duplicate(of: label, type: .thread), let t = m.reopenTopic(of: dup) {
                     m.activeTopic = t   // a "new" topic that already exists is a return to it
                 } else {
                     if id.isEmpty || m.node(id) != nil { id = "t-" + String(label.lowercased().filter { $0.isLetter || $0 == " " }
@@ -125,6 +125,17 @@ extension ArgumentMap {
             if let cur = m.node(m.currentNodeId), !m.subtree(t).contains(cur.id) { m.currentNodeId = t }
         }
         return m
+    }
+
+    /// The top-level topic that holds `id`. One filed under "Earlier topics" comes back out: the talk is on it again.
+    /// nil for "Earlier topics" itself, which is a drawer, not a topic anyone discusses.
+    mutating func reopenTopic(of id: String) -> String? {
+        guard let rootId, let top = topLevel(of: id) else { return nil }
+        guard top == Self.earlierTopicsId else { return top }
+        guard let topic = children(of: top).first(where: { subtree($0.id).contains(id) })?.id,
+              let i = nodes.firstIndex(where: { $0.id == topic }) else { return nil }
+        nodes[i].parent = rootId
+        return topic
     }
 
     /// Points the merger folded into this node (kept in the archive, shown when the node is opened).

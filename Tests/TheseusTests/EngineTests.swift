@@ -157,6 +157,45 @@ final class MapTests: XCTestCase {
         }
     }
 
+    /// Twelve topics, the oldest filed under "Earlier topics".
+    private var crowdedMap: ArgumentMap {
+        var m = ArgumentMap()
+        m.nodes = [node("root", "", .root, "What should the city do about housing?", line: 0)]
+        for (i, word) in ["Zoning", "Transit", "Taxes", "Schools", "Parks", "Policing", "Water", "Energy", "Jobs", "Health", "Culture", "Sports"].enumerated() {
+            m.nodes.append(node("t-\(i)", "root", .thread, word, line: i * 10 + 1))
+            m.nodes.append(node("c-\(i)", "t-\(i)", .claim, "\(word) needs more money", line: i * 10 + 2))
+        }
+        m.activeTopic = "t-11"
+        m.currentNodeId = "c-11"
+        m.normalize()
+        return m
+    }
+
+    func testReturningToATopicUnderEarlierTopicsBringsItBack() {
+        let start = crowdedMap
+        XCTAssertEqual(start.node("t-0")?.parent, "t-earlier-topics")
+        let add = op("add", "c-new", type: "claim", "Allow taller buildings downtown")
+        // By switching to it, to a point in it, or by naming it as if it were new.
+        let named = decode(MapEditDTO.self, #"{"route": "new", "new_topic_id": "t-z", "new_topic_label": "Zoning", "topic_summary": "They came back to zoning.", "ops": [\#(add)]}"#)
+        for dto in [step(add, route: "switch", topic: "t-0", summary: "They came back to zoning."),
+                    step(add, route: "switch", topic: "c-0", summary: "They came back to zoning."), named] {
+            let m = start.applyingStep(dto, upTo: 131)
+            XCTAssertEqual(m.activeTopic, "t-0")
+            XCTAssertEqual(m.node("t-0")?.parent, "root", "and it isn't filed away again")
+            XCTAssertEqual(m.node("c-new")?.parent, "t-0")
+            XCTAssertEqual(m.node("t-0")?.summary, "They came back to zoning.")
+            XCTAssertEqual(m.node("t-earlier-topics")?.summary, "")
+            XCTAssertEqual(m.node("t-1")?.parent, "t-earlier-topics", "the others stay")
+        }
+    }
+
+    func testEarlierTopicsItselfIsNeverTheTopic() {
+        let m = crowdedMap.applyingStep(step(op("add", "c-new", type: "claim", "Allow taller buildings downtown"),
+                                             route: "switch", topic: "t-earlier-topics"), upTo: 131)
+        XCTAssertEqual(m.activeTopic, "t-11")
+        XCTAssertEqual(m.node("c-new")?.parent, "t-11")
+    }
+
     func testMergeFoldsIntoTargetAndKeepsAnAlias() {
         var start = rentMap
         start.nodes.append(node("c-cap2", "t-rent", .claim, "Rent caps help renters", line: 5))
