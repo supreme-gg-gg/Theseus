@@ -211,12 +211,13 @@ extension Prompts {
                 "items": [
                     "type": "object",
                     "additionalProperties": false,
-                    "required": ["op", "id", "target", "label", "status"],
+                    "required": ["op", "id", "target", "label", "summary", "status"],
                     "properties": [
-                        "op": ["type": "string", "enum": ["merge", "move", "relabel", "status", "gap", "split"]] as [String: Any],
+                        "op": ["type": "string", "enum": ["merge", "move", "relabel", "correct", "status", "gap", "split"]] as [String: Any],
                         "id": ["type": "string"],
                         "target": ["type": "string"],
                         "label": ["type": "string"],
+                        "summary": ["type": "string"],
                         "status": ["type": "string", "enum": ["agreed", "contested", "open", ""]] as [String: Any],
                     ] as [String: Any],
                 ] as [String: Any],

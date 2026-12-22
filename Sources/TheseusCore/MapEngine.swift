@@ -212,6 +212,11 @@ extension ArgumentMap {
             case "relabel":
                 guard scope.contains(id), Self.readable(op.label).count >= 3, let i = m.nodes.firstIndex(where: { $0.id == id }) else { continue }
                 m.nodes[i].label = Self.readable(op.label)
+            case "correct":
+                guard id != topic, scope.contains(id), let i = m.nodes.firstIndex(where: { $0.id == id }) else { continue }
+                let label = Self.readable(op.label), summary = Self.readable(op.summary)
+                if label.count >= 3 { m.nodes[i].label = label }
+                if !summary.isEmpty { m.nodes[i].summary = summary }
             case "status":
                 guard scope.contains(id), ["agreed", "contested", "open"].contains(clean(op.status)),
                       let i = m.nodes.firstIndex(where: { $0.id == id }) else { continue }

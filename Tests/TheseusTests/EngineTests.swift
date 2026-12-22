@@ -264,6 +264,23 @@ final class MapTests: XCTestCase {
         XCTAssertEqual(m.folded(into: "c-cap").map(\.id), ["c-cap2"])
     }
 
+    func testMergeCorrectsAWrongPointInItsTopicOnly() {
+        var start = rentMap
+        start.nodes.append(node("t-tax", "root", .thread, "Property tax"))
+        start.nodes.append(node("c-tax", "t-tax", .claim, "Tax land not buildings"))
+        let m = start.applyingMerge(decode(MapMergeDTO.self, """
+        {"topic_summary": "", "ops": [
+          {"op": "correct", "id": "c-cap", "target": "", "label": "Caps hurt tenants", "summary": "Ben says caps shrink the supply.", "status": ""},
+          {"op": "correct", "id": "p-supply", "target": "", "label": "", "summary": "Said by Ben, not Ana.", "status": ""},
+          {"op": "correct", "id": "c-tax", "target": "", "label": "Something else", "summary": "Elsewhere.", "status": ""}]}
+        """), topic: "t-rent", atLine: 9)
+        XCTAssertEqual(m.node("c-cap")?.label, "Caps hurt tenants")
+        XCTAssertEqual(m.node("c-cap")?.summary, "Ben says caps shrink the supply.")
+        XCTAssertEqual(m.node("p-supply")?.label, "Caps cut new supply", "an empty field stays as it was")
+        XCTAssertEqual(m.node("p-supply")?.summary, "Said by Ben, not Ana.")
+        XCTAssertEqual(m.node("c-tax")?.label, "Tax land not buildings")
+    }
+
     func testMergeLimitsGaps() {
         let ops = (1...3).map { #"{"op": "gap", "id": "g-\#($0)", "target": "t-rent", "label": "Open question \#($0) here", "status": ""}"# }
         let dto = decode(MapMergeDTO.self, #"{"topic_summary": "", "ops": [\#(ops.joined(separator: ","))]}"#)
