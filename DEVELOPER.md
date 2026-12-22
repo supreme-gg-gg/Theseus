@@ -184,7 +184,7 @@ The map and card design is in [docs/design.md](docs/design.md).
 | File | What it does |
 |---|---|
 | `Session.swift` | Scheduler, wake phrase, hedge detection, calls, cards, persistence. **Tunables are at the top.** |
-| `PromptText.swift`, `Prompts.swift` | All prompt text, the `show_cards` tool and the map schemas. **Edit these to change behaviour.** |
+| `PromptText.swift`, `Prompts.swift` | All prompt text, the `show_cards` tool and the map schemas. **Edit these to change behaviour.** Claude fills in a schema's fields in the order of its `required` list (`RequestJSON` in `ClaudeClient.swift`), so keep a card's `sources` last. |
 | `Reasoning.swift` | Reasoning notes: the type, the rules that drop a note, the prompts and schema. |
 | `MapEngine.swift` | Applies map edits, merges, splits, folds and aliases. |
 | `Models.swift` | Data types, what each card level checks, map limits. |

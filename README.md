@@ -87,7 +87,7 @@ Chats are stored in the app's Documents folder (visible in the Files app).
 Research on Claude Opus 5.5 is most of the bill: about $0.06–0.07 per checked claim, mostly the web search results it reads. The map and triage on Claude Haiku 5.5 cost a few cents an hour.
 
 - **Quiet:** about $0.15 an hour, plus about 7 to 9 cents for each claim you check.
-- **Balanced:** about $1.10 to $1.20 an hour, measured on the 54-minute Shapiro debate, plus the claims you check yourself. An hour that uses all 18 checks comes to about $1.60.
+- **Balanced:** about $1.20 an hour, measured on the 54-minute Shapiro debate, plus the claims you check yourself. An hour that uses all 18 checks comes to about $1.60.
 - **Eager (Mac):** about $2 to $3 an hour in a talk full of claims.
 - **iPhone:** unprompted cards stop at $2.50 in one chat; Ask and **Check** still work.
 
