@@ -163,7 +163,7 @@ enum Proactivity: String, Codable, CaseIterable, Identifiable {
     }
     /// Quiet and Balanced list the claims they don't check themselves, to be checked with a tap.
     var listsClaims: Bool { self == .quiet || self == .balanced }
-    /// Balanced: at most this many checks of its own in any 10 minutes (12 an hour, about $1).
+    /// Balanced: at most this many checks of its own in any 10 minutes (12 an hour, up to about $1.20 in all).
     static let balancedChecksPer10Min = 2
     /// Eager: at most this many unprompted cards in any 10 minutes. Direct questions don't count.
     static let eagerCardsPer10Min = 7

@@ -56,7 +56,7 @@ You need an iPhone on iOS 27, a Mac with Xcode 27, and a Claude API key. The app
 |                    |                                                                                                                                                             |
 | ------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | **Ask Theseus**    | Hold **⌃⌥Space** while you speak and let go to send, say "Hey Theseus, …", or type in the field under the cards (**⌘K**).                                                                         |
-| **Card frequency** | The menu beside **Cards** (or in the Session menu): Off, Quiet, Balanced or Eager. Eager also adds **reasoning notes**, which point out a step in an argument that doesn't follow.                                                                                                   |
+| **Card frequency** | The menu beside **Cards** (or in the Session menu). **Balanced** (default) checks up to 12 claims an hour on its own and lists the rest under **Worth Checking**; press **Check** on one to look it up. **Quiet** only lists them. **Eager** checks nearly everything and adds **reasoning notes**, which point out a step in an argument that doesn't follow. **Off** only answers questions you ask. |
 | **Map**            | Drag to pan, pinch to zoom, **Zoom to Fit** (⌘0) to see it all. Other topics fold to `+N`; click to open. Click a node for its summary, line and card; a small symbol marks the ones with a card.                   |
 | **Status**         | The line under the cards shows what the microphone is doing, and "Researching" or "Answering" while a card may be on its way. |
 | **Past sessions**  | The sidebar lists them by day. Search, click to reopen, right-click to rename or delete.                                                                    |
@@ -73,7 +73,7 @@ Sessions are stored in `~/Documents/Theseus Sessions/`. Relaunching within 30 mi
 | ------------------ | -------------------------------------------------------------------------------------------------------------------------------- |
 | **Live screen**    | The current topic on top with its latest points (**Show All Points** opens the rest), cards newest first, then earlier topics. **Pause** stops the mic and the checking until **Resume**; **End** finishes the chat. |
 | **Ask**            | Hold the wide button while you speak and let go to send, or tap the keyboard button to type.                                                                                |
-| **Card frequency** | Settings: Off, Quiet or Balanced.                                                                                                |
+| **Card frequency** | Settings: Off, Quiet or Balanced, as on the Mac. **4 to Check** beside **Cards** takes you to the claims that haven't been checked. |
 | **Past chats**     | Home lists them by day, with search. Each opens on its recap, with Map, Cards and Transcript tabs; tap a speaker to rename them. |
 | **Share, Continue** | **Share Session** sends the whole chat to your Mac with AirDrop. **Continue This Chat** picks up any saved chat, including one sent from the Mac. |
 | **Interruptions**  | A call or Siri pauses listening; it resumes by itself, or tap **Resume**.                                                        |
@@ -86,8 +86,10 @@ Chats are stored in the app's Documents folder (visible in the Files app).
 
 Research on Claude Opus 5.5 is most of the bill: about $0.06–0.07 per checked claim, mostly the web search results it reads. The map and triage on Claude Haiku 5.5 cost a few cents an hour.
 
-- **Mac:** about $0.60 to $2 per hour of talk with the map on, depending on how many claims get checked. The target is at most $2 an hour on Balanced; a very claim-heavy talk can go a little over.
-- **iPhone:** about $0.40 to $0.80 per 20-minute chat. Unprompted cards stop at $2.50 in one chat; Ask still works.
+- **Quiet:** about $0.15 an hour, plus about 7 cents for each claim you check.
+- **Balanced:** about $1 an hour, plus the claims you check yourself. The 54-minute Shapiro debate cost $0.92; an hour that uses all 12 checks comes to about $1.20.
+- **Eager (Mac):** about $2 to $3 an hour in a talk full of claims.
+- **iPhone:** unprompted cards stop at $2.50 in one chat; Ask and **Check** still work.
 
 ## More
 
