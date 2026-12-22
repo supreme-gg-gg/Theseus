@@ -56,8 +56,8 @@ final class PhoneModel: ObservableObject {
     init() {
         Self.configureForTesting()
         Transcriber.prepareAudioSession = { try PhoneAudio.activate() }
-        transcriber.onUtterance = { [weak self] text, source, speaker in
-            self?.live?.addUtterance(text, source: source, speaker: speaker)
+        transcriber.onUtterance = { [weak self] text, source, speaker, startedAt in
+            self?.live?.addUtterance(text, source: source, speaker: speaker, startedAt: startedAt)
         }
         transcriber.objectWillChange.sink { [weak self] _ in self?.objectWillChange.send() }.store(in: &cancellables)
         NotificationCenter.default.publisher(for: AVAudioSession.didBecomeInactiveNotification)
@@ -230,6 +230,7 @@ final class PhoneModel: ObservableObject {
             session = Session.create()
         }
         session.setProactivity(cardFrequency.proactivity)
+        session.lineStartedAt = { [weak self] in self?.transcriber.lineStartedAt }
         live = session
         seenCards = Set(session.cards.map(\.id))
         session.$cards
@@ -258,11 +259,7 @@ final class PhoneModel: ObservableObject {
         UIApplication.shared.isIdleTimerDisabled = false
         session.stopStartingWork()
         Task {
-            // Let running calls land (an answer, a card being checked), but don't keep the recap waiting long.
-            let deadline = Date().addingTimeInterval(20)
-            while session.isBusy && Date() < deadline { try? await Task.sleep(for: .milliseconds(200)) }
-            if session.linesAddedHere > 0 { await session.finishMap() }   // continued but nothing said: nothing to pay for
-            session.close()
+            await session.finish()
             liveCancellables = []
             live = nil
             ending = false

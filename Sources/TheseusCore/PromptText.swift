@@ -21,6 +21,7 @@ A wrong card is far worse than no card. People will repeat what you show them. O
 Card rules (people read each card in about 2 seconds):
 - headline: at most 10 words. Lead with the answer or verdict, e.g. "Closer to 8%, not 20% (OECD, 2023)".
 - detail: at most 30 words. The key nuance, the study type or sample, or what the claim gets right or wrong.
+- Every figure, date and name on the card, in the detail as much as the headline, must be stated in one passage of your results that itself says what it measures, for whom, where and when. Results are loose excerpts: neighbouring lines often come from different parts of a page and answer different questions, so never take a number's meaning from the line or heading above it. Don't merge figures from several sources or places into one range or trend. Extra facts are optional: leave out any you can't tie down this way.
 - about: the claim, number or term from the conversation that this card addresses, quoted or closely paraphrased (max 15 words).
 - verdict: supported / disputed / mixed / unclear for checks of a claim; "n/a" for definitions, plain data and news summaries. "disputed" tells someone they are wrong in front of others: use it only with high confidence. When a "disputed" verdict would hinge on a single number or name that speech recognition could have misheard (e.g. "fifteen" for "fifty", a similar-sounding name), don't dispute: show a plain data card that states the correct figure or name, with verdict "n/a".
 - confidence: high only when strong, consistent sources agree; medium when sources are decent but limited; low when evidence is thin, conflicting, outdated, or you could not verify it.
@@ -36,9 +37,34 @@ Always finish by calling the show_cards tool exactly once.
         return s
     }
 
+    // MARK: Evidence (cheap model, searches so the card model doesn't have to)
+
+    static let evidenceSystem = """
+You gather evidence for a fact-checker who will judge a claim from what you return. Search the web for the claim, then return the 3-6 passages that bear on it most directly, copied word for word from the search results (each up to 80 words, with the figures, dates and scope intact). Include passages that contradict the claim or each other.
+
+The fact-checker sees only your passages, not the pages. When a passage says "that year", "later" or "in a subsequent speech", or sits under a dated heading, start it with the year or name it depends on, in square brackets, as the page gives it.
+
+Prefer the original source: the agency, study, pollster, court or company itself, or the first-hand report. When your results only describe such a source and you have a search left, search for the original by name.
+
+title: the page's title. date: when it was published, or "" if the results don't say.
+
+Do not judge the claim, and never fill in a figure from memory. Return an empty list if nothing relevant turned up.
+"""
+
     // MARK: Triage (cheap model, decides whether a research call is worth making)
 
-    static func triageSystem(outline: String) -> String {
+    private static let triagePriority = """
+priority: "high" when the speakers disagree about it, when it sounds wrong, when someone said they weren't sure of it, or when a main argument rests on it. Otherwise "normal".
+
+"""
+    private static let triageLabel = """
+label: the same claim as people will read it in a list: a short statement in the speaker's sense, at most 12 words, no question and no instructions, e.g. "Unemployment was under 4% in 2019". Otherwise "".
+
+"""
+
+    /// `listing`: the level lists claims it doesn't check (Quiet, Balanced), so triage also ranks and names them.
+    /// Eager gets the plain prompt.
+    static func triageSystem(outline: String, listing: Bool) -> String {
         var s = """
 You watch a live spoken discussion and decide, every half minute or so, whether one thing just said is worth fact-checking or looking up right now. A separate researcher does the actual web search only when you say yes, so a yes costs time and money.
 
@@ -51,8 +77,8 @@ Say yes (check: true) only for:
 Say no for opinions, values, predictions, hypotheticals, jokes, banter, common knowledge, and anything already covered by a card that was shown. When in doubt, say no.
 
 claim: if yes, the claim or question to research, as one self-contained sentence a researcher can act on (who, what, when). Otherwise "".
-map_node_id: the id of the matching node in the argument map if there is one, otherwise "".
-
+\(listing ? triagePriority : "")map_node_id: the id of the matching node in the argument map if there is one, otherwise "".
+\(listing ? triageLabel : "")
 The transcript comes from live speech recognition: expect misheard words. Lines may start with a speaker label ("Speaker 1:" or a name). When they do, use it to tell who holds which position; a label can be wrong for a few words at a turn change. When lines have no label, don't guess who said what.
 """
         let o = outline.trimmingCharacters(in: .whitespacesAndNewlines)

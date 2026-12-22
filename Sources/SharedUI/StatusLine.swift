@@ -78,7 +78,7 @@ enum WorkStatus: String, Equatable {
     @MainActor
     init?(_ session: Session) {
         if !session.pendingQuestions.isEmpty { self = .answering }
-        else if session.checkingClaim != nil { self = .researching }
+        else if session.checkingClaim != nil || !session.checkingListed.isEmpty { self = .researching }
         else { return nil }
     }
 

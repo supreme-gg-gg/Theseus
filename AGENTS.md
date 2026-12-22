@@ -17,8 +17,9 @@ Theseus is a native SwiftUI Mac app (SwiftPM, macOS 27) and an iPhone app (`iOS/
 ## Rules
 
 - **Claude only.** Research uses `claude-opus-5-5` on both apps (Sonnet lost the phone's A/B test on wrong cards); map, triage, merge and tidy use `claude-haiku-5-5`. Don't add other providers.
-- **Cost ceiling:** at most $2 per hour of talk with the map on (Balanced). Check `summary.md` cost after changes that add calls or searches.
+- **Cost ceiling:** Balanced costs about $1.20 per hour of talk with the map on, and $2 is the hard limit. Check `summary.md` cost after changes that add calls or searches.
 - **No wrong cards.** A card with no source from that turn's search must stay low confidence. Prefer no card to a doubtful one.
+- **Saved sessions must stay readable.** A new field on anything saved with a session (`Models.swift`, `ReasoningNote`, `SessionSummary`) must be optional, not just have a default. Never edit the version 1 file in `testASessionSavedByVersion1StillOpens` to make it pass.
 - **Credentials:** the CLI reads `ANTHROPIC_API_KEY` from `./.env` or the environment and must never touch the Keychain (it triggers macOS prompts). Never commit `.env`, keys, `runs/` or `samples/external/`.
 - **Git:** `main` holds the released Theseus app; each version goes to `main` through a PR from its own branch. Commit only the files you changed (check `git status`; leave stray files like `.DS_Store`). Don't push unless asked.
 - **UI:** before changing any view (`Sources/Theseus`, `Sources/SharedUI`, `iOS/App`), read and follow the `apple-ui` skill (`.claude/skills/apple-ui/SKILL.md`): Apple's guidelines as this project applies them. Keep it native and quiet: system controls, SF Symbols, no custom chrome. Developer-only UI goes in the Developer menu, which is off unless turned on in Settings.

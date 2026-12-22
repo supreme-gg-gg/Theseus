@@ -124,6 +124,130 @@ final class MapTests: XCTestCase {
         """)
         let m = start.applyingStep(dto, upTo: 6)
         XCTAssertEqual(m.node("c-tax")?.label, "Tax land not buildings")
+        XCTAssertEqual(m.node("c-tax")?.parent, "t-tax")
+    }
+
+    private func step(_ ops: String, route: String = "continue", topic: String = "t-rent", current: String = "", summary: String = "") -> MapEditDTO {
+        decode(MapEditDTO.self, #"{"route": "\#(route)", "route_topic_id": "\#(topic)", "current_node_id": "\#(current)", "topic_summary": "\#(summary)", "ops": [\#(ops)]}"#)
+    }
+
+    private func op(_ op: String, _ id: String, parent: String = "", type: String = "", _ label: String = "", summary: String = "") -> String {
+        #"{"op": "\#(op)", "id": "\#(id)", "parent": "\#(parent)", "type": "\#(type)", "label": "\#(label)", "summary": "\#(summary)", "drift": "", "evidence": "", "first_line": -1, "status": ""}"#
+    }
+
+    /// The prompt says "" for whatever isn't changing. A reason used to jump out from under its claim on such an update.
+    func testAnUpdateWithoutAParentLeavesThePointWhereItIs() {
+        let m = rentMap.applyingStep(step(op("update", "p-supply", summary: "Builders stop building.")), upTo: 5)
+        XCTAssertEqual(m.node("p-supply")?.parent, "c-cap")
+        XCTAssertEqual(m.node("p-supply")?.summary, "Builders stop building.")
+    }
+
+    func testAnUpdateMovesAPointOnlyInsideTheTopic() {
+        var start = rentMap
+        start.nodes.append(node("c-build", "t-rent", .claim, "Build more homes instead", line: 4))
+        start.nodes.append(node("t-tax", "root", .thread, "Property tax"))
+        XCTAssertEqual(start.applyingStep(step(op("update", "p-supply", parent: "c-build")), upTo: 5).node("p-supply")?.parent, "c-build")
+        for elsewhere in ["t-tax", "root", "no-such-node"] {
+            XCTAssertEqual(start.applyingStep(step(op("update", "p-supply", parent: elsewhere)), upTo: 5).node("p-supply")?.parent, "c-cap", elsewhere)
+        }
+        // A new point with no parent, or one elsewhere, still goes in the topic being discussed.
+        for parent in ["", "t-tax"] {
+            let m = start.applyingStep(step(op("add", "c-new", parent: parent, type: "claim", "Landlords skip repairs")), upTo: 5)
+            XCTAssertEqual(m.node("c-new")?.parent, "t-rent")
+        }
+    }
+
+    private var twoTopics: ArgumentMap {
+        var m = rentMap
+        m.nodes.append(node("t-tax", "root", .thread, "Property tax", line: 10))
+        m.nodes.append(node("c-cost", "t-tax", .claim, "Costs fall on renters anyway", line: 11))
+        return m
+    }
+
+    func testANewPointWhoseIdIsUsedInAnotherTopicIsKept() {
+        let ops = op("add", "c-cost", type: "claim", "Maintenance spending drops under caps") + ","
+            + op("add", "p-old", parent: "c-cost", type: "pro", "Old buildings fell apart")
+        let m = twoTopics.applyingStep(step(ops, current: "c-cost"), upTo: 21)
+        XCTAssertEqual(m.node("c-cost-21")?.label, "Maintenance spending drops under caps")
+        XCTAssertEqual(m.node("c-cost-21")?.parent, "t-rent")
+        XCTAssertEqual(m.node("p-old")?.parent, "c-cost-21", "a reason given with it goes under it")
+        XCTAssertEqual(m.currentNodeId, "c-cost-21")
+        XCTAssertEqual(m.node("c-cost"), twoTopics.node("c-cost"), "the other topic's point is untouched")
+    }
+
+    func testAPointMadeInTwoTopicsIsInBoth() {
+        let m = twoTopics.applyingStep(step(op("add", "c-renters-pay", type: "claim", "Costs fall on renters anyway")), upTo: 21)
+        XCTAssertEqual(m.node("c-renters-pay")?.parent, "t-rent")
+        XCTAssertNil(m.aliases)
+        XCTAssertEqual(m.node("c-cost")?.parent, "t-tax")
+        // The same point again in the same topic is still one point.
+        let again = m.applyingStep(step(op("add", "c-renters-pay-too", type: "claim", "Costs fall on renters")), upTo: 25)
+        XCTAssertEqual(again.nodes.count, m.nodes.count)
+        XCTAssertEqual(again.aliases, ["c-renters-pay-too": "c-renters-pay"])
+    }
+
+    func testAnOldAliasIntoAnotherTopicDoesntSwallowANewPoint() {
+        var start = twoTopics
+        start.aliases = ["c-renters-pay": "c-cost"]   // as maps saved before this rule can have
+        let m = start.applyingStep(step(op("add", "c-renters-pay", type: "claim", "Tenants cover the landlord's insurance")), upTo: 31)
+        XCTAssertEqual(m.node("c-renters-pay-31")?.parent, "t-rent")
+        // In its own topic an alias still stands for the point it was folded into.
+        start.aliases = ["c-cap2": "c-cap"]
+        let folded = start.applyingStep(step(op("add", "c-cap2", type: "claim", "Renters do better with caps")), upTo: 31)
+        XCTAssertEqual(folded.nodes.count, start.nodes.count)
+    }
+
+    func testASubTopicNamedLikeAnotherTopicIsNotMadeTwice() {
+        let m = twoTopics.applyingStep(step(op("add", "t-tax2", type: "thread", "Property tax")), upTo: 21)
+        XCTAssertEqual(m, twoTopics.applyingStep(step(""), upTo: 21))
+    }
+
+    /// Twelve topics, the oldest filed under "Earlier topics".
+    private var crowdedMap: ArgumentMap {
+        var m = ArgumentMap()
+        m.nodes = [node("root", "", .root, "What should the city do about housing?", line: 0)]
+        for (i, word) in ["Zoning", "Transit", "Taxes", "Schools", "Parks", "Policing", "Water", "Energy", "Jobs", "Health", "Culture", "Sports"].enumerated() {
+            m.nodes.append(node("t-\(i)", "root", .thread, word, line: i * 10 + 1))
+            m.nodes.append(node("c-\(i)", "t-\(i)", .claim, "\(word) needs more money", line: i * 10 + 2))
+        }
+        m.activeTopic = "t-11"
+        m.currentNodeId = "c-11"
+        m.normalize()
+        return m
+    }
+
+    func testReturningToATopicUnderEarlierTopicsBringsItBack() {
+        let start = crowdedMap
+        XCTAssertEqual(start.node("t-0")?.parent, "t-earlier-topics")
+        let add = op("add", "c-new", type: "claim", "Allow taller buildings downtown")
+        // By switching to it, to a point in it, or by naming it as if it were new.
+        let named = decode(MapEditDTO.self, #"{"route": "new", "new_topic_id": "t-z", "new_topic_label": "Zoning", "topic_summary": "They came back to zoning.", "ops": [\#(add)]}"#)
+        for dto in [step(add, route: "switch", topic: "t-0", summary: "They came back to zoning."),
+                    step(add, route: "switch", topic: "c-0", summary: "They came back to zoning."), named] {
+            let m = start.applyingStep(dto, upTo: 131)
+            XCTAssertEqual(m.activeTopic, "t-0")
+            XCTAssertEqual(m.node("t-0")?.parent, "root", "and it isn't filed away again")
+            XCTAssertEqual(m.node("c-new")?.parent, "t-0")
+            XCTAssertEqual(m.node("t-0")?.summary, "They came back to zoning.")
+            XCTAssertEqual(m.node("t-earlier-topics")?.summary, "")
+            XCTAssertEqual(m.node("t-1")?.parent, "t-earlier-topics", "the others stay")
+        }
+    }
+
+    func testLinesAreFoundAgainFromTheMap() {
+        var m = twoTopics   // rent from L1, its points at L2 and L3; tax from L10
+        m.nodes.append(node("c-back", "t-rent", .claim, "Back to rents again", line: 14))
+        XCTAssertEqual(m.linesByTopic(count: 15), ["t-rent": Array(1...9) + [14, 15], "t-tax": Array(10...13)])
+        XCTAssertEqual(ArgumentMap().linesByTopic(count: 5), [:])
+        let crowded = crowdedMap.linesByTopic(count: 25)
+        XCTAssertEqual(crowded, ["t-0": Array(1...10), "t-1": Array(11...20), "t-2": Array(21...25)], "also under Earlier topics")
+    }
+
+    func testEarlierTopicsItselfIsNeverTheTopic() {
+        let m = crowdedMap.applyingStep(step(op("add", "c-new", type: "claim", "Allow taller buildings downtown"),
+                                             route: "switch", topic: "t-earlier-topics"), upTo: 131)
+        XCTAssertEqual(m.activeTopic, "t-11")
+        XCTAssertEqual(m.node("c-new")?.parent, "t-11")
     }
 
     func testMergeFoldsIntoTargetAndKeepsAnAlias() {

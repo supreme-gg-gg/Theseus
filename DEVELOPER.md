@@ -7,7 +7,7 @@ Everything goes through `make`. Run `make` alone to list the targets.
 | Command | What it does |
 |---|---|
 | `make build` | Compile (debug). The command-line tool is `.build/debug/Theseus`. |
-| `make test` | Offline unit tests (`Tests/TheseusTests`): card rules, map edits, wake phrase, caching layout, pricing, shared session files. Free. |
+| `make test` | Offline unit tests (`Tests/TheseusTests`): card rules, map edits, wake phrase, caching layout, pricing, shared session files, and what happens when a call fails or the session ends first. Free: tests never get an API key, and a stand-in (`StandInClaude`) answers for Claude. |
 | `make app` / `make release` | Build `build/Theseus.app` (debug / optimised). |
 | `make run` | Build the app and open it. |
 | `make open RUN=runs/<dir>` | Open a command-line run in the app. |
@@ -76,7 +76,7 @@ Testing has a free tier 0 and four paid tiers, plus iPhone checks that reuse the
 
 | Tier | Command | What it covers | Time, cost |
 |---|---|---|---|
-| 0. Unit | `make test` | The engine's rules offline: which cards are shown or dropped, map edits, wake and hedge phrases, replay parsing, the cached prompt layout, pricing. No model calls. | seconds, free |
+| 0. Unit | `make test` | The engine's rules offline: which cards are shown or dropped, map edits, wake and hedge phrases, replay parsing, the cached prompt layout and when it is refreshed, pricing. No model calls. | seconds, free |
 | 1. Replay | `make test-replay` | The engine on two transcripts, headless: cards, map, cost, failed calls. `FULL=1` adds the two long benchmarks and scores their maps against the reference trees. | ~5 min, ~$0.30 (`FULL=1`: ~45 min, ~$5) |
 | 2. Short live | `make test-live` | 6 minutes of a real debate at 1.5x through the app's microphone path, with a screen recording: speech recognition, speaker labels, line length, card latency, focus mode, the map in the window. | ~6 min, ~$0.20 |
 | 3. Long live | `make test-live-long` | The same over 60 minutes of talk (40 at 1.5x): cost per hour, central-question stability, map size over time. Before a release only. | ~42 min, ~$1.50 |
@@ -124,14 +124,14 @@ make replay FILE=samples/external/shapiro-destiny-35min.txt OUT=runs/my-test ARG
 
 The run report also gives the median card latency: seconds from the newest line the check had heard to the card. In step mode that is model time only; use `--speed` or a live run for the real figure.
 
-Replay options (pass through `ARGS`): `--model` (research), `--map-model`, `--proactivity off|quiet|balanced|eager`, `--outline FILE`, `--lines A-B`, `--no-map`, `--reasoning on|off` (notes also need `--proactivity eager`), `--speed N`, `--quiet`. The exit code is 0 when every call succeeded and 3 when any failed.
+Replay options (pass through `ARGS`): `--model` (research), `--map-model`, `--proactivity off|quiet|balanced|eager`, `--outline FILE`, `--lines A-B`, `--no-map`, `--reasoning on|off` (notes also need `--proactivity eager`), `--card-search cheap|card` (who searches for unprompted cards), `--speed N`, `--quiet`. The exit code is 0 when every call succeeded and 3 when any failed.
 
 - **Step mode (default):** time is simulated. Each line advances the clock by how long it takes to say (about 150 words a minute, or the real timestamps for audio). After each line the scheduler runs and the replay waits for every call that line triggered. Pacing rules behave as live, runs are comparable, and a run goes as fast as the model answers.
 - **Real-time mode (`--speed 4`):** the transcript plays at 4x and calls take their real time, so you can see whether cards arrive late.
 
 Each run folder (`runs/` is gitignored) holds:
 
-- `summary.md`: every card with its line, verdict, confidence and sources; every reasoning note; every flag with its outcome and the reviewer's reason; the final map as an outline; call counts, timings, tokens and estimated cost; errors. **Start here.**
+- `summary.md`: every card with its line, verdict, confidence and sources; every claim that was looked up without giving a card; every reasoning note; every flag with its outcome and the reviewer's reason; the final map as an outline; call counts, timings, tokens and estimated cost; errors. **Start here.**
 - `events.jsonl`: every call start and end, card and map update, in order.
 - `map-edits.jsonl`: every map change with the node before and after.
 - `transcript.jsonl`, `cards.json`, `notes.json` (reasoning notes), `map.json`, `meta.json`, `summary.json`: the same session files the app writes.
@@ -170,8 +170,8 @@ Mic ─► SpeechAnalyzer (on-device) ─────────► utterance o
                                         Opus + web search → card
 ```
 
-- **Claude API:** called directly over HTTPS in `ClaudeClient.swift` (there is no official Swift SDK). Research uses the server-side web search tool, capped at 2 searches per proactive card and 3 per direct question (1 and 2 on the phone), plus a strict client tool, `show_cards`, so cards always come back in one shape. The map uses structured outputs. The refusal fallback beta is on; if the account rejects it, the client drops it for the rest of the run. An unprompted card written by a fallback model is not shown. Requests time out after 300 s; research calls are not retried after a timeout.
-- **Memory:** every call gets the session transcript, the cards already shown and the relevant part of the map. The older transcript goes out in fixed 40-line blocks with a cache breakpoint on the last full one, so each call reads it from the prompt cache. Cost is priced per call (Haiku's rate rises for prompts over 100K tokens) and saved in `usage.json`.
+- **Claude API:** called directly over HTTPS in `ClaudeClient.swift` (there is no official Swift SDK). Research uses the server-side web search tool, capped at 2 searches per proactive card and 3 per direct question (1 and 2 on the phone), plus a strict client tool, `show_cards`, so cards always come back in one shape. The map uses structured outputs. The refusal fallback beta is on for questions you ask; if the account rejects it, the client drops it for the rest of the run. Unprompted checks and reasoning notes don't use it, since only the card model's own judgement is shown: a claim it declines gives no card and isn't picked again. Requests time out after 300 s; research calls are not retried after a timeout.
+- **Memory:** every call gets the session transcript, the cards already shown and the relevant part of the map. The older transcript goes out in fixed 40-line blocks with a cache breakpoint on the last full one, so each call reads it from the prompt cache. That cache lasts 5 minutes from its last use, so when no card has been checked for a while the session refreshes it (`CacheKeepAlive`, about half a cent each, for up to half an hour); nothing is refreshed while listening is paused. Triage also sees the last 20 claims that were looked up without giving a card, so it doesn't pick them again. Cost is priced per call (Haiku's rate rises for prompts over 100K tokens) and saved in `usage.json`.
 - **Sources are checked:** each card's URLs are compared with what web search actually returned in that turn, and the others are dropped. A card with no searched source is low confidence, and an unprompted one is not shown; neither is an unprompted "disputed" card without high confidence.
 - **Recovery:** each transcript line is appended to disk as it arrives, and cards, map and `summary.json` are saved after every change. A `cards.json` or `map.json` that can't be read is kept as `*.bad` and reported, never overwritten; a failed save shows in the status line. API failures never stop listening; rate limits and auth errors back off for 30 or 60 s. If the audio input changes (a headset, another default mic), the microphone restarts on its own.
 
@@ -184,10 +184,10 @@ The map and card design is in [docs/design.md](docs/design.md).
 | File | What it does |
 |---|---|
 | `Session.swift` | Scheduler, wake phrase, hedge detection, calls, cards, persistence. **Tunables are at the top.** |
-| `PromptText.swift`, `Prompts.swift` | All prompt text, the `show_cards` tool and the map schemas. **Edit these to change behaviour.** |
+| `PromptText.swift`, `Prompts.swift` | All prompt text, the `show_cards` tool and the map schemas. **Edit these to change behaviour.** Claude fills in a schema's fields in the order of its `required` list (`RequestJSON` in `ClaudeClient.swift`), so keep a card's `sources` last. |
 | `Reasoning.swift` | Reasoning notes: the type, the rules that drop a note, the prompts and schema. |
 | `MapEngine.swift` | Applies map edits, merges, splits, folds and aliases. |
-| `Models.swift` | Data types, proactivity pacing, map limits. |
+| `Models.swift` | Data types, what each card level checks, map limits. |
 | `ModelProvider.swift` | Model choice, engine settings, the Mac and short-chat profiles (`EngineProfile`), pricing, `.env` loading. |
 | `ClaudeClient.swift` | Claude HTTP client: search, cards, JSON output, caching, retries, credentials. |
 | `Transcriber.swift` | Mic and audio files through SpeechAnalyzer, one recognizer per mic channel, utterance and sentence splitting, audio replay. |

@@ -1,5 +1,10 @@
 import Foundation
 
+// Saved with every session: lines, cards, map, claims, checks, usage and meta here, notes in Reasoning.swift, the list
+// entry in Recap.swift. A new field on any of them must be optional (`var x: T? = nil`): a default value isn't enough,
+// because decoding a file that lacks the field fails and the session opens without its cards.
+// `testASessionSavedByVersion1StillOpens` checks it.
+
 // MARK: - Transcript
 
 enum LineSource: String, Codable { case mic, replay, typed }
@@ -146,11 +151,13 @@ struct ArgumentMap: Codable, Hashable {
 
 // MARK: - Session
 
+/// How much Theseus does on its own. Every card is made the same way on every level; what changes is how many
+/// claims are checked without being asked, which is nearly all of the cost.
 enum Proactivity: String, Codable, CaseIterable, Identifiable {
     case off, quiet, balanced, eager
     var id: String { rawValue }
     var title: String { rawValue.capitalized }
-    /// (cooldown seconds, minimum new words) between checks for something worth researching.
+    /// (cooldown seconds, minimum new words) between looks for a claim worth checking (cheap).
     var pacing: (cooldown: TimeInterval, minWords: Int)? {
         switch self {
         case .off: return nil
@@ -159,13 +166,20 @@ enum Proactivity: String, Codable, CaseIterable, Identifiable {
         case .eager: return (20, 15)
         }
     }
-    /// At most this many unprompted cards in any 10 minutes. Direct questions don't count.
-    var cardsPer10Min: Int {
+    /// Quiet and Balanced list the claims they don't check themselves, to be checked with a tap.
+    var listsClaims: Bool { self == .quiet || self == .balanced }
+    /// Balanced: at most this many checks of its own in any 10 minutes (18 an hour, up to about $1.60 in all).
+    static let balancedChecksPer10Min = 3
+    /// Eager: at most this many unprompted cards in any 10 minutes. Direct questions don't count.
+    static let eagerCardsPer10Min = 7
+
+    /// Whether a claim is checked right away. On Balanced an ordinary claim can't take the last check of the
+    /// 10 minutes, so there is one left when something disputed or important comes up.
+    func checksNow(important: Bool, recentChecks: Int) -> Bool {
         switch self {
-        case .off: return 0
-        case .quiet: return 2
-        case .balanced: return 4
-        case .eager: return 7
+        case .off, .quiet: return false
+        case .balanced: return recentChecks < (important ? Self.balancedChecksPer10Min : Self.balancedChecksPer10Min - 1)
+        case .eager: return true
         }
     }
     /// Reasoning notes are the most forward thing Theseus does, so only the highest level has them.
@@ -267,10 +281,37 @@ struct MapTidyDTO: Decodable {
 struct TriageDTO: Decodable {
     var check: Bool?
     var claim: String?
+    var label: String?      // the claim in a few words, for the list
+    var priority: String?   // high | normal
+}
+
+/// A claim worth checking that Theseus didn't check on its own (Quiet, Balanced). A tap checks it.
+struct ListedClaim: Codable, Identifiable, Hashable {
+    var id = "claim-" + UUID().uuidString.prefix(8).lowercased()
+    /// In a few words, for the list.
+    var label: String
+    /// In full, for the check.
+    var text: String
+    /// The transcript line it was picked at.
+    var line: Int
+    var at: Date
+    /// It was checked, and nothing reliable enough for a card turned up.
+    var noAnswer = false
+}
+
+/// What Theseus has checked on its own, for Balanced's limit and so the same claim isn't looked up twice.
+struct CheckHistory: Codable, Hashable {
+    static let maxNoCard = 20
+    /// When, in the last 10 minutes.
+    var own: [Date] = []
+    /// Claims that gave no card.
+    var noCard: [String] = []
 }
 
 extension ArgumentMap {
     static let maxTopics = 6
+    /// The thread that the oldest topics are filed under when there are too many (`normalize`).
+    static let earlierTopicsId = "t-earlier-topics"
     static let maxAddsPerUpdate = 2
 
     var rootId: String? { nodes.first(where: { $0.type == .root })?.id }
@@ -352,11 +393,12 @@ extension ArgumentMap {
     }
 
     /// An existing node that says the same thing: same words, or nearly (Jaccard >= 0.75 with 3+ words).
-    func duplicate(of label: String, type: NodeType) -> String? {
+    /// `scope`: look only among these nodes.
+    func duplicate(of label: String, type: NodeType, in scope: Set<String>? = nil) -> String? {
         let w = Self.words(label)
         guard !w.isEmpty else { return nil }
         let wantThread = type == .thread
-        for n in nodes where n.type != .root && (n.type == .thread) == wantThread {
+        for n in nodes where n.type != .root && (n.type == .thread) == wantThread && scope?.contains(n.id) ?? true {
             let o = Self.words(n.label)
             if o == w { return n.id }
             let inter = Double(w.intersection(o).count), uni = Double(w.union(o).count)
@@ -406,11 +448,24 @@ extension ArgumentMap {
         }
         func clean(_ s: String?) -> String { (s ?? "").trimmingCharacters(in: .whitespacesAndNewlines) }
         var aliases = m.aliases ?? [:]
-        func resolve(_ id: String) -> String { aliases[id] ?? id }
+        /// New points whose id was taken by a point in another topic, and the id they got instead.
+        var renamed: [String: String] = [:]
+        func resolve(_ id: String) -> String { renamed[id] ?? aliases[id] ?? id }
 
-        // Keep the map coarse: at most `maxAddsPerUpdate` new nodes per update, topics and positions first.
         var ops = dto.ops ?? []
         let existing = Set(m.nodes.map(\.id))
+        // A new point whose id (or an old alias of it) belongs to another topic is still a new point: give it its own id.
+        if let sc = initialScope {
+            for op in ops where clean(op.op) == "add" {
+                let id = clean(op.id), taken = resolve(id)
+                guard !id.isEmpty, taken != rootId, renamed[id] == nil, existing.contains(taken), !sc.contains(taken) else { continue }
+                var n = max(lastLine, 1)
+                while existing.contains("\(id)-\(n)") || aliases["\(id)-\(n)"] != nil { n += 1 }
+                renamed[id] = "\(id)-\(n)"
+            }
+        }
+
+        // Keep the map coarse: at most `maxAddsPerUpdate` new nodes per update, topics and positions first.
         func isAdd(_ o: MapEditDTO.OpDTO) -> Bool { !existing.contains(resolve(clean(o.id))) && clean(o.op) != "update" }
         func rank(_ o: MapEditDTO.OpDTO) -> Int {
             switch NodeType(rawValue: clean(o.type)) { case .thread: return 0; case .claim: return 1; case .question: return 2; default: return 3 }
@@ -430,15 +485,18 @@ extension ArgumentMap {
             // and new nodes pointed elsewhere land in the active topic.
             if let sc = scope {
                 if existing.contains(id) && !sc.contains(id) { continue }
-                if parent.isEmpty || !sc.contains(parent) { parent = home ?? parent }
+                // A point that is already there stays where it is ("" means the parent isn't changing).
+                if !sc.contains(parent) { parent = existing.contains(id) ? "" : home ?? parent }
                 scope?.insert(id)   // nodes added in this update are part of the working set too
             }
             let line = op.first_line ?? -1
             let validLine = (0...max(lastLine, 0)).contains(line) ? line : nil
             var isNew = m.nodes.firstIndex(where: { $0.id == id }) == nil
             let type = NodeType(rawValue: clean(op.type)).flatMap { $0 == .root ? nil : $0 }
-            // A new node that repeats an existing one becomes an update of that one.
-            if isNew, let dup = m.duplicate(of: Self.readable(op.label), type: type ?? .claim) {
+            // A new node that repeats an existing one becomes an update of that one. Only in this topic: a point that
+            // was also made in another one belongs in both. (A topic is the same topic wherever it is.)
+            if isNew, let dup = m.duplicate(of: Self.readable(op.label), type: type ?? .claim, in: type == .thread ? nil : scope) {
+                if let sc = scope, !sc.contains(dup) { continue }   // a topic elsewhere: the route says when to go there
                 aliases[id] = dup
                 id = dup
                 isNew = false
@@ -580,7 +638,7 @@ extension ArgumentMap {
         }
 
         // Too many topics: tuck the least recently active ones under "Earlier topics".
-        let earlierId = "t-earlier-topics"
+        let earlierId = Self.earlierTopicsId
         var top = nodes.filter { $0.parent == rootId && $0.type == .thread && $0.id != earlierId }
         let limit = Self.maxTopics + 2
         if top.count > limit {
@@ -590,7 +648,7 @@ extension ArgumentMap {
             }
             let active = topLevel(of: currentNodeId)
             top.sort { lastActivity($0.id) < lastActivity($1.id) }
-            for t in top where t.id != active && nodes.filter({ $0.parent == rootId && $0.type == .thread }).count > Self.maxTopics {
+            for t in top where t.id != active && t.id != activeTopic && nodes.filter({ $0.parent == rootId && $0.type == .thread }).count > Self.maxTopics {
                 if let i = nodes.firstIndex(where: { $0.id == t.id }) { nodes[i].parent = earlierId }
             }
         }

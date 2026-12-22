@@ -31,6 +31,11 @@ final class Session: ObservableObject {
     /// The claim being researched for an unprompted card, from triage, until the card lands or is dropped.
     /// The phone shows it as a placeholder so the stack reacts within seconds (never as a card: it isn't checked yet).
     @Published private(set) var checkingClaim: String?
+    private var checkingLabel: String?
+    /// Claims worth checking that Theseus left for you (Quiet, Balanced). None of them has been checked.
+    @Published private(set) var claims: [ListedClaim] = []
+    /// The ids of listed claims you asked to have checked, in order, until each gives a card or nothing.
+    @Published private(set) var checkingListed: [String] = []
     /// What the reasoning-note calls cost in this run (part of `usage`), for the run report.
     private(set) var reasoningUsage = Usage()
 
@@ -50,15 +55,23 @@ final class Session: ObservableObject {
     private var lastMapLine = 0
     private var mapDirty = false
     private var backoffUntil = Date.distantPast
+    /// Its own checks so far, kept with the session (checks.json) so a continued one still knows.
+    private var checks = CheckHistory()
+    /// Claims that were looked up and gave no card, so triage doesn't pick them again.
+    var checkedNoCard: [String] { checks.noCard }
+    private var cardCache = CacheKeepAlive()
+    private var cacheRefreshInFlight = false
 
     // Tunables (the rest live in EngineProfile)
     var profile: EngineProfile { config.profile }
     private var mapMinInterval: TimeInterval { profile.mapMinInterval }
     private var mapMinNewWords: Int { profile.mapMinNewWords }
-    /// How long "Hey Theseus" on its own waits for the question's line.
+    /// How long "Hey Theseus" on its own waits for someone to start the question.
     private let askWindow: TimeInterval = 10
     /// After Ask is let go, speech recognition gets this long to catch up with the last words before they are sent.
     nonisolated static let askReleaseTail: TimeInterval = 0.6
+    /// When the line now being said began (the apps connect the microphone), so a long question isn't cut off by `askWindow`.
+    var lineStartedAt: (() -> Date?)?
     /// The lines said while Ask is held, and whether it has been let go and is waiting for the tail.
     private var heldLines: [(text: String, line: Int)] = []
     private var askReleasing = false
@@ -96,7 +109,7 @@ final class Session: ObservableObject {
     /// Asked questions are still answered.
     var paused = false
     private var writeFailureReported = false
-    /// Its folder was replaced by a copy from another device: this one must not save anything more.
+    /// It was ended, or its folder was replaced by a copy from another device: this one must not save anything more.
     private(set) var abandoned = false
     /// Sessions open in this process, so a folder that is replaced can be let go of (`abandonOpen`).
     private static let openSessions = NSHashTable<Session>.weakObjects()
@@ -135,6 +148,7 @@ final class Session: ObservableObject {
         self.clock = clock
         self.fixedConfig = config
         self.lastTidyAt = meta.createdAt
+        self.mapClockStart = meta.createdAt
         Self.openSessions.add(self)
         try? FileManager.default.createDirectory(at: self.dir, withIntermediateDirectories: true)
         if let tickInterval {
@@ -166,9 +180,11 @@ final class Session: ObservableObject {
 
     /// Open a session folder anywhere, e.g. a command-line run in runs/<name>/.
     /// `review`: keep every card as it was (no fading), for looking at a past run.
-    static func open(dir: URL, review: Bool = false) -> Session? {
+    /// The rest is as for `init` (tests).
+    static func open(dir: URL, review: Bool = false, clock: SessionClock = SystemClock(), config: EngineConfig? = nil,
+                     tickInterval: TimeInterval? = 2) -> Session? {
         guard let meta = Files.readJSON(dir.appendingPathComponent("meta.json"), as: SessionMeta.self) else { return nil }
-        let s = Session(meta: meta, dir: dir)
+        let s = Session(meta: meta, dir: dir, clock: clock, config: config, tickInterval: tickInterval)
         s.isReview = review
         let decoder = JSONDecoder()
         decoder.dateDecodingStrategy = .iso8601
@@ -183,7 +199,11 @@ final class Session: ObservableObject {
             for i in s.cards.indices { s.cards[i].dismissed = false }
         }
         s.notes = s.loadSaved([ReasoningNote].self, "notes.json") ?? []   // dismissed notes stay dismissed: someone chose to
+        s.claims = s.loadSaved([ListedClaim].self, "claims.json") ?? []
         s.map = s.loadSaved(ArgumentMap.self, "map.json") ?? ArgumentMap()
+        s.checks = s.loadSaved(CheckHistory.self, "checks.json") ?? CheckHistory()
+        s.topicLines = s.map.linesByTopic(count: s.lines.count)
+        s.startMapClock(at: s.clock.now())
         s.usageByModel = s.loadSaved([String: Usage].self, "usage.json") ?? [:]
         s.usage = s.usageByModel.values.reduce(Usage(), +)
         s.costWhenOpened = s.estimatedCost
@@ -265,7 +285,7 @@ final class Session: ObservableObject {
         saveMeta()
     }
 
-    /// "Hey Theseus" on its own: the next line is the question, if it comes within `askWindow`.
+    /// "Hey Theseus" on its own: the next line is the question, if it is begun within `askWindow`.
     private func armQuestion() {
         askArmedUntil = clock.now().addingTimeInterval(askWindow)
     }
@@ -307,8 +327,9 @@ final class Session: ObservableObject {
     }
 
     /// A finished utterance from speech recognition, a replay, or typing.
+    /// `startedAt`: when its first words were heard, if known.
     /// `forceAsk`: the whole text is a question for Theseus (typed into the Ask box).
-    func addUtterance(_ raw: String, source: LineSource, speaker: String? = nil, forceAsk: Bool = false) {
+    func addUtterance(_ raw: String, source: LineSource, speaker: String? = nil, startedAt: Date? = nil, forceAsk: Bool = false) {
         let text = raw.split(whereSeparator: { $0.isWhitespace }).joined(separator: " ")
         guard !text.isEmpty else { return }
 
@@ -333,13 +354,14 @@ final class Session: ObservableObject {
             } else {
                 armQuestion()   // "Hey Theseus" … pause … question
             }
-        } else if let until = askArmedUntil, clock.now() < until {
+        } else if let until = askArmedUntil, startedAt ?? clock.now() < until {
             question = text
             isAsk = true
             askArmedUntil = nil
         }
 
         if isReview { continueLive() }
+        if continued != nil, linesAddedHere == 0 { startMapClock(at: clock.now()) }
         // Speaker detection starts again from Speaker 1 when a saved session is continued, and that may be someone
         // else now: number on, so nobody's words go under the name given to another voice earlier.
         var speaker = speaker
@@ -362,13 +384,14 @@ final class Session: ObservableObject {
     // MARK: Scheduler
 
     /// True while any model call is running or queued.
-    var isBusy: Bool { researchInFlight || mapInFlight || reasoningInFlight || !pendingQuestions.isEmpty }
+    var isBusy: Bool { researchInFlight || mapInFlight || reasoningInFlight || cacheRefreshInFlight
+        || !pendingQuestions.isEmpty || !checkingListed.isEmpty }
 
     /// Run the scheduler once: expire cards, then start a proactive check or a map refresh if due.
     func tick() {
         let now = clock.now()
         if !isReview && !profile.cardsStay { expireOldCards(now) }
-        if let until = askArmedUntil, now >= until { askArmedUntil = nil }
+        if let until = askArmedUntil, now >= until, lineStartedAt?() ?? now >= until { askArmedUntil = nil }
         guard now >= backoffUntil, !winding, !paused else { return }
 
         if let pacing = meta.proactivity.pacing, !researchInFlight, !overCostCeiling {
@@ -379,6 +402,9 @@ final class Session: ObservableObject {
             if hedgeReady || (newWords >= minWords && now.timeIntervalSince(lastResearchAt) >= cooldown) {
                 researchInFlight = true
                 Task { await self.proactive() }
+            } else if !cacheRefreshInFlight, lines.count >= Self.stableBlockLines, cardCache.isDue(at: now) {
+                cacheRefreshInFlight = true
+                Task { await self.refreshCardCache() }
             }
         }
 
@@ -430,6 +456,31 @@ final class Session: ObservableObject {
     /// The session is ending: start no more unprompted checks or map steps. Calls already running finish,
     /// and asked questions are still answered.
     func stopStartingWork() { winding = true }
+
+    /// How long the end of a session waits for a check still running, and for a question someone is waiting on.
+    nonisolated static let endWaitForChecks: TimeInterval = 20, endWaitForAnswers: TimeInterval = 90
+
+    /// Ends the session: running calls land, the map gets its final pass, and everything is saved. After this it saves
+    /// nothing more, so a call that still comes in late can't write over the copy opened for the recap. What it didn't
+    /// wait for isn't lost: a question leaves a card saying so, and a claim being checked goes on the list.
+    func finish(waitForChecks: TimeInterval = endWaitForChecks, waitForAnswers: TimeInterval = endWaitForAnswers) async {
+        stopStartingWork()
+        let started = Date()
+        while isBusy, Date().timeIntervalSince(started) < (pendingQuestions.isEmpty ? waitForChecks : waitForAnswers) {
+            try? await Task.sleep(for: .milliseconds(100))
+        }
+        if linesAddedHere > 0 { await finishMap() }   // opened but nothing said: nothing to pay for
+        if !abandoned {
+            askQueue = []
+            for q in pendingQuestions { add(Self.noAnswerCard(question: q, finished: false, searched: false, at: clock.now())) }
+            pendingQuestions = []
+            if let checkingClaim, meta.proactivity.listsClaims {
+                list(checkingClaim, label: checkingLabel, important: false, atLine: lines.count)
+            }
+        }
+        close()
+        abandoned = true
+    }
 
     /// End of a session: bring the map up to date and run the final global pass, so the recap reads
     /// regrouped topics and a central question even when the session was too short for a periodic one.
@@ -526,15 +577,65 @@ final class Session: ObservableObject {
         objectWillChange.send()
     }
 
+    private static let transcriptIntro = "Full transcript of the discussion so far:"
+    /// Unprompted cards use this effort. The cache refresh has to match it.
+    private static let cardEffort = Effort.low
+
+    /// Keeps the transcript in the card model's prompt cache while no card is being checked (a quiet stretch,
+    /// or the card budget is used up), so the next check doesn't pay to load it again.
+    private func refreshCardCache() async {
+        defer { cacheRefreshInFlight = false }
+        let cfg = config, at = clock.now()
+        do {
+            let (u, model) = try await timed("refresh") {
+                try await cfg.cards().refreshCache(system: Prompts.researchSystem(outline: meta.outline),
+                                                   input: promptInput(Self.transcriptIntro, task: "(no task)"),
+                                                   maxSearches: cfg.profile.proactiveSearches, effort: Self.cardEffort)
+            }
+            record(u, model: model)
+            cardCache.refreshed(at: at)
+        } catch {
+            cardCache.lost()   // it only saves money: nothing to tell the user
+            NSLog("[Theseus] The cache refresh failed: %@", error.localizedDescription)
+        }
+    }
+
+    /// Notes what came of a check, and remembers a claim that was looked up properly but gave no card.
+    private func checked(_ claim: String, _ outcome: CheckOutcome, evidence: [Evidence.Passage], atLine: Int) {
+        if outcome == .noCard || outcome == .dropped || outcome == .refused {
+            checks.noCard = Array((checks.noCard + [claim]).suffix(CheckHistory.maxNoCard))
+            saveChecks()
+        }
+        onEvent?(.checked(claim: claim, outcome: outcome, evidence: evidence, atLine: atLine))
+    }
+
+    /// The cheap model's search for a claim. Empty when it is off, failed or found nothing: the card model then searches.
+    private func evidence(for claim: String, _ cfg: EngineConfig) async -> Evidence {
+        guard cfg.cheapSearch else { return Evidence() }
+        do {
+            let e = try await timed("search") {
+                try await cfg.map().gatherEvidence(claim: claim, maxSearches: cfg.profile.proactiveSearches)
+            }
+            record(e.usage, model: e.model)
+            return e
+        } catch {
+            NSLog("[Theseus] The cheap search failed, so the card model searches: %@", error.localizedDescription)
+            return Evidence()
+        }
+    }
+
     private func proactive() async {
         defer { researchInFlight = false }
-        guard meta.proactivity != .off else { return }
+        let level = meta.proactivity
+        guard level != .off else { return }
         let now = clock.now()
         lastResearchAt = now
-        // Card budget: no more unprompted cards in this 10-minute window, so don't spend on looking. The new
-        // lines stay unread until the budget allows a check.
-        let recent = cards.filter { $0.origin == .proactive && now.timeIntervalSince($0.createdAt) < 600 }.count
-        guard recent < meta.proactivity.cardsPer10Min else { pendingHedge = nil; return }
+        // Eager's card budget: no more unprompted cards in this 10-minute window, so don't spend on looking. The new
+        // lines stay unread until the budget allows a check. The other levels go on looking, and list what they find.
+        if level == .eager {
+            let recent = cards.filter { $0.origin == .proactive && now.timeIntervalSince($0.createdAt) < 600 }.count
+            guard recent < Proactivity.eagerCardsPer10Min else { pendingHedge = nil; return }
+        }
         let hedge = pendingHedge
         pendingHedge = nil
         // Only the last ~2 minutes are worth checking: after a long wait, older claims are stale.
@@ -546,14 +647,18 @@ final class Session: ObservableObject {
 
         let newLines = lines.count > from ? lines[from...].map { format($0) }.joined(separator: "\n") : "(nothing new)"
         let cfg = config
+        /// The claim being checked and how it was picked, until the check has an answer.
+        var picked: (claim: String, label: String?, important: Bool)?
         do {
             // 1. Triage on the cheap model: is anything here worth a web search?
             let (data, tu, triageModel) = try await timed("triage") {
                 try await cfg.map().structured(
-                    system: Prompts.triageSystem(outline: meta.outline),
-                    input: promptInput("Full transcript of the discussion so far:",
-                                       task: Prompts.triageTask(newLines: newLines, cards: cards, map: map, hedge: hedge)),
-                    schema: Prompts.triageSchema, effort: .low)
+                    system: Prompts.triageSystem(outline: meta.outline, listing: level.listsClaims),
+                    input: promptInput(Self.transcriptIntro,
+                                       task: Prompts.triageTask(newLines: newLines, cards: cards, checkedNoCard: checkedNoCard,
+                                                                listed: level.listsClaims ? claims.suffix(Self.maxListedInPrompt).map(\.text) : [],
+                                                                map: map, hedge: hedge)),
+                    schema: Prompts.triageSchema(listing: level.listsClaims), effort: .low)
             }
             record(tu, model: triageModel)
             guard let t = try? JSONDecoder().decode(TriageDTO.self, from: data), t.check == true,
@@ -561,40 +666,140 @@ final class Session: ObservableObject {
                 succeeded { researchState = .idle }
                 return
             }
-            // 2. Research on the card model (Opus on the Mac), with web search.
-            // Only now is something being researched: triage alone is part of listening, and mostly finds nothing.
-            researchState = .working
-            checkingClaim = claim
-            defer { checkingClaim = nil }
-            let model = cfg.cards()
-            let res = try await timed("proactive") {
-                try await model.research(
-                    system: Prompts.researchSystem(outline: meta.outline),
-                    input: promptInput("Full transcript of the discussion so far:",
-                                       task: Prompts.proactiveTask(claim: claim, cards: cards, map: map)),
-                    maxSearches: cfg.profile.proactiveSearches, effort: .low)   // capped: each search adds a round of results to the input; keeps Balanced under $2/hour
-            }
-            record(res.usage, model: res.model)
-            // A card written by a fallback model is not the card model's judgement: drop it.
-            if res.model != model.model {
-                NSLog("[Theseus] Dropped an unprompted card written by a fallback model")
+            // 2. Check it now, or list it for a tap: that's where the levels differ.
+            checks.own.removeAll { now.timeIntervalSince($0) >= 600 }
+            guard level.checksNow(important: t.priority == "high", recentChecks: checks.own.count) else {
+                list(claim, label: t.label, important: t.priority == "high", atLine: heardLine)
                 succeeded { researchState = .idle }
                 return
             }
-            // The triage's map_node_id is a guess about the claim, not the card: only the card's own id badges the map.
-            let (made, dropped) = Self.cards(from: res, origin: .proactive, question: nil, at: clock.now())
-            if dropped > 0 { NSLog("[Theseus] Dropped %d unprompted card(s) that failed the accuracy rules", dropped) }
-            for var card in made.prefix(1) {
-                card.latency = clock.now().timeIntervalSince(heardAt)
-                card.line = heardLine
-                add(card)
+            checks.own.append(now)
+            saveChecks()
+            picked = (claim, t.label, t.priority == "high")
+            // Only now is something being researched: triage alone is part of listening, and mostly finds nothing.
+            researchState = .working
+            checkingClaim = claim
+            checkingLabel = t.label
+            defer { checkingClaim = nil }
+            let outcome = try await check(claim, heardAt: heardAt, heardLine: heardLine, cfg)
+            // It never got an answer: leave it for a tap.
+            if level.listsClaims, outcome == .unfinished {
+                list(claim, label: t.label, important: t.priority == "high", atLine: heardLine)
             }
             succeeded { researchState = .idle }
         } catch {
-            // A cut-off triage looked at nothing: let the next tick look at these lines again.
-            if (error as? LLMError)?.kind == .cutOff, lastResearchLine == heardLine { lastResearchLine = from }
+            // Nothing came of a failed call, so nothing may be lost to it. A check doesn't count against the limit, and
+            // its claim is listed for a tap. Otherwise the next look reads these lines again, while they are fresh
+            // (unless Claude declined them: it would again).
+            if picked != nil, let i = checks.own.lastIndex(of: now) { checks.own.remove(at: i); saveChecks() }
+            if let picked, level.listsClaims {
+                list(picked.claim, label: picked.label, important: picked.important, atLine: heardLine)
+            } else if (error as? LLMError)?.kind != .refusal, lastResearchLine == heardLine {
+                lastResearchLine = from
+                if pendingHedge == nil, let hedge, lines[from..<heardLine].contains(where: { $0.text == hedge }) { pendingHedge = hedge }
+            }
             failed(error) { researchState = .error }
         }
+    }
+
+    /// Researches one claim on the card model, with web search, and adds the card if it passes the accuracy rules.
+    /// The same for a claim Theseus picked and one you tapped. `heardAt`: when the wait for the card began.
+    /// `listed`: it was picked at `heardLine`, maybe long ago, rather than from what was just said.
+    private func check(_ claim: String, heardAt: Date, heardLine: Int, listed: Bool = false, _ cfg: EngineConfig) async throws -> CheckOutcome {
+        let model = cfg.cards()
+        let found = await evidence(for: claim, cfg)
+        cardCache.used(at: clock.now())
+        var res: ResearchResult
+        do {
+            res = try await timed("proactive") {
+                try await model.research(
+                    system: Prompts.researchSystem(outline: meta.outline),
+                    input: promptInput(Self.transcriptIntro,
+                                       task: Prompts.proactiveTask(claim: claim, fromLine: listed ? heardLine : nil, cards: cards, map: map,
+                                                                   evidence: found.passages)),
+                    maxSearches: cfg.profile.proactiveSearches, effort: Self.cardEffort,
+                    maxTokens: ClaudeClient.checkMaxTokens,   // capped: each search adds a round of results to the input; keeps Balanced under $2/hour
+                    fallback: false)   // only the card model's own judgement becomes a card
+            }
+        } catch let e as LLMError where e.kind == .refusal {
+            checked(claim, .refused, evidence: found.passages, atLine: heardLine)   // asking again would be declined again
+            return .refused
+        }
+        record(res.usage, model: res.model)
+        // Only pages it was shown a passage from, besides its own results: it can't cite one it never read.
+        for p in found.passages { res.searchedURLs[HTTP.normalizeURL(p.url)] = p.title }
+        // The triage's map_node_id is a guess about the claim, not the card: only the card's own id badges the map.
+        let (made, dropped) = Self.cards(from: res, origin: .proactive, question: nil, at: clock.now())
+        if dropped > 0 { NSLog("[Theseus] Dropped %d unprompted card(s) that failed the accuracy rules", dropped) }
+        for var card in made.prefix(1) {
+            card.latency = clock.now().timeIntervalSince(heardAt)
+            card.line = heardLine
+            add(card)
+        }
+        let outcome: CheckOutcome = !made.isEmpty ? .card : dropped > 0 ? .dropped : res.finished ? .noCard : .unfinished
+        checked(claim, outcome, evidence: found.passages, atLine: heardLine)
+        return outcome
+    }
+
+    // MARK: Listed claims
+
+    /// Triage is told about this many of the latest listed claims, so it doesn't pick them again.
+    private static let maxListedInPrompt = 20
+    /// At most this many tapped claims are checked at once; later ones wait their turn.
+    static let maxListedInFlight = 2
+    private var listedRunning = 0
+    /// Tests: what checking a listed claim comes to, instead of researching it.
+    var checkOverride: ((String) async -> CheckOutcome)?
+
+    func list(_ claim: String, label: String? = nil, important: Bool, atLine line: Int) {
+        let short = (label ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        let listed = ListedClaim(label: short.isEmpty ? claim : short, text: claim, line: line, at: clock.now())
+        claims.append(listed)
+        saveClaims()
+        onEvent?(.listed(listed, important: important, atLine: line))
+    }
+
+    /// You asked for a listed claim to be checked. It leaves the list when a card comes of it.
+    func checkListed(_ id: String) {
+        guard claims.contains(where: { $0.id == id && !$0.noAnswer }), !checkingListed.contains(id) else { return }
+        checkingListed.append(id)
+        if listedRunning < Self.maxListedInFlight { runListed(id) }
+    }
+
+    func removeListed(_ id: String) {
+        guard !checkingListed.contains(id) else { return }
+        claims.removeAll { $0.id == id }
+        saveClaims()
+    }
+
+    private func runListed(_ id: String) {
+        guard let claim = claims.first(where: { $0.id == id }) else { return }
+        listedRunning += 1
+        Task {
+            do {
+                let outcome: CheckOutcome
+                if let checkOverride { outcome = await checkOverride(claim.text) } else {
+                    outcome = try await check(claim.text, heardAt: clock.now(), heardLine: claim.line, listed: true, config)
+                }
+                switch outcome {
+                case .card: claims.removeAll { $0.id == id }
+                case .noCard, .dropped, .refused: if let i = claims.firstIndex(where: { $0.id == id }) { claims[i].noAnswer = true }
+                // It never got an answer, so it can be tapped again.
+                case .unfinished: reportError("That check didn't finish. Try it again.")
+                }
+                saveClaims()
+            } catch {
+                failed(error) {}
+            }
+            listedRunning -= 1
+            checkingListed.removeAll { $0 == id }
+            startNextListed()
+        }
+    }
+
+    /// The first `listedRunning` ids are running; the next one waits.
+    private func startNextListed() {
+        if !abandoned, listedRunning < Self.maxListedInFlight, checkingListed.count > listedRunning { runListed(checkingListed[listedRunning]) }
     }
 
     /// At most this many questions are researched at once; later ones wait their turn.
@@ -627,7 +832,7 @@ final class Session: ObservableObject {
                     try await model.research(
                         system: Prompts.researchSystem(outline: meta.outline),
                         input: promptInput("Full transcript of the discussion so far:", task: task),
-                        maxSearches: config.profile.askSearches, effort: .medium)
+                        maxSearches: config.profile.askSearches, effort: .medium, fallback: true)
                 }
                 record(res.usage, model: res.model)
                 var made = Self.cards(from: res, origin: .direct, question: item.question, at: clock.now()).cards.prefix(2).map { $0 }
@@ -642,18 +847,30 @@ final class Session: ObservableObject {
                 }
                 succeeded { answerState = pendingQuestions.count > 1 ? .working : .idle }
             } catch {
+                // Someone asked and is waiting: say so where the answer would have been, not only in the status line.
+                var card = Self.noAnswerCard(question: item.question, finished: false, searched: false, at: clock.now(),
+                                             failure: (error as? LLMError)?.kind)
+                card.line = item.line
+                add(card)
                 failed(error) { answerState = .error }
             }
         }
     }
 
     /// The answer card when research produced none: the model found nothing reliable, or the call
-    /// ended before it could answer (then asking again may work).
-    nonisolated static func noAnswerCard(question: String, finished: Bool, searched: Bool, at now: Date) -> Card {
-        let (headline, detail) = finished
-            ? ("No reliable answer found",
-               searched ? "Theseus searched but couldn't find a trustworthy answer." : "Theseus couldn't find a trustworthy answer.")
-            : ("Couldn't finish this one", "Ask again.")
+    /// ended before it could answer (then asking again may work). `failure`: what the call failed with.
+    nonisolated static func noAnswerCard(question: String, finished: Bool, searched: Bool, at now: Date,
+                                         failure: LLMError.Kind? = nil) -> Card {
+        let headline = finished ? "No reliable answer found" : "Couldn't finish this one"
+        let detail: String
+        switch failure {
+        case _ where finished:
+            detail = searched ? "Theseus searched but couldn't find a trustworthy answer." : "Theseus couldn't find a trustworthy answer."
+        case .network: detail = "Theseus couldn't reach Claude. Check the connection, then ask again."
+        case .noCredentials, .auth: detail = "Claude didn't accept the API key. Check it in Settings, then ask again."
+        case .refusal: detail = "Claude declined to answer this question."
+        default: detail = "Ask again."
+        }
         return Card(id: newId(), createdAt: now, origin: .direct, question: question, kind: .answer, about: question,
                     headline: headline, detail: detail, verdict: .unclear, confidence: .low, sources: [])
     }
@@ -705,9 +922,17 @@ final class Session: ObservableObject {
     private var topicLines: [String: [Int]] = [:]
     private var lastMergeAt: [String: Date] = [:]
     private var nodesAtLastMerge: [String: Int] = [:]
+    /// The merger's and the global pass's 10 minutes count from here: the session's start, or when it was continued
+    /// (the time in between is no reason to tidy at once).
+    private var mapClockStart: Date
+
+    private func startMapClock(at now: Date) {
+        mapClockStart = now
+        lastTidyAt = now
+    }
 
     private func shouldMerge(_ topic: String) -> Bool {
-        let since = clock.now().timeIntervalSince(lastMergeAt[topic] ?? meta.createdAt)
+        let since = clock.now().timeIntervalSince(lastMergeAt[topic] ?? mapClockStart)
         let grown = map.subtree(topic).count - (nodesAtLastMerge[topic] ?? 0)
         // Every ~10 minutes on a long topic, or sooner once it is over the ~10-node glance budget.
         return (since > 600 && grown >= 6) || (since > 180 && map.subtree(topic).count > 14 && grown >= 3)
@@ -841,7 +1066,7 @@ final class Session: ObservableObject {
         let frozen = Set(settledAt.filter { clock.now().timeIntervalSince($0.value) < 600 }.keys)
         map = map.applying(dto, frozen: frozen)
         if map.centralQuestion != before.centralQuestion { questionChangedAt = clock.now() }
-        if let t = map.activeTopic, map.topLevel(of: t) != t { map.activeTopic = map.topLevel(of: t) }
+        if let t = map.activeTopic, map.topLevel(of: t) != t { map.activeTopic = map.reopenTopic(of: t) }
         commitMap(before, source: "global", route: nil)
     }
 
@@ -910,18 +1135,14 @@ final class Session: ObservableObject {
                 try await model.structured(
                     system: Prompts.reasoningSystem(outline: meta.outline),
                     input: windowInput("The discussion so far:", task: Prompts.reasoningTask(flag: flag, notes: notes, map: map), words: 1200),
-                    schema: Prompts.reasoningSchema, effort: .medium)
+                    schema: Prompts.reasoningSchema, effort: .medium, fallback: false)   // as for cards: only this model's judgement is shown
             }
             record(u, model: answeredBy)
             reasoningUsage = reasoningUsage + u
             guard let dto = try? JSONDecoder().decode(ReasoningNoteDTO.self, from: data) else {
                 throw LLMError(kind: .format, message: "The reasoning note came back as invalid JSON.")
             }
-            // As with cards, a fallback model's judgement isn't shown.
-            let outcome = answeredBy == model.model
-                ? ReasoningRules.note(from: dto, lines: lines, existing: notes, at: clock.now())
-                : .dropped("written by a fallback model")
-            switch outcome {
+            switch ReasoningRules.note(from: dto, lines: lines, existing: notes, at: clock.now()) {
             case .note(var note):
                 let node = note.mapNodeId.map { map.aliases?[$0] ?? $0 }
                 note.mapNodeId = node.flatMap { $0 != map.rootId && map.node($0) != nil ? $0 : nil }
@@ -1079,6 +1300,8 @@ final class Session: ObservableObject {
     func saveMeta() { saved(Files.writeJSON(meta, to: dir.appendingPathComponent("meta.json")), "the session"); saveSummary() }
     private func saveCards() { saved(Files.writeJSON(cards, to: dir.appendingPathComponent("cards.json")), "the cards"); saveSummary() }
     private func saveNotes() { saved(Files.writeJSON(notes, to: dir.appendingPathComponent("notes.json")), "the reasoning notes"); saveSummary() }
+    private func saveClaims() { saved(Files.writeJSON(claims, to: dir.appendingPathComponent("claims.json")), "the claims to check") }
+    private func saveChecks() { saved(Files.writeJSON(checks, to: dir.appendingPathComponent("checks.json")), "the checks") }
     private func saveMap() { saved(Files.writeJSON(map, to: dir.appendingPathComponent("map.json")), "the map"); saveSummary() }
     /// The session list's entry (summary.json): title, length, topics, card count.
     private func saveSummary() {
@@ -1124,7 +1347,17 @@ final class ScaledClock: SessionClock {
     func now() -> Date { start.addingTimeInterval(Date().timeIntervalSince(start) * speed) }
 }
 
+/// What came of looking up a claim for an unprompted card.
+enum CheckOutcome: String {
+    case card, noCard = "no card", dropped = "dropped by the accuracy rules"
+    case refused = "declined by the card model", unfinished
+}
+
 enum EngineEvent {
+    /// `evidence`: the passages the cheap model found, when it did the searching.
+    case checked(claim: String, outcome: CheckOutcome, evidence: [Evidence.Passage], atLine: Int)
+    /// A claim was left for a tap instead of being checked.
+    case listed(ListedClaim, important: Bool, atLine: Int)
     case line(TranscriptLine)
     case callStarted(kind: String, atLine: Int)
     case callFinished(kind: String, atLine: Int, seconds: Double, error: String?)
@@ -1165,7 +1398,11 @@ extension Session {
     func playbackMap(_ m: ArgumentMap) { map = m }
 
     /// Screenshots: shows the session as if this were being researched. Nothing is sent.
-    func playbackResearching(_ claim: String) { checkingClaim = claim; researchState = .working }
+    func playbackResearching(_ claim: String) {
+        checkingClaim = claim
+        researchState = .working
+        if let listed = claims.last { checkingListed = [listed.id] }
+    }
 }
 
 extension ArgumentMap {

@@ -74,12 +74,61 @@ import XCTest
         XCTAssertEqual(asked, ["how many hours of sleep do students get?"])
     }
 
+    /// Ten seconds to start the question, however long it takes to say.
+    func testASlowQuestionAfterTheWakePhraseIsStillTheQuestion() {
+        let clock = ManualClock(start: Date(timeIntervalSince1970: 1_790_000_000))
+        let s = Session.create(dir: dir.appendingPathComponent("slow"), clock: clock, tickInterval: nil)
+        s.setProactivity(.off)
+        s.disableMap = true
+        s.askOverride = { [unowned self] q, _ in asked.append(q) }
+        var speaking: Date?
+        s.lineStartedAt = { speaking }
+        func wait(_ seconds: TimeInterval) { clock.set(clock.now().addingTimeInterval(seconds)); s.tick() }
+
+        s.addUtterance("Hey Theseus", source: .mic)
+        wait(4)
+        speaking = clock.now()
+        wait(9)   // 13 s after the wake phrase, still talking
+        XCTAssertNotNil(s.askArmedUntil, "still listening for the question")
+        s.addUtterance("What share of students in Ontario finish their degree in four years?", source: .mic, startedAt: speaking)
+        XCTAssertEqual(asked.count, 1)
+        XCTAssertNil(s.askArmedUntil)
+
+        // Nobody says anything for ten seconds: what comes later is ordinary talk.
+        speaking = nil
+        s.addUtterance("Hey Theseus", source: .mic)
+        wait(11)
+        XCTAssertNil(s.askArmedUntil)
+        s.addUtterance("Anyway, where were we?", source: .mic, startedAt: clock.now())
+        // Also when it was begun too late and the scheduler hasn't run since.
+        s.addUtterance("Hey Theseus", source: .mic)
+        clock.set(clock.now().addingTimeInterval(12))
+        s.addUtterance("Anyway, as I said.", source: .mic, startedAt: clock.now().addingTimeInterval(-1))
+        XCTAssertEqual(asked.count, 1)
+        s.close()
+    }
+
     func testPressingAskWhileTheWakePhraseWaitsDoesNotSendTheLineInProgress() async {
         say("Hey Theseus")
         session.beginAsk { say("Oh, I say it works.") }
         XCTAssertTrue(asked.isEmpty)
         await session.endAsk(tail: 0) {}
         XCTAssertTrue(asked.isEmpty)
+    }
+
+    /// Where a long stretch of talk is cut into lines.
+    func testALineIsNeverCutInsideANumberOrAnAbbreviation() {
+        func head(_ text: String) -> String? { Transcriber.sentenceEnd(in: text).map { String(text[...$0]) } }
+        XCTAssertEqual(head("Rents went up. It comes out to roughly 2.5 percent a year"), "Rents went up.")
+        XCTAssertEqual(head("Rents went up. It comes out to roughly 2."), "Rents went up.", "the rest may be on its way")
+        XCTAssertEqual(head("That was in 2013. Since then it fell"), "That was in 2013.")
+        XCTAssertEqual(head("It fell here. In the U.S it stayed nearer"), "It fell here.")
+        XCTAssertEqual(head("It fell here. In the U.S. it stayed nearer"), "It fell here.")
+        XCTAssertEqual(head("It fell here! See example.com for more"), "It fell here!")
+        XCTAssertEqual(head("So did I. Then we left"), "So did I.")
+        XCTAssertEqual(head("He said \"never.\" Then we left"), "He said \"never.")
+        XCTAssertEqual(head("Is it true? I don't know"), "Is it true?")
+        XCTAssertNil(head("about 6.4 percent in the U.S"))
     }
 
     func testFinalResultKeepsOnlyWordsAfterTheCommittedAudio() {

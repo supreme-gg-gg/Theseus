@@ -51,8 +51,10 @@ final class Transcriber: ObservableObject {
     /// Sound is coming in but nothing is recognised: the status line says so instead of "Listening".
     private(set) var unheard = UnheardSound()
 
-    /// Called on the main actor with each finished utterance.
-    var onUtterance: ((String, LineSource, String?) -> Void)?
+    /// Called on the main actor with each finished utterance: its text, source, speaker, and when its first words were heard.
+    var onUtterance: ((String, LineSource, String?, Date?) -> Void)?
+    /// When the line now being said began; nil between lines.
+    var lineStartedAt: Date? { lanes.compactMap(\.startedAt).min() }
 
     private let pauseToCommit: TimeInterval = 1.3
     private let maxUtteranceWords = 60
@@ -219,6 +221,7 @@ final class Transcriber: ObservableObject {
         var finalized = ""        // finalized text not yet committed
         var volatile = ""         // the in-progress guess after it
         var lastChange = Date()
+        var startedAt: Date?      // when the pending text's first words were heard
         var start: Double?        // audio time (s) where the pending finalized text starts
         var end: Double = 0       // and ends
         var volatileEnd: Double = 0
@@ -481,6 +484,9 @@ final class Transcriber: ObservableObject {
     }
 
     private func updatePartial() {
+        for lane in lanes {
+            lane.startedAt = lane.finalized.isEmpty && lane.volatile.isEmpty ? nil : lane.startedAt ?? Date()
+        }
         partial = lanes.map { [$0.finalized, $0.volatile].filter { !$0.isEmpty }.joined(separator: " ") }
             .filter { !$0.isEmpty }.joined(separator: " / ")
     }
@@ -552,9 +558,24 @@ final class Transcriber: ObservableObject {
         }
     }
 
+    /// The last . ? or ! that ends a sentence: not one inside "2.5", "U.S." or "example.com", nor a full stop after
+    /// a number at the very end, where the rest of the number may still be coming.
+    nonisolated static func sentenceEnd(in text: String) -> String.Index? {
+        text.indices.last { i in
+            guard ".?!".contains(text[i]) else { return false }
+            let before = text[..<i], after = text[text.index(after: i)...]
+            if let next = after.first, !next.isWhitespace, !"\"'”’)".contains(next) { return false }
+            guard text[i] == "." else { return true }
+            if after.isEmpty, before.last?.isNumber == true { return false }
+            // A single capital letter: an initial or an abbreviation, but not the word "I".
+            if let letter = before.last, letter.isUppercase, letter != "I", before.dropLast().last?.isLetter != true { return false }
+            return true
+        }
+    }
+
     /// Commits finalized text up to its last sentence end (. ? !) and keeps the rest for the next line.
     private func commitCompleteSentences(_ lane: Lane) {
-        guard let end = lane.finalized.lastIndex(where: { ".?!".contains($0) }) else { return }
+        guard let end = Self.sentenceEnd(in: lane.finalized) else { return }
         let head = String(lane.finalized[...end]).trimmingCharacters(in: .whitespaces)
         guard head.wordCount >= 8 else { return }
         let total = max(1, lane.finalized.wordCount)
@@ -562,23 +583,25 @@ final class Transcriber: ObservableObject {
         // Where the split falls in the audio, by share of words.
         let start = lane.start ?? lane.end
         let splitAt = start + (lane.end - start) * Double(head.wordCount) / Double(total)
-        emit(head, lane: lane, from: start, to: splitAt, checkBleed: true)
+        emit(head, lane: lane, from: start, to: splitAt, startedAt: lane.startedAt, checkBleed: true)
         lane.finalized = rest
         lane.start = rest.isEmpty ? nil : splitAt
+        lane.startedAt = nil   // what is left is a new line, from now
         updatePartial()
     }
 
     private func commit(_ lane: Lane, checkBleed: Bool = true) {
         let text = lane.finalized.trimmingCharacters(in: .whitespacesAndNewlines)
         let start = lane.start ?? lane.end
+        let startedAt = lane.startedAt
         lane.finalized = ""
         lane.start = nil
         updatePartial()
         guard !text.isEmpty else { return }
-        emit(text, lane: lane, from: start, to: lane.end, checkBleed: checkBleed)
+        emit(text, lane: lane, from: start, to: lane.end, startedAt: startedAt, checkBleed: checkBleed)
     }
 
-    private func emit(_ text: String, lane: Lane, from: Double, to: Double, checkBleed: Bool) {
+    private func emit(_ text: String, lane: Lane, from: Double, to: Double, startedAt: Date?, checkBleed: Bool) {
         defer { lane.levelSums = []; lane.levelCount = 0 }
         if let fixed = lane.fixedSpeaker {
             // Separate mics: a voice also reaches the other mics, more quietly. Drop a line when
@@ -588,9 +611,9 @@ final class Transcriber: ObservableObject {
                 let loudest = lane.levelSums.enumerated().filter { $0.offset != lane.channel }.map(\.element).max() ?? 0
                 if loudest - own > 0.17 * Float(lane.levelCount) { return }
             }
-            onUtterance?(text, .mic, fixed)
+            onUtterance?(text, .mic, fixed, startedAt)
         } else {
-            onUtterance?(text, .mic, speakers?.speaker(from: from, to: to))
+            onUtterance?(text, .mic, speakers?.speaker(from: from, to: to), startedAt)
         }
     }
 
@@ -716,7 +739,7 @@ final class Transcriber: ObservableObject {
                 if wait > 0 { try? await Task.sleep(nanoseconds: UInt64(wait * 1_000_000_000)) }
                 guard let self, !Task.isCancelled else { return }
                 self.lastHeardAt = Date()
-                self.onUtterance?(u.text, .replay, nil)
+                self.onUtterance?(u.text, .replay, nil, nil)
             }
             if !Task.isCancelled, let self, self.state == .replaying { self.state = .off }
         }

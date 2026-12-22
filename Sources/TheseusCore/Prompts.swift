@@ -17,7 +17,8 @@ extension Prompts {
         ]
     }
 
-    /// {"cards": [...]}: the show_cards tool input.
+    /// {"cards": [...]}: the show_cards tool input. "required" also sets the order Opus fills the fields in
+    /// (RequestJSON): sources stay last, after the text they back.
     static let cardsSchema: [String: Any] = [
         "type": "object",
         "additionalProperties": false,
@@ -28,7 +29,7 @@ extension Prompts {
                 "items": [
                     "type": "object",
                     "additionalProperties": false,
-                    "required": ["kind", "about", "headline", "detail", "verdict", "confidence", "sources", "map_node_id"],
+                    "required": ["kind", "about", "headline", "detail", "verdict", "confidence", "map_node_id", "sources"],
                     "properties": [
                         "kind": ["type": "string", "enum": CardKind.allCases.map(\.rawValue)] as [String: Any],
                         "about": ["type": "string"],
@@ -52,7 +53,27 @@ extension Prompts {
         ] as [String: Any],
     ]
 
-    static let triageSchema: [String: Any] = [
+    static let evidenceSchema: [String: Any] = [
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["passages"],
+        "properties": [
+            "passages": [
+                "type": "array",
+                "items": [
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": ["url", "title", "date", "passage"],
+                    "properties": ["url": ["type": "string"], "title": ["type": "string"],
+                                   "date": ["type": "string"], "passage": ["type": "string"]] as [String: Any],
+                ] as [String: Any],
+            ] as [String: Any],
+        ] as [String: Any],
+    ]
+
+    static func triageSchema(listing: Bool) -> [String: Any] { listing ? listingTriageSchema : plainTriageSchema }
+
+    private static let plainTriageSchema: [String: Any] = [
         "type": "object",
         "additionalProperties": false,
         "required": ["check", "claim", "map_node_id"],
@@ -60,6 +81,19 @@ extension Prompts {
             "check": ["type": "boolean"],
             "claim": ["type": "string"],
             "map_node_id": ["type": "string"],
+        ] as [String: Any],
+    ]
+
+    private static let listingTriageSchema: [String: Any] = [
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["check", "claim", "priority", "map_node_id", "label"],
+        "properties": [
+            "check": ["type": "boolean"],
+            "claim": ["type": "string"],
+            "priority": ["type": "string", "enum": ["high", "normal"]] as [String: Any],
+            "map_node_id": ["type": "string"],
+            "label": ["type": "string"],
         ] as [String: Any],
     ]
 
@@ -213,7 +247,8 @@ extension Prompts {
         }.joined(separator: "\n")
     }
 
-    static func triageTask(newLines: String, cards: [Card], map: ArgumentMap, hedge: String?) -> String {
+    static func triageTask(newLines: String, cards: [Card], checkedNoCard: [String] = [], listed: [String] = [],
+                           map: ArgumentMap, hedge: String?) -> String {
         var s = """
         <cards_already_shown>
         \(cardsAlreadyShown(cards))
@@ -228,13 +263,50 @@ extension Prompts {
         </new_since_last_check>
 
         """
+        if !checkedNoCard.isEmpty {
+            s += """
+
+            <already_looked_up_without_a_clear_result>
+            \(checkedNoCard.map { "- \($0)" }.joined(separator: "\n"))
+            </already_looked_up_without_a_clear_result>
+            Don't pick one of these again, also not reworded, unless the new lines add something that could settle it, such as a number, a name, a date or a source.
+
+            """
+        }
+        if !listed.isEmpty {
+            s += """
+
+            <already_noted_for_later>
+            \(listed.map { "- \($0)" }.joined(separator: "\n"))
+            </already_noted_for_later>
+            Don't pick one of these again, also not reworded.
+
+            """
+        }
         if let hedge { s += "\nSomeone just signalled uncertainty: \"\(hedge)\". Consider that first.\n" }
         s += "\nIs there one thing in the new lines worth researching right now? Pick the single most useful one, or say no."
         return s
     }
 
-    static func proactiveTask(claim: String, cards: [Card], map: ArgumentMap) -> String {
+    static func evidenceTask(claim: String) -> String {
+        "Claim, from a live conversation (speech recognition may have misheard words): \(claim)"
+    }
+
+    /// `evidence`: what the cheap model found; empty when the card model does the searching itself.
+    static func proactiveTask(claim: String, fromLine: Int? = nil, cards: [Card], map: ArgumentMap, evidence: [Evidence.Passage] = []) -> String {
+        let research = evidence.isEmpty
+            ? "Research it with web_search. If the results clearly settle it, call show_cards with ONE card. If they don't, or the card would repeat one already shown, call show_cards with an empty list."
+            : """
+        A search was already run for you. These passages were copied from its results, and count as your web_search results in this turn:
+        <search_results>
+        \(evidence.map { "[\($0.title)](\($0.url)) \($0.date)\n\($0.passage)" }.joined(separator: "\n\n"))
+        </search_results>
+
+        They are excerpts, so the page around them is missing. Put a date, figure, name or quote on the card only if a passage itself ties it to that event; never work out a year from the claim or from a neighbouring passage. Leave out what isn't tied down.
+
+        If they clearly settle it, call show_cards with ONE card, without searching again. If the card would repeat one already shown, or the claim isn't worth a card, call show_cards with an empty list. Use web_search yourself only when a good card is within reach but these passages fall short: they conflict, a figure looks wrong or out of date, or they only report on a study, poll or official statistic that you should cite directly. If it still isn't clearly settled, call show_cards with an empty list.
         """
+        return """
         <argument_map>
         \(map.compactOutline)
         </argument_map>
@@ -243,10 +315,10 @@ extension Prompts {
         \(cardsAlreadyShown(cards))
         </cards_already_shown>
 
-        A colleague flagged this from the latest part of the conversation as worth checking:
+        A colleague flagged this from \(fromLine.map { "around line L\($0)" } ?? "the latest part") of the conversation as worth checking:
         "\(claim)"
 
-        Research it with web_search. If the results clearly settle it, call show_cards with ONE card. If they don't, or the card would repeat one already shown, call show_cards with an empty list.
+        \(research)
         """
     }
 

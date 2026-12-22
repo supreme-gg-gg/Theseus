@@ -123,7 +123,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 /// App-wide state: the open session, the transcriber, the hotkey and replay.
 @MainActor
 final class AppModel: ObservableObject {
-    @Published private(set) var session: Session
+    @Published private(set) var session: Session { didSet { connectMicrophone() } }
     let transcriber = Transcriber()
     /// Saves the audio in podcast mode, on its own: it runs whether or not the transcriber does.
     let recorder = EpisodeRecorder()
@@ -141,8 +141,10 @@ final class AppModel: ObservableObject {
     /// View > Zoom In, Zoom Out, Zoom to Fit.
     let mapZoom = PassthroughSubject<MapZoom, Never>()
     @Published private(set) var replayingTranscript = false
-    /// End was pressed: running calls land, then the map gets its final pass.
-    @Published private(set) var ending = false
+    /// Sessions that were ended or left: running calls land, then the map gets its final pass.
+    @Published private var finishing: [Session] = []
+    /// The open session is one of them.
+    var ending: Bool { finishing.contains { $0 === session } }
     /// `--playback`: a saved run is being shown as it happened (no API calls).
     @Published private(set) var playingBack = false
     @Published var replaySpeed: Double = 2
@@ -189,9 +191,10 @@ final class AppModel: ObservableObject {
             // Otherwise a fresh session; past ones are in the sidebar, and Listen continues one that is opened.
             session = Session.create()
         }
-        transcriber.onUtterance = { [weak self] text, source, speaker in
-            self?.session.addUtterance(text, source: source, speaker: speaker)
+        transcriber.onUtterance = { [weak self] text, source, speaker, startedAt in
+            self?.session.addUtterance(text, source: source, speaker: speaker, startedAt: startedAt)
         }
+        connectMicrophone()
         hotKey = GlobalHotKey(pressed: { [weak self] in
             MainActor.assumeIsolated { self?.askPressed() }
         }, released: { [weak self] in
@@ -226,6 +229,9 @@ final class AppModel: ObservableObject {
         }
     }
 
+    /// The open session asks when the line being said began, to tell a slow question from later talk.
+    private func connectMicrophone() { session.lineStartedAt = { [transcriber] in transcriber.lineStartedAt } }
+
     /// The microphone is in use: for the transcript, the recording, or both.
     var isListening: Bool { transcriberIsOn || recorder.isOn }
 
@@ -243,37 +249,36 @@ final class AppModel: ObservableObject {
     /// End: something was heard or recorded in this session since it was opened, and it isn't already ending.
     var canEnd: Bool { !ending && (session.linesAddedHere > 0 || session.recordedHere) }
 
-    /// End the session, as on the phone: keep the line being said, stop listening, let running calls land
-    /// (at most 20 s), bring the map up to date with its final global pass, then show the recap. The session
-    /// stays open as it ended; Listen continues it, like any past session.
+    /// End the session, as on the phone: keep the line being said, stop listening, finish it (`Session.finish`),
+    /// then show the recap. The session stays open as it ended; Listen continues it, like any past session.
     func end() {
         guard canEnd else { return }
-        ending = true
         recorder.stop()
         if isListening { transcriber.flushPending() }
         stopReplay()
         transcriber.stop()
-        let s = session
+        finish(session, recap: true)
+    }
+
+    private func finish(_ s: Session, recap: Bool) {
         s.stopStartingWork()
+        finishing.append(s)
         Task {
-            let deadline = Date().addingTimeInterval(20)
-            while s.isBusy && Date() < deadline { try? await Task.sleep(for: .milliseconds(200)) }
-            await s.finishMap()
-            s.close()
-            ending = false
-            // Reopened fresh: it has heard nothing new, so leaving it won't run the final pass again.
-            if session === s, let finished = Session.open(dir: s.dir, review: true) {
-                session = finished
+            await s.finish()
+            finishing.removeAll { $0 === s }
+            // Still (or again) the open one: reopened fresh. The finished copy saves nothing more, and the new one has
+            // heard nothing, so leaving it won't run the final pass again.
+            if session === s {
+                session = Session.open(dir: s.dir, review: true) ?? Session.create()
                 transcriber.resetSpeakers()
-                showRecapRequest += 1
+                if recap { showRecapRequest += 1 }
             }
             refreshLibrary()
         }
     }
 
     /// Replaces the open session: stops listening and replay, and starts speaker labels afresh.
-    /// A session left without End that heard anything is finished in the background: the map catches up
-    /// and gets its final global pass (`finishMap`), as End does.
+    /// A session left without End that heard anything is finished in the background, as End does.
     private func switchTo(_ next: Session) {
         stopReplay()
         stopListening()
@@ -282,10 +287,9 @@ final class AppModel: ObservableObject {
         if old.abandoned {
             old.close()   // replaced by a copy from another device: nothing to finish
         } else if old.winding {
-            // Being ended: End's task finishes and closes it.
+            // Being finished already.
         } else if old.linesAddedHere > 0 {
-            old.stopStartingWork()
-            Task { await old.finishMap(); old.close() }
+            finish(old, recap: false)
         } else {
             old.close()
         }
@@ -297,8 +301,10 @@ final class AppModel: ObservableObject {
 
     /// Open a past session from the library. It opens as it ended (every card shown); listening adds to it.
     func open(_ s: SessionSummary) {
-        guard s.path != SessionSummary.canonicalPath(session.dir),
-              let next = Session.open(dir: URL(fileURLWithPath: s.path), review: true) else { return }
+        guard s.path != SessionSummary.canonicalPath(session.dir) else { return }
+        // Left a moment ago and still finishing: show that one. A second copy from disk would miss what is on its way.
+        if let old = finishing.first(where: { SessionSummary.canonicalPath($0.dir) == s.path }) { return switchTo(old) }
+        guard let next = Session.open(dir: URL(fileURLWithPath: s.path), review: true) else { return }
         switchTo(next)
     }
 

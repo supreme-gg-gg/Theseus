@@ -139,6 +139,35 @@ final class SessionFileTests: XCTestCase {
         XCTAssertNil(try read(dir).notes)
     }
 
+    /// Everything version 1 saves, with only the fields it always writes. Never edit this text: when this test fails,
+    /// a change made every session people already have unreadable. Make the new field optional instead.
+    func testASessionSavedByVersion1StillOpens() throws {
+        let v1 = #"""
+        {"cards":[{"about":"rents","confidence":"high","createdAt":"2026-09-21T14:13:20Z","detail":"Not double.","dismissed":false,"headline":"Rents rose 40%","id":"card-1","kind":"fact_check","origin":"proactive","pinned":false,"sources":[{"fromSearch":true,"title":"Report","url":"https://example.org/report"}],"verdict":"disputed"}],
+         "checks":{"noCard":["Wages fell."],"own":["2026-09-21T14:13:20Z"]},
+         "claims":[{"at":"2026-09-21T14:13:20Z","id":"claim-1","label":"Rents doubled","line":1,"noAnswer":false,"text":"Rents doubled in 2021."}],
+         "format":"theseus-session","lines":[{"ask":false,"at":"2026-09-21T14:13:20Z","n":1,"source":"mic","text":"Rents doubled."}],
+         "map":{"centralQuestion":"Should cities cap rents?","currentNodeId":"","nodes":[{"branchedFrom":"","cardId":"","drift":"on_track","evidence":"none","firstLine":0,"id":"root","label":"Should cities cap rents?","parent":"","summary":"","type":"root"}],"path":[]},
+         "mapEdits":"","meta":{"createdAt":"2026-09-21T14:13:20Z","id":"2026-12-22 20.15.00-ab12","outline":"","proactivity":"balanced","title":"Rent caps"},
+         "notes":[{"confidence":"high","createdAt":"2026-09-21T14:13:20Z","detail":"d","dismissed":false,"faded":false,"headline":"h","id":"note-1","kind":"fallacy","line":1,"quote":"Rents doubled."}],
+         "usage":{"claude-opus-5-5":{"cacheRead":0,"cacheWrite":0,"cost":0.5,"input":5,"output":7,"searches":1}},"version":1}
+        """#
+        let dir = try SessionFile.decode(Data(v1.utf8)).install(in: tmp).dir
+        let s = try XCTUnwrap(Session.open(dir: dir, review: true, tickInterval: nil))
+        XCTAssertNil(s.lastError, "no file was set aside as unreadable")
+        XCTAssertEqual(s.lines.count, 1)
+        XCTAssertEqual(s.cards.map(\.headline), ["Rents rose 40%"])
+        XCTAssertEqual(s.notes.count, 1)
+        XCTAssertEqual(s.claims.count, 1)
+        XCTAssertEqual(s.checkedNoCard, ["Wages fell."])
+        XCTAssertEqual(s.map.nodes.count, 1)
+        XCTAssertEqual(s.estimatedCost, 0.5)
+        XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: dir.path).filter { $0.hasSuffix(".bad") }, [])
+        let summary = #"{"cards":1,"centralQuestion":"Q","createdAt":"2026-09-21T14:13:20Z","id":"x","lines":1,"minutes":0,"title":"Rent caps","topics":[],"updatedAt":"2026-09-21T14:13:20Z"}"#
+        try Data(summary.utf8).write(to: dir.appendingPathComponent("summary.json"))
+        XCTAssertNotNil(Files.readJSON(dir.appendingPathComponent("summary.json"), as: SessionSummary.self))
+    }
+
     func testOlderCopyNeverRollsBack() throws {
         _ = try file(lines: 5, title: "Mine", edits: 4).install(in: tmp)
         let got = try file(lines: 3, title: "Old name").install(in: tmp)
