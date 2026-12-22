@@ -232,7 +232,7 @@ struct ClaudeClient: Sendable {
         case .apiKey(let k): request.setValue(k, forHTTPHeaderField: "x-api-key")
         case .bearer(let t): request.setValue("Bearer \(t)", forHTTPHeaderField: "authorization")
         }
-        request.httpBody = try JSONSerialization.data(withJSONObject: body)
+        request.httpBody = try RequestJSON.data(body)
 
         var attempt = 0
         while true {
@@ -377,4 +377,25 @@ final class Flag: @unchecked Sendable {
     private var value = false
     var isSet: Bool { lock.withLock { value } }
     func set() { lock.withLock { value = true } }
+}
+
+/// Writes a request with its keys always in the same order. Swift gives a dictionary's keys a new order each time
+/// the app starts, and Claude fills in a schema's fields in the order they are sent. When a card's sources came
+/// first, Opus often left them empty or kept writing until the reply was cut off.
+enum RequestJSON {
+    static func data(_ body: [String: Any]) throws -> Data { Data(try text(body).utf8) }
+
+    /// A schema's properties go in the order of its "required" list; every other object's keys are sorted.
+    private static func text(_ value: Any, order: [String] = []) throws -> String {
+        if let object = value as? [String: Any] {
+            let first = order.filter { object[$0] != nil }
+            let keys = first + object.keys.filter { !first.contains($0) }.sorted()
+            let required = object["required"] as? [String] ?? []
+            return "{" + (try keys.map { key in
+                try text(key) + ":" + text(object[key]!, order: key == "properties" ? required : [])
+            }).joined(separator: ",") + "}"
+        }
+        if let array = value as? [Any] { return "[" + (try array.map { try text($0) }).joined(separator: ",") + "]" }
+        return String(decoding: try JSONSerialization.data(withJSONObject: value, options: .fragmentsAllowed), as: UTF8.self)
+    }
 }

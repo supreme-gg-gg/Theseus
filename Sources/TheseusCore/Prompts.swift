@@ -17,7 +17,8 @@ extension Prompts {
         ]
     }
 
-    /// {"cards": [...]}: the show_cards tool input.
+    /// {"cards": [...]}: the show_cards tool input. "required" also sets the order Opus fills the fields in
+    /// (RequestJSON): sources stay last, after the text they back.
     static let cardsSchema: [String: Any] = [
         "type": "object",
         "additionalProperties": false,
@@ -28,7 +29,7 @@ extension Prompts {
                 "items": [
                     "type": "object",
                     "additionalProperties": false,
-                    "required": ["kind", "about", "headline", "detail", "verdict", "confidence", "sources", "map_node_id"],
+                    "required": ["kind", "about", "headline", "detail", "verdict", "confidence", "map_node_id", "sources"],
                     "properties": [
                         "kind": ["type": "string", "enum": CardKind.allCases.map(\.rawValue)] as [String: Any],
                         "about": ["type": "string"],
@@ -70,8 +71,6 @@ extension Prompts {
         ] as [String: Any],
     ]
 
-    /// Built once each: a dictionary made anew can put its keys in another order, and the schema is part of what
-    /// the prompt cache matches, so a new one for every call would make the transcript miss the cache.
     static func triageSchema(listing: Bool) -> [String: Any] { listing ? listingTriageSchema : plainTriageSchema }
 
     private static let plainTriageSchema: [String: Any] = [

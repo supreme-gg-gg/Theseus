@@ -114,11 +114,29 @@ final class CardLevelTests: XCTestCase {
                        ["check", "claim", "priority", "map_node_id", "label"])
     }
 
-    func testTheTriageSchemaIsTheSameBytesEveryTime() throws {
-        for listing in [true, false] {
-            let sent = try (0..<50).map { _ in try JSONSerialization.data(withJSONObject: Prompts.triageSchema(listing: listing)) }
-            XCTAssertEqual(Set(sent).count, 1, "a changing key order would make every triage call miss the prompt cache")
+    func testARequestIsTheSameBytesEveryTime() throws {
+        // Rebuilt from scratch each time, as a fresh dictionary can order its keys differently.
+        let sent = try (0..<50).map { _ -> Data in
+            let schema = try JSONSerialization.jsonObject(with: JSONSerialization.data(withJSONObject: Prompts.triageSchema(listing: true)))
+            return try RequestJSON.data(["model": "m", "max_tokens": 1, "schema": schema])
         }
+        XCTAssertEqual(Set(sent).count, 1, "a changing key order would make every triage call miss the prompt cache")
+    }
+
+    func testCardFieldsAreSentInOrderWithSourcesLast() throws {
+        let sent = String(decoding: try RequestJSON.data(["tools": [Prompts.showCardsTool]]), as: UTF8.self)
+        let places = try ["kind", "about", "headline", "detail", "verdict", "confidence", "map_node_id", "sources"].map {
+            try XCTUnwrap(sent.range(of: "\"\($0)\":{"), $0).lowerBound
+        }
+        XCTAssertEqual(places, places.sorted())
+    }
+
+    func testARequestKeepsItsValues() throws {
+        let body: [String: Any] = ["text": "a \"quote\"\nand / é 🙂", "yes": true, "n": 3, "d": 0.5, "none": NSNull(),
+                                   "list": [1, "two", ["k": false]] as [Any], "tool": Prompts.showCardsTool,
+                                   "map": Prompts.mapEditSchema(reasoning: true)]
+        let back = try JSONSerialization.jsonObject(with: RequestJSON.data(body)) as? NSDictionary
+        XCTAssertEqual(back, body as NSDictionary)
     }
 
     func testTriageSeesListedClaims() {
