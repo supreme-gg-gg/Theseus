@@ -70,18 +70,23 @@ extension Prompts {
         ] as [String: Any],
     ]
 
-    static let triageSchema: [String: Any] = [
-        "type": "object",
-        "additionalProperties": false,
-        "required": ["check", "claim", "label", "priority", "map_node_id"],
-        "properties": [
+    static func triageSchema(listing: Bool) -> [String: Any] {
+        var properties: [String: Any] = [
             "check": ["type": "boolean"],
             "claim": ["type": "string"],
-            "label": ["type": "string"],
-            "priority": ["type": "string", "enum": ["high", "normal"]] as [String: Any],
             "map_node_id": ["type": "string"],
-        ] as [String: Any],
-    ]
+        ]
+        if listing {
+            properties["priority"] = ["type": "string", "enum": ["high", "normal"]] as [String: Any]
+            properties["label"] = ["type": "string"]
+        }
+        return [
+            "type": "object",
+            "additionalProperties": false,
+            "required": listing ? ["check", "claim", "priority", "map_node_id", "label"] : ["check", "claim", "map_node_id"],
+            "properties": properties,
+        ]
+    }
 
     /// Node types the map model may use. ("evidence" nodes are gone: evidence is a badge on the claim.)
     static let mapNodeTypes = ["thread", "claim", "pro", "con", "question", "gap"]

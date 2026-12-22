@@ -103,6 +103,17 @@ final class CardLevelTests: XCTestCase {
         XCTAssertEqual(Proactivity.allCases.filter(\.listsClaims), [.quiet, .balanced])
     }
 
+    func testEagersTriageIsntAskedToRankOrName() {
+        let plain = Prompts.triageSystem(outline: "", listing: false), listing = Prompts.triageSystem(outline: "", listing: true)
+        for field in ["\npriority:", "\nlabel:"] {
+            XCTAssertFalse(plain.contains(field))
+            XCTAssertTrue(listing.contains(field))
+        }
+        XCTAssertEqual(Prompts.triageSchema(listing: false)["required"] as? [String], ["check", "claim", "map_node_id"])
+        XCTAssertEqual(Set((Prompts.triageSchema(listing: true)["properties"] as? [String: Any] ?? [:]).keys),
+                       ["check", "claim", "priority", "map_node_id", "label"])
+    }
+
     func testTriageSeesListedClaims() {
         let task = Prompts.triageTask(newLines: "L9 hi", cards: [], listed: ["Rents doubled in 2021."], map: ArgumentMap(), hedge: nil)
         XCTAssertTrue(task.contains("<already_noted_for_later>\n- Rents doubled in 2021.\n"))

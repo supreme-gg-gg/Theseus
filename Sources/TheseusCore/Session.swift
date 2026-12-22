@@ -615,12 +615,12 @@ final class Session: ObservableObject {
             // 1. Triage on the cheap model: is anything here worth a web search?
             let (data, tu, triageModel) = try await timed("triage") {
                 try await cfg.map().structured(
-                    system: Prompts.triageSystem(outline: meta.outline),
+                    system: Prompts.triageSystem(outline: meta.outline, listing: level.listsClaims),
                     input: promptInput(Self.transcriptIntro,
                                        task: Prompts.triageTask(newLines: newLines, cards: cards, checkedNoCard: checkedNoCard,
-                                                                listed: claims.suffix(Self.maxListedInPrompt).map(\.text),
+                                                                listed: level.listsClaims ? claims.suffix(Self.maxListedInPrompt).map(\.text) : [],
                                                                 map: map, hedge: hedge)),
-                    schema: Prompts.triageSchema, effort: .low)
+                    schema: Prompts.triageSchema(listing: level.listsClaims), effort: .low)
             }
             record(tu, model: triageModel)
             guard let t = try? JSONDecoder().decode(TriageDTO.self, from: data), t.check == true,

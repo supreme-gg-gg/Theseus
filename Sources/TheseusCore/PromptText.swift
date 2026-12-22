@@ -52,7 +52,18 @@ Do not judge the claim, and never fill in a figure from memory. Return an empty 
 
     // MARK: Triage (cheap model, decides whether a research call is worth making)
 
-    static func triageSystem(outline: String) -> String {
+    private static let triagePriority = """
+priority: "high" when the speakers disagree about it, when it sounds wrong, when someone said they weren't sure of it, or when a main argument rests on it. Otherwise "normal".
+
+"""
+    private static let triageLabel = """
+label: the same claim as people will read it in a list: a short statement in the speaker's sense, at most 12 words, no question and no instructions, e.g. "Unemployment was under 4% in 2019". Otherwise "".
+
+"""
+
+    /// `listing`: the level lists claims it doesn't check (Quiet, Balanced), so triage also ranks and names them.
+    /// Eager gets the plain prompt.
+    static func triageSystem(outline: String, listing: Bool) -> String {
         var s = """
 You watch a live spoken discussion and decide, every half minute or so, whether one thing just said is worth fact-checking or looking up right now. A separate researcher does the actual web search only when you say yes, so a yes costs time and money.
 
@@ -65,10 +76,8 @@ Say yes (check: true) only for:
 Say no for opinions, values, predictions, hypotheticals, jokes, banter, common knowledge, and anything already covered by a card that was shown. When in doubt, say no.
 
 claim: if yes, the claim or question to research, as one self-contained sentence a researcher can act on (who, what, when). Otherwise "".
-label: the same claim as people will read it in a list: a short statement in the speaker's sense, at most 12 words, no question and no instructions, e.g. "Unemployment was under 4% in 2019". Otherwise "".
-priority: "high" only when the speakers openly disagree about this very fact, someone said they weren't sure of it, it is probably false, or a main argument falls if it is wrong. Being about an important subject is not enough: most claims are "normal".
-map_node_id: the id of the matching node in the argument map if there is one, otherwise "".
-
+\(listing ? triagePriority : "")map_node_id: the id of the matching node in the argument map if there is one, otherwise "".
+\(listing ? triageLabel : "")
 The transcript comes from live speech recognition: expect misheard words. Lines may start with a speaker label ("Speaker 1:" or a name). When they do, use it to tell who holds which position; a label can be wrong for a few words at a turn change. When lines have no label, don't guess who said what.
 """
         let o = outline.trimmingCharacters(in: .whitespacesAndNewlines)
