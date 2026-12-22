@@ -124,7 +124,7 @@ make replay FILE=samples/external/shapiro-destiny-35min.txt OUT=runs/my-test ARG
 
 The run report also gives the median card latency: seconds from the newest line the check had heard to the card. In step mode that is model time only; use `--speed` or a live run for the real figure.
 
-Replay options (pass through `ARGS`): `--model` (research), `--map-model`, `--proactivity off|quiet|balanced|eager`, `--outline FILE`, `--lines A-B`, `--no-map`, `--reasoning on|off` (notes also need `--proactivity eager`), `--card-search cheap|card` (who searches for unprompted cards), `--speed N`, `--quiet`. The exit code is 0 when every call succeeded and 3 when any failed.
+Replay options (pass through `ARGS`): `--model` (research), `--map-model`, `--proactivity off|quiet|balanced|eager`, `--outline FILE`, `--date YYYY-MM-DD` (when the talk took place, for an old clip), `--lines A-B`, `--no-map`, `--reasoning on|off` (notes also need `--proactivity eager`), `--card-search cheap|card` (who searches for unprompted cards), `--speed N`, `--quiet`. The exit code is 0 when every call succeeded and 3 when any failed.
 
 - **Step mode (default):** time is simulated. Each line advances the clock by how long it takes to say (about 150 words a minute, or the real timestamps for audio). After each line the scheduler runs and the replay waits for every call that line triggered. Pacing rules behave as live, runs are comparable, and a run goes as fast as the model answers.
 - **Real-time mode (`--speed 4`):** the transcript plays at 4x and calls take their real time, so you can see whether cards arrive late.

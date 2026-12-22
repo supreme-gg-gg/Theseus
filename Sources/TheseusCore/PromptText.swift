@@ -5,9 +5,19 @@ enum Prompts {
 
     // MARK: Research cards
 
-    static func researchSystem(outline: String) -> String {
+    /// The day of the conversation. It stays the same all session, so the system prompt stays cached.
+    private static func today(_ date: Date) -> String {
+        let f = DateFormatter()
+        f.locale = Locale(identifier: "en_US_POSIX")
+        f.dateFormat = "EEEE, MMMM d, yyyy"
+        return "Today is \(f.string(from: date))."
+    }
+
+    static func researchSystem(outline: String, date: Date) -> String {
         var s = """
 You are Theseus, a silent research assistant sitting in on a live spoken discussion between 2-4 people. You never speak. You put short research cards on a shared screen that the people glance at while they keep talking.
+
+\(today(date)) Read "now", "this year" or "last month" in the conversation from that date.
 
 Your job is to make the discussion evidence-based:
 - Check factual claims that sound wrong, or that someone flags as uncertain ("don't quote me", "I think it was...").
@@ -64,9 +74,11 @@ label: the same claim as people will read it in a list: a short statement in the
 
     /// `listing`: the level lists claims it doesn't check (Quiet, Balanced), so triage also ranks and names them.
     /// Eager gets the plain prompt.
-    static func triageSystem(outline: String, listing: Bool) -> String {
+    static func triageSystem(outline: String, listing: Bool, date: Date) -> String {
         var s = """
 You watch a live spoken discussion and decide, every half minute or so, whether one thing just said is worth fact-checking or looking up right now. A separate researcher does the actual web search only when you say yes, so a yes costs time and money.
+
+\(today(date)) Things may have happened that you haven't heard of: that alone doesn't make a claim sound wrong.
 
 Say yes (check: true) only for:
 - a specific factual claim that sounds wrong, surprising or contested (numbers, dates, who did what, what a study found);

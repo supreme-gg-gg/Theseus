@@ -71,7 +71,7 @@ The card rules in `Session.cards(from:…)` are the accuracy gate:
 
 Whether a picked claim is checked at once depends on the level (`Proactivity.checksNow`). On Quiet, and on Balanced once its 3 checks per 10 minutes are used, it goes to the **Worth Checking** list instead; pressing **Check** there runs the same check through the same rules (`Session.checkListed`).
 
-A check's reply is limited to 3,000 tokens (`ClaudeClient.checkMaxTokens`). A normal one is under 1,000, but now and then one runs away until it hits the limit, and gives no card.
+A check's reply is limited to 3,000 tokens (`ClaudeClient.checkMaxTokens`). A normal one is under 1,000, but now and then one runs away until it hits the limit, and gives no card. Each Haiku step has its own limit for the same reason (`ReplyLimit`).
 
 Asked questions skip triage and use more searches (3 on the Mac, 2 on the phone). At most 2 run at once; the rest wait their turn.
 
