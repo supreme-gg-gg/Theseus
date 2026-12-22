@@ -157,6 +157,51 @@ final class MapTests: XCTestCase {
         }
     }
 
+    private var twoTopics: ArgumentMap {
+        var m = rentMap
+        m.nodes.append(node("t-tax", "root", .thread, "Property tax", line: 10))
+        m.nodes.append(node("c-cost", "t-tax", .claim, "Costs fall on renters anyway", line: 11))
+        return m
+    }
+
+    func testANewPointWhoseIdIsUsedInAnotherTopicIsKept() {
+        let ops = op("add", "c-cost", type: "claim", "Maintenance spending drops under caps") + ","
+            + op("add", "p-old", parent: "c-cost", type: "pro", "Old buildings fell apart")
+        let m = twoTopics.applyingStep(step(ops, current: "c-cost"), upTo: 21)
+        XCTAssertEqual(m.node("c-cost-21")?.label, "Maintenance spending drops under caps")
+        XCTAssertEqual(m.node("c-cost-21")?.parent, "t-rent")
+        XCTAssertEqual(m.node("p-old")?.parent, "c-cost-21", "a reason given with it goes under it")
+        XCTAssertEqual(m.currentNodeId, "c-cost-21")
+        XCTAssertEqual(m.node("c-cost"), twoTopics.node("c-cost"), "the other topic's point is untouched")
+    }
+
+    func testAPointMadeInTwoTopicsIsInBoth() {
+        let m = twoTopics.applyingStep(step(op("add", "c-renters-pay", type: "claim", "Costs fall on renters anyway")), upTo: 21)
+        XCTAssertEqual(m.node("c-renters-pay")?.parent, "t-rent")
+        XCTAssertNil(m.aliases)
+        XCTAssertEqual(m.node("c-cost")?.parent, "t-tax")
+        // The same point again in the same topic is still one point.
+        let again = m.applyingStep(step(op("add", "c-renters-pay-too", type: "claim", "Costs fall on renters")), upTo: 25)
+        XCTAssertEqual(again.nodes.count, m.nodes.count)
+        XCTAssertEqual(again.aliases, ["c-renters-pay-too": "c-renters-pay"])
+    }
+
+    func testAnOldAliasIntoAnotherTopicDoesntSwallowANewPoint() {
+        var start = twoTopics
+        start.aliases = ["c-renters-pay": "c-cost"]   // as maps saved before this rule can have
+        let m = start.applyingStep(step(op("add", "c-renters-pay", type: "claim", "Tenants cover the landlord's insurance")), upTo: 31)
+        XCTAssertEqual(m.node("c-renters-pay-31")?.parent, "t-rent")
+        // In its own topic an alias still stands for the point it was folded into.
+        start.aliases = ["c-cap2": "c-cap"]
+        let folded = start.applyingStep(step(op("add", "c-cap2", type: "claim", "Renters do better with caps")), upTo: 31)
+        XCTAssertEqual(folded.nodes.count, start.nodes.count)
+    }
+
+    func testASubTopicNamedLikeAnotherTopicIsNotMadeTwice() {
+        let m = twoTopics.applyingStep(step(op("add", "t-tax2", type: "thread", "Property tax")), upTo: 21)
+        XCTAssertEqual(m, twoTopics.applyingStep(step(""), upTo: 21))
+    }
+
     /// Twelve topics, the oldest filed under "Earlier topics".
     private var crowdedMap: ArgumentMap {
         var m = ArgumentMap()

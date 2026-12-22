@@ -114,7 +114,7 @@ extension ArgumentMap {
             }
         default: break
         }
-        if m.activeTopic.flatMap({ m.node($0) }) == nil { m.activeTopic = m.topics.max { m.lastActivity($0.id) < m.lastActivity($1.id) }?.id }
+        if m.activeTopic.flatMap({ m.node($0) }) == nil { m.activeTopic = m.topics.filter { $0.id != Self.earlierTopicsId }.max { m.lastActivity($0.id) < m.lastActivity($1.id) }?.id }
 
         // 2. Edits inside the working set. With no topic yet, the first edits may create one.
         let scope = m.activeTopic.map { m.subtree($0) }
