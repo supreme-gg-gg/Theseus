@@ -294,6 +294,15 @@ struct ListedClaim: Codable, Identifiable, Hashable {
     var noAnswer = false
 }
 
+/// What Theseus has checked on its own, for Balanced's limit and so the same claim isn't looked up twice.
+struct CheckHistory: Codable, Hashable {
+    static let maxNoCard = 20
+    /// When, in the last 10 minutes.
+    var own: [Date] = []
+    /// Claims that gave no card.
+    var noCard: [String] = []
+}
+
 extension ArgumentMap {
     static let maxTopics = 6
     /// The thread that the oldest topics are filed under when there are too many (`normalize`).

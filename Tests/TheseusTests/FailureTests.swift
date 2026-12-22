@@ -258,4 +258,70 @@ final class FailureTests: XCTestCase {
         await settle(s)
         XCTAssertEqual(s.cards.map(\.headline), ["Rents rose 40%"])
     }
+
+    // MARK: A session that is continued
+
+    func testAContinuedSessionRemembersItsChecks() async throws {
+        var n = 0
+        claude.reply[.triage] = { _ in n += 1; return StandInClaude.claim("Claim number \(n).") }
+        claude.reply[.check] = { _ in n == 1 ? StandInClaude.card("A card") : StandInClaude.card("") }
+        let s = session()
+        await talk(s)
+        await talk(s)
+        XCTAssertEqual(claude.count(.check), 2)
+        XCTAssertEqual(s.checkedNoCard, ["Claim number 2."])
+        s.close()
+
+        // On this device, and moved to another one.
+        let library = dir.appendingPathComponent("other")
+        let moved = try SessionFile.decode(try SessionFile(dir: dir).encoded()).install(in: library).dir
+        for folder in [dir!, moved] {
+            let again = try XCTUnwrap(Session.open(dir: folder, review: true, clock: clock, config: EngineConfig(profile: .mac), tickInterval: nil))
+            again.disableMap = true
+            XCTAssertEqual(again.checkedNoCard, ["Claim number 2."])
+            let before = claude.count(.check)
+            await talk(again)
+            XCTAssertEqual(claude.count(.check), before, "Balanced's two ordinary checks were used a minute ago")
+            XCTAssertEqual(again.claims.count, 1)
+            again.close()
+        }
+    }
+
+    func testAContinuedSessionIsntTidiedAtOnceAndKeepsItsWords() async throws {
+        // A rent topic with eight points, saved by a session that started an hour ago.
+        var map = ArgumentMap()
+        func node(_ id: String, _ parent: String, _ type: NodeType, _ label: String, _ line: Int) -> MapNode {
+            MapNode(id: id, parent: parent, type: type, label: label, summary: "", drift: .onTrack, evidence: .none, cardId: "",
+                    branchedFrom: "", firstLine: line)
+        }
+        map.centralQuestion = "Should cities cap rents?"
+        map.nodes = [node("root", "", .root, map.centralQuestion, 0), node("t-rent", "root", .thread, "Rent control", 1),
+                     node("t-tax", "root", .thread, "Property tax", 9)]
+        for (i, w) in ["Supply", "Tenants", "Landlords", "Repairs", "Evictions", "Builders", "Seniors", "Students"].enumerated() {
+            map.nodes.append(node("c-\(i)", "t-rent", .claim, "\(w) matter most here", i + 1))
+        }
+        map.activeTopic = "t-rent"
+        let start = clock.now().addingTimeInterval(-3600)
+        let lines = (1...14).map { TranscriptLine(n: $0, at: start.addingTimeInterval(Double($0) * 5), text: "Words of line \($0)", source: .mic) }
+        let saved = SessionFile(meta: SessionMeta(id: "x", title: "t", createdAt: start, outline: "", proactivity: .off),
+                                lines: lines, cards: [], map: map, usage: [:], mapEdits: "")
+        let folder = try saved.install(in: dir).dir
+        let s = try XCTUnwrap(Session.open(dir: folder, review: true, clock: clock, config: EngineConfig(profile: .mac), tickInterval: nil))
+        clock.set(clock.now().addingTimeInterval(1200))   // opened, looked at, then continued
+
+        let same = #"{"route": "continue", "route_topic_id": "t-rent", "topic_summary": "", "ops": []}"#
+        claude.reply[.map] = { _ in StandInClaude.json(same) }
+        claude.reply[.merge] = { _ in StandInClaude.json(#"{"topic_summary": "", "ops": []}"#) }
+        claude.reply[.tidy] = { _ in StandInClaude.json(#"{"central_question": "", "ops": []}"#) }
+        await talk(s, "Back to rents")
+        XCTAssertEqual(claude.calls, [.map], "no tidy the moment it continues")
+
+        await talk(s, after: 601, "Still on rents")
+        XCTAssertEqual(claude.calls, [.map, .map, .merge, .tidy], "ten minutes on, as usual")
+        let merge = try XCTUnwrap((((claude.bodies[2]["messages"] as? [[String: Any]])?.first?["content"]) as? [[String: Any]])?.first?["text"] as? String)
+        XCTAssertTrue(merge.contains("Words of line 3"), "with what was said before the break")
+        XCTAssertFalse(merge.contains("Words of line 10"), "that was about the other topic")
+        XCTAssertTrue(merge.contains("Still on rents"))
+        s.close()
+    }
 }

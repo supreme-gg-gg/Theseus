@@ -54,11 +54,10 @@ final class Session: ObservableObject {
     private var lastMapLine = 0
     private var mapDirty = false
     private var backoffUntil = Date.distantPast
+    /// Its own checks so far, kept with the session (checks.json) so a continued one still knows.
+    private var checks = CheckHistory()
     /// Claims that were looked up and gave no card, so triage doesn't pick them again.
-    private(set) var checkedNoCard: [String] = []
-    static let maxCheckedNoCard = 20
-    /// When Theseus made a check of its own, for Balanced's limit.
-    private var ownChecks: [Date] = []
+    var checkedNoCard: [String] { checks.noCard }
     private var cardCache = CacheKeepAlive()
     private var cacheRefreshInFlight = false
 
@@ -148,6 +147,7 @@ final class Session: ObservableObject {
         self.clock = clock
         self.fixedConfig = config
         self.lastTidyAt = meta.createdAt
+        self.mapClockStart = meta.createdAt
         Self.openSessions.add(self)
         try? FileManager.default.createDirectory(at: self.dir, withIntermediateDirectories: true)
         if let tickInterval {
@@ -179,9 +179,11 @@ final class Session: ObservableObject {
 
     /// Open a session folder anywhere, e.g. a command-line run in runs/<name>/.
     /// `review`: keep every card as it was (no fading), for looking at a past run.
-    static func open(dir: URL, review: Bool = false) -> Session? {
+    /// The rest is as for `init` (tests).
+    static func open(dir: URL, review: Bool = false, clock: SessionClock = SystemClock(), config: EngineConfig? = nil,
+                     tickInterval: TimeInterval? = 2) -> Session? {
         guard let meta = Files.readJSON(dir.appendingPathComponent("meta.json"), as: SessionMeta.self) else { return nil }
-        let s = Session(meta: meta, dir: dir)
+        let s = Session(meta: meta, dir: dir, clock: clock, config: config, tickInterval: tickInterval)
         s.isReview = review
         let decoder = JSONDecoder()
         decoder.dateDecodingStrategy = .iso8601
@@ -198,6 +200,9 @@ final class Session: ObservableObject {
         s.notes = s.loadSaved([ReasoningNote].self, "notes.json") ?? []   // dismissed notes stay dismissed: someone chose to
         s.claims = s.loadSaved([ListedClaim].self, "claims.json") ?? []
         s.map = s.loadSaved(ArgumentMap.self, "map.json") ?? ArgumentMap()
+        s.checks = s.loadSaved(CheckHistory.self, "checks.json") ?? CheckHistory()
+        s.topicLines = s.map.linesByTopic(count: s.lines.count)
+        s.startMapClock(at: s.clock.now())
         s.usageByModel = s.loadSaved([String: Usage].self, "usage.json") ?? [:]
         s.usage = s.usageByModel.values.reduce(Usage(), +)
         s.costWhenOpened = s.estimatedCost
@@ -355,6 +360,7 @@ final class Session: ObservableObject {
         }
 
         if isReview { continueLive() }
+        if continued != nil, linesAddedHere == 0 { startMapClock(at: clock.now()) }
         // Speaker detection starts again from Speaker 1 when a saved session is continued, and that may be someone
         // else now: number on, so nobody's words go under the name given to another voice earlier.
         var speaker = speaker
@@ -571,7 +577,8 @@ final class Session: ObservableObject {
     /// Notes what came of a check, and remembers a claim that was looked up properly but gave no card.
     private func checked(_ claim: String, _ outcome: CheckOutcome, evidence: [Evidence.Passage], atLine: Int) {
         if outcome == .noCard || outcome == .dropped || outcome == .refused {
-            checkedNoCard = Array((checkedNoCard + [claim]).suffix(Self.maxCheckedNoCard))
+            checks.noCard = Array((checks.noCard + [claim]).suffix(CheckHistory.maxNoCard))
+            saveChecks()
         }
         onEvent?(.checked(claim: claim, outcome: outcome, evidence: evidence, atLine: atLine))
     }
@@ -634,13 +641,14 @@ final class Session: ObservableObject {
                 return
             }
             // 2. Check it now, or list it for a tap: that's where the levels differ.
-            ownChecks.removeAll { now.timeIntervalSince($0) >= 600 }
-            guard level.checksNow(important: t.priority == "high", recentChecks: ownChecks.count) else {
+            checks.own.removeAll { now.timeIntervalSince($0) >= 600 }
+            guard level.checksNow(important: t.priority == "high", recentChecks: checks.own.count) else {
                 list(claim, label: t.label, important: t.priority == "high", atLine: heardLine)
                 succeeded { researchState = .idle }
                 return
             }
-            ownChecks.append(now)
+            checks.own.append(now)
+            saveChecks()
             picked = (claim, t.label, t.priority == "high")
             // Only now is something being researched: triage alone is part of listening, and mostly finds nothing.
             researchState = .working
@@ -656,7 +664,7 @@ final class Session: ObservableObject {
             // Nothing came of a failed call, so nothing may be lost to it. A check doesn't count against the limit, and
             // its claim is listed for a tap. Otherwise the next look reads these lines again, while they are fresh
             // (unless Claude declined them: it would again).
-            if picked != nil, let i = ownChecks.lastIndex(of: now) { ownChecks.remove(at: i) }
+            if picked != nil, let i = checks.own.lastIndex(of: now) { checks.own.remove(at: i); saveChecks() }
             if let picked, level.listsClaims {
                 list(picked.claim, label: picked.label, important: picked.important, atLine: heardLine)
             } else if (error as? LLMError)?.kind != .refusal, lastResearchLine == heardLine {
@@ -887,9 +895,17 @@ final class Session: ObservableObject {
     private var topicLines: [String: [Int]] = [:]
     private var lastMergeAt: [String: Date] = [:]
     private var nodesAtLastMerge: [String: Int] = [:]
+    /// The merger's and the global pass's 10 minutes count from here: the session's start, or when it was continued
+    /// (the time in between is no reason to tidy at once).
+    private var mapClockStart: Date
+
+    private func startMapClock(at now: Date) {
+        mapClockStart = now
+        lastTidyAt = now
+    }
 
     private func shouldMerge(_ topic: String) -> Bool {
-        let since = clock.now().timeIntervalSince(lastMergeAt[topic] ?? meta.createdAt)
+        let since = clock.now().timeIntervalSince(lastMergeAt[topic] ?? mapClockStart)
         let grown = map.subtree(topic).count - (nodesAtLastMerge[topic] ?? 0)
         // Every ~10 minutes on a long topic, or sooner once it is over the ~10-node glance budget.
         return (since > 600 && grown >= 6) || (since > 180 && map.subtree(topic).count > 14 && grown >= 3)
@@ -1258,6 +1274,7 @@ final class Session: ObservableObject {
     private func saveCards() { saved(Files.writeJSON(cards, to: dir.appendingPathComponent("cards.json")), "the cards"); saveSummary() }
     private func saveNotes() { saved(Files.writeJSON(notes, to: dir.appendingPathComponent("notes.json")), "the reasoning notes"); saveSummary() }
     private func saveClaims() { saved(Files.writeJSON(claims, to: dir.appendingPathComponent("claims.json")), "the claims to check") }
+    private func saveChecks() { saved(Files.writeJSON(checks, to: dir.appendingPathComponent("checks.json")), "the checks") }
     private func saveMap() { saved(Files.writeJSON(map, to: dir.appendingPathComponent("map.json")), "the map"); saveSummary() }
     /// The session list's entry (summary.json): title, length, topics, card count.
     private func saveSummary() {

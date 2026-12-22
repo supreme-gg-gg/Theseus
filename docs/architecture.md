@@ -118,6 +118,7 @@ Each session is a folder: `~/Documents/Theseus Sessions/<id>/` on the Mac, and t
 | `transcript.jsonl` | One line per utterance: time, text, speaker, and whether it was a question |
 | `cards.json` | Every card, with its verdict, confidence, sources and the line it came from |
 | `claims.json` | Claims left to check (Quiet, Balanced) and whether a check found no clear answer |
+| `checks.json` | When Theseus last checked something on its own, and claims that gave no card, so a continued session still knows |
 | `map.json` | The argument map, including folded nodes and aliases |
 | `map-edits.jsonl` | Every map change, with the node before and after |
 | `usage.json` | Tokens and cost per model |

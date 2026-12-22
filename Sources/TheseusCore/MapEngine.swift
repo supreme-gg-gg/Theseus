@@ -127,6 +127,24 @@ extension ArgumentMap {
         return m
     }
 
+    /// Which lines were said on each topic, worked out from where its points first came up: a line belongs to the
+    /// topic of the latest point before it. For a session opened again, whose map steps aren't in memory.
+    func linesByTopic(count: Int) -> [String: [Int]] {
+        var topicOf: [String: String] = [:]
+        for t in topics { for id in subtree(t.id) { topicOf[id] = t.id } }
+        for t in children(of: Self.earlierTopicsId) { for id in subtree(t.id) { topicOf[id] = t.id } }
+        topicOf[Self.earlierTopicsId] = nil
+        let points = nodes.filter { $0.firstLine > 0 && topicOf[$0.id] != nil }.sorted { $0.firstLine < $1.firstLine }
+        guard count > 0, let first = points.first else { return [:] }
+        var out: [String: [Int]] = [:]
+        var current = topicOf[first.id]!, next = 0
+        for line in 1...count {
+            while next < points.count, points[next].firstLine <= line { current = topicOf[points[next].id]!; next += 1 }
+            out[current, default: []].append(line)
+        }
+        return out
+    }
+
     /// The top-level topic that holds `id`. One filed under "Earlier topics" comes back out: the talk is on it again.
     /// nil for "Earlier topics" itself, which is a drawer, not a topic anyone discusses.
     mutating func reopenTopic(of id: String) -> String? {

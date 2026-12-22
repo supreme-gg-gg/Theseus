@@ -234,6 +234,15 @@ final class MapTests: XCTestCase {
         }
     }
 
+    func testLinesAreFoundAgainFromTheMap() {
+        var m = twoTopics   // rent from L1, its points at L2 and L3; tax from L10
+        m.nodes.append(node("c-back", "t-rent", .claim, "Back to rents again", line: 14))
+        XCTAssertEqual(m.linesByTopic(count: 15), ["t-rent": Array(1...9) + [14, 15], "t-tax": Array(10...13)])
+        XCTAssertEqual(ArgumentMap().linesByTopic(count: 5), [:])
+        let crowded = crowdedMap.linesByTopic(count: 25)
+        XCTAssertEqual(crowded, ["t-0": Array(1...10), "t-1": Array(11...20), "t-2": Array(21...25)], "also under Earlier topics")
+    }
+
     func testEarlierTopicsItselfIsNeverTheTopic() {
         let m = crowdedMap.applyingStep(step(op("add", "c-new", type: "claim", "Allow taller buildings downtown"),
                                              route: "switch", topic: "t-earlier-topics"), upTo: 131)
