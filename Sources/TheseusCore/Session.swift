@@ -611,6 +611,8 @@ final class Session: ObservableObject {
 
         let newLines = lines.count > from ? lines[from...].map { format($0) }.joined(separator: "\n") : "(nothing new)"
         let cfg = config
+        /// The claim being checked and how it was picked, until the check has an answer.
+        var picked: (claim: String, label: String?, important: Bool)?
         do {
             // 1. Triage on the cheap model: is anything here worth a web search?
             let (data, tu, triageModel) = try await timed("triage") {
@@ -636,6 +638,7 @@ final class Session: ObservableObject {
                 return
             }
             ownChecks.append(now)
+            picked = (claim, t.label, t.priority == "high")
             // Only now is something being researched: triage alone is part of listening, and mostly finds nothing.
             researchState = .working
             checkingClaim = claim
@@ -647,8 +650,16 @@ final class Session: ObservableObject {
             }
             succeeded { researchState = .idle }
         } catch {
-            // A cut-off triage looked at nothing: let the next tick look at these lines again.
-            if (error as? LLMError)?.kind == .cutOff, lastResearchLine == heardLine { lastResearchLine = from }
+            // Nothing came of a failed call, so nothing may be lost to it. A check doesn't count against the limit, and
+            // its claim is listed for a tap. Otherwise the next look reads these lines again, while they are fresh
+            // (unless Claude declined them: it would again).
+            if picked != nil, let i = ownChecks.lastIndex(of: now) { ownChecks.remove(at: i) }
+            if let picked, level.listsClaims {
+                list(picked.claim, label: picked.label, important: picked.important, atLine: heardLine)
+            } else if (error as? LLMError)?.kind != .refusal, lastResearchLine == heardLine {
+                lastResearchLine = from
+                if pendingHedge == nil, let hedge, lines[from..<heardLine].contains(where: { $0.text == hedge }) { pendingHedge = hedge }
+            }
             failed(error) { researchState = .error }
         }
     }

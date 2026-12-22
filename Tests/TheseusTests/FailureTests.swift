@@ -201,4 +201,61 @@ final class FailureTests: XCTestCase {
         XCTAssertEqual(u.cost, 0.04 + 0.05 + 0.025, accuracy: 1e-9)
         XCTAssertEqual(u.input, 20_000)
     }
+
+    // MARK: Talk that was being looked at when a call failed
+
+    func testLinesAreReadAgainAfterAFailedLook() async throws {
+        claude.reply[.triage] = { _ in throw StandInClaude.offline }
+        let s = session()
+        await talk(s, "Rents doubled in Toronto")
+        XCTAssertEqual(s.researchState, .error)
+        claude.reply[.triage] = { _ in StandInClaude.json(#"{"check": false}"#) }
+        await talk(s, "And wages did not")
+        let task = try XCTUnwrap(((claude.bodies.last?["messages"] as? [[String: Any]])?.first?["content"] as? [[String: Any]])?.last?["text"] as? String)
+        XCTAssertTrue(task.contains("Rents doubled in Toronto"), "the lines from the failed look are new again")
+        XCTAssertTrue(task.contains("And wages did not"))
+        // Looked at now: not a third time.
+        await talk(s, "Something else entirely")
+        let third = try XCTUnwrap(((claude.bodies.last?["messages"] as? [[String: Any]])?.first?["content"] as? [[String: Any]])?.last?["text"] as? String)
+        XCTAssertFalse(third.contains("Rents doubled in Toronto"))
+    }
+
+    func testDeclinedLinesAreNotReadAgain() async {
+        claude.reply[.triage] = { _ in throw LLMError(kind: .refusal, message: "declined") }
+        let s = session()
+        await talk(s)
+        clock.set(clock.now().addingTimeInterval(40))
+        s.tick()
+        await settle(s)
+        XCTAssertEqual(claude.count(.triage), 1)
+    }
+
+    func testAFailedCheckIsListedAndDoesNotUseUpTheLimit() async {
+        var n = 0
+        claude.reply[.triage] = { _ in n += 1; return StandInClaude.claim("Claim number \(n).") }
+        claude.reply[.check] = { _ in throw StandInClaude.offline }
+        let s = session(.balanced)
+        for _ in 1...3 { await talk(s) }
+        XCTAssertEqual(claude.count(.check), 3, "each was tried: a failed one doesn't count")
+        XCTAssertEqual(s.claims.map(\.text), ["Claim number 1.", "Claim number 2.", "Claim number 3."])
+        XCTAssertTrue(s.claims.allSatisfy { !$0.noAnswer }, "they can be tapped")
+        // Back online: two ordinary checks, then the list (the third is kept for something important).
+        claude.reply[.check] = { _ in StandInClaude.card("A card") }
+        for _ in 1...3 { await talk(s) }
+        XCTAssertEqual(s.cards.count, 2)
+        XCTAssertEqual(s.claims.last?.text, "Claim number 6.")
+    }
+
+    func testEagerLooksAgainAfterAFailedCheck() async {
+        claude.reply[.triage] = { _ in StandInClaude.claim("Rents doubled.") }
+        claude.reply[.check] = { _ in throw StandInClaude.offline }
+        let s = session(.eager)
+        await talk(s)
+        XCTAssertTrue(s.claims.isEmpty, "Eager has no list")
+        claude.reply[.check] = { _ in StandInClaude.card("Rents rose 40%") }
+        clock.set(clock.now().addingTimeInterval(40))
+        s.tick()   // nothing new was said
+        await settle(s)
+        XCTAssertEqual(s.cards.map(\.headline), ["Rents rose 40%"])
+    }
 }
