@@ -485,10 +485,25 @@ final class Session: ObservableObject {
     func finishMap() async {
         guard !disableMap else { return }
         await flushMap()
+        await tidyLastTopics()
         // Flags still waiting (or raised by that last step) are reviewed now, so the recap has them.
         let held = Task { await self.checkHeldFlags() }
         await finalTidy()
         await held.value
+    }
+
+    /// Without a periodic merge (short chats) a topic is only tidied when the talk leaves it, so the one it ended on
+    /// would keep every point it ever got.
+    private func tidyLastTopics() async {
+        guard !profile.periodicMerge else { return }
+        while mapInFlight { try? await Task.sleep(nanoseconds: 100_000_000) }
+        mapInFlight = true
+        defer { mapInFlight = false }
+        let earlier = lines.count - linesAddedHere
+        for t in map.topics.map(\.id) where t != ArgumentMap.earlierTopicsId && map.lastActivity(t) > earlier
+            && map.subtree(t).count != nodesAtLastMerge[t] {
+            do { try await mergeTopic(t) } catch { failed(error) { mapState = .error } }
+        }
     }
 
     private func finalTidy() async {

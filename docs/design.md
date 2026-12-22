@@ -72,7 +72,7 @@ The phone runs the same engine with the short-chat profile (`EngineProfile.short
 | Map | where the talk is about every 40 s, new points about every 2 minutes (at most 3) | about every 20 s, and every minute (at most 2) |
 | Unprompted cards | 2 searches a check | 1 search a check, otherwise paced the same; cards stay until the chat ends |
 | Card model | Opus | Opus (Sonnet made a wrong card in the Dec 17 test) |
-| Regrouping | Topic merger every ~10 min, global tidy every ~10 min and once at **End** (or when a session is left without End) | First central question after 3 min, one global tidy at End; Mac cadence after 20 min |
+| Regrouping | Topic merger every ~10 min, global tidy every ~10 min and once at **End** (or when a session is left without End) | First central question after 3 min; at End each topic not tidied yet, then one global tidy; Mac cadence after 20 min |
 | Gaps per topic | 2 | 1 |
 | Reasoning notes | On Eager | None (no Eager level) |
 | Cost ceiling | none | Unprompted cards stop at $2.50 per chat; Ask and Check still work |
