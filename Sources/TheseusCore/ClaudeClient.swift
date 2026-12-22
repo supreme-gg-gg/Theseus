@@ -1,8 +1,9 @@
 import Foundation
 
 /// Minimal Claude Messages API client over URLSession (there is no official Swift SDK).
-/// Two call shapes:
+/// Three call shapes, and one that only keeps the prompt cache warm (`refreshCache`):
 ///  - research(): web search (server-side) + the `show_cards` client tool
+///  - gatherEvidence(): web search that returns passages for research() to judge
 ///  - structured(): JSON constrained by a schema (structured outputs), used for the argument map
 struct ClaudeClient: Sendable {
     typealias ClaudeError = LLMError
@@ -48,9 +49,8 @@ struct ClaudeClient: Sendable {
     // MARK: Research (web search + show_cards)
 
     func research(system: String, input: PromptInput, maxSearches: Int, effort: Effort) async throws -> ResearchResult {
-        let userBlocks = Self.blocks(input)
-        let tools = [Prompts.webSearchTool(maxUses: maxSearches), Prompts.showCardsTool]
-        var messages: [[String: Any]] = [["role": "user", "content": userBlocks]]
+        let request = researchBody(system: system, input: input, maxSearches: maxSearches, effort: effort)
+        var messages = request["messages"] as? [[String: Any]] ?? []
         var searched: [String: String] = [:]
         var usage = Usage()
         var container: String?
@@ -58,9 +58,7 @@ struct ClaudeClient: Sendable {
 
         // Resume `pause_turn` (the server-side tool loop hit its limit) a few times at most.
         for _ in 0..<4 {
-            var body = baseBody(system: system, effort: effort)
-            body["tools"] = tools
-            body["tool_choice"] = ["type": "auto"]
+            var body = request
             body["messages"] = messages
             if let container { body["container"] = container }
 
@@ -88,6 +86,64 @@ struct ClaudeClient: Sendable {
             break   // max_tokens, or the turn ended without calling show_cards
         }
         return ResearchResult(cardsJSON: nil, searchedURLs: searched, usage: usage, finished: false, model: served)
+    }
+
+    private func researchBody(system: String, input: PromptInput, maxSearches: Int, effort: Effort) -> [String: Any] {
+        var body = baseBody(system: system, effort: effort)
+        body["tools"] = [Prompts.webSearchTool(maxUses: maxSearches), Prompts.showCardsTool]
+        body["tool_choice"] = ["type": "auto"]
+        body["messages"] = [["role": "user", "content": Self.blocks(input)]]
+        return body
+    }
+
+    /// Reads the cached part of a research() call again without generating anything, which restarts its
+    /// 5-minute lifetime. Everything but the task has to match the research call, or it hits another cache entry.
+    func refreshCache(system: String, input: PromptInput, maxSearches: Int, effort: Effort) async throws -> (Usage, String) {
+        var body = researchBody(system: system, input: input, maxSearches: maxSearches, effort: effort)
+        body["max_tokens"] = 0
+        let response = try await send(body)
+        return (usage(of: response), answeringModel(response))
+    }
+
+    // MARK: Evidence (web search on the cheap model)
+
+    /// Searches the web for a claim and returns the passages that bear on it, for research() to judge.
+    /// Passages from a page the search didn't return are dropped.
+    func gatherEvidence(claim: String, maxSearches: Int) async throws -> Evidence {
+        var tool = Prompts.webSearchTool(maxUses: maxSearches)
+        tool["allowed_callers"] = ["direct"]   // the default filters results in code first: slower, and dearer than this model reading them
+        var messages: [[String: Any]] = [["role": "user", "content": Prompts.evidenceTask(claim: claim)]]
+        var out = Evidence()
+        for _ in 0..<3 {
+            var body = baseBody(system: Prompts.evidenceSystem, effort: .low)
+            body["output_config"] = ["effort": Effort.low.rawValue,
+                                     "format": ["type": "json_schema", "schema": Prompts.evidenceSchema] as [String: Any]] as [String: Any]
+            body["tools"] = [tool]
+            body["messages"] = messages
+            let response = try await send(body, retryTimeouts: false)
+            out.usage = out.usage + usage(of: response)
+            out.model = answeringModel(response)
+            let content = response["content"] as? [[String: Any]] ?? []
+            Self.collectSearchResults(content, into: &out.searchedURLs)
+            let stop = response["stop_reason"] as? String
+            if stop == "pause_turn" {
+                messages.append(["role": "assistant", "content": content])
+                continue
+            }
+            guard stop == "end_turn" else { break }   // refused or cut off: no passages, so the card model searches
+            let text = content.filter { ($0["type"] as? String) == "text" }.compactMap { $0["text"] as? String }.joined()
+            out.passages = Self.passages(Data(text.utf8), searched: out.searchedURLs)
+            break
+        }
+        return out
+    }
+
+    /// The evidence reply's passages, keeping only those from pages the search returned.
+    static func passages(_ json: Data, searched: [String: String]) -> [Evidence.Passage] {
+        let dto = try? JSONDecoder().decode(EvidenceDTO.self, from: json)
+        return (dto?.passages ?? []).filter {
+            !$0.passage.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && searched[HTTP.normalizeURL($0.url)] != nil
+        }
     }
 
     /// The model named in a response, as the requested id when it is the same model (the API may add a date).

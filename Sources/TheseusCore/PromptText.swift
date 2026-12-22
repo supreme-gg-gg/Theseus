@@ -36,6 +36,18 @@ Always finish by calling the show_cards tool exactly once.
         return s
     }
 
+    // MARK: Evidence (cheap model, searches so the card model doesn't have to)
+
+    static let evidenceSystem = """
+You gather evidence for a fact-checker who will judge a claim from what you return. Search the web for the claim, then return the 3-6 passages that bear on it most directly, copied word for word from the search results (each up to 80 words, with the figures, dates and scope intact). Include passages that contradict the claim or each other.
+
+Prefer the original source: the agency, study, pollster, court or company itself, or the first-hand report. When your results only describe such a source and you have a search left, search for the original by name.
+
+title: the page's title. date: when it was published, or "" if the results don't say.
+
+Do not judge the claim, and never fill in a figure from memory. Return an empty list if nothing relevant turned up.
+"""
+
     // MARK: Triage (cheap model, decides whether a research call is worth making)
 
     static func triageSystem(outline: String) -> String {

@@ -52,6 +52,24 @@ extension Prompts {
         ] as [String: Any],
     ]
 
+    static let evidenceSchema: [String: Any] = [
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["passages"],
+        "properties": [
+            "passages": [
+                "type": "array",
+                "items": [
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": ["url", "title", "date", "passage"],
+                    "properties": ["url": ["type": "string"], "title": ["type": "string"],
+                                   "date": ["type": "string"], "passage": ["type": "string"]] as [String: Any],
+                ] as [String: Any],
+            ] as [String: Any],
+        ] as [String: Any],
+    ]
+
     static let triageSchema: [String: Any] = [
         "type": "object",
         "additionalProperties": false,
@@ -213,7 +231,7 @@ extension Prompts {
         }.joined(separator: "\n")
     }
 
-    static func triageTask(newLines: String, cards: [Card], map: ArgumentMap, hedge: String?) -> String {
+    static func triageTask(newLines: String, cards: [Card], checkedNoCard: [String] = [], map: ArgumentMap, hedge: String?) -> String {
         var s = """
         <cards_already_shown>
         \(cardsAlreadyShown(cards))
@@ -228,13 +246,38 @@ extension Prompts {
         </new_since_last_check>
 
         """
+        if !checkedNoCard.isEmpty {
+            s += """
+
+            <already_looked_up_without_a_clear_result>
+            \(checkedNoCard.map { "- \($0)" }.joined(separator: "\n"))
+            </already_looked_up_without_a_clear_result>
+            Don't pick one of these again, also not reworded, unless the new lines add something that could settle it, such as a number, a name, a date or a source.
+
+            """
+        }
         if let hedge { s += "\nSomeone just signalled uncertainty: \"\(hedge)\". Consider that first.\n" }
         s += "\nIs there one thing in the new lines worth researching right now? Pick the single most useful one, or say no."
         return s
     }
 
-    static func proactiveTask(claim: String, cards: [Card], map: ArgumentMap) -> String {
+    static func evidenceTask(claim: String) -> String {
+        "Claim, from a live conversation (speech recognition may have misheard words): \(claim)"
+    }
+
+    /// `evidence`: what the cheap model found; empty when the card model does the searching itself.
+    static func proactiveTask(claim: String, cards: [Card], map: ArgumentMap, evidence: [Evidence.Passage] = []) -> String {
+        let research = evidence.isEmpty
+            ? "Research it with web_search. If the results clearly settle it, call show_cards with ONE card. If they don't, or the card would repeat one already shown, call show_cards with an empty list."
+            : """
+        A search was already run for you. These passages were copied from its results, and count as your web_search results in this turn:
+        <search_results>
+        \(evidence.map { "[\($0.title)](\($0.url)) \($0.date)\n\($0.passage)" }.joined(separator: "\n\n"))
+        </search_results>
+
+        If they clearly settle it, call show_cards with ONE card, without searching again. If the card would repeat one already shown, or the claim isn't worth a card, call show_cards with an empty list. Use web_search yourself only when a good card is within reach but these passages fall short: they conflict, a figure looks wrong or out of date, or they only report on a study, poll or official statistic that you should cite directly. If it still isn't clearly settled, call show_cards with an empty list.
         """
+        return """
         <argument_map>
         \(map.compactOutline)
         </argument_map>
@@ -246,7 +289,7 @@ extension Prompts {
         A colleague flagged this from the latest part of the conversation as worth checking:
         "\(claim)"
 
-        Research it with web_search. If the results clearly settle it, call show_cards with ONE card. If they don't, or the card would repeat one already shown, call show_cards with an empty list.
+        \(research)
         """
     }
 

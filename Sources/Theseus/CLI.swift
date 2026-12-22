@@ -30,6 +30,7 @@ enum CLI {
           --lines A-B           only replay lines A to B (1-based, inclusive)
           --no-map              skip argument-map updates (faster, research cards only)
           --reasoning on|off    reasoning notes (default: on; they need --proactivity eager and the map)
+          --card-search WHO     cheap (the map model searches, the card model writes) | card (the card model does both)
           --env-file FILE       read API keys from FILE (default: ./.env if present)
           --quiet               don't print progress
       theseus score <run-dir> --reference samples/reference/<clip>.md [--judge model]
@@ -183,10 +184,12 @@ enum CLI {
         guard let profile = EngineProfile.named(o.value("profile") ?? "mac") else {
             print("Unknown --profile (use mac or short)"); return 2
         }
+        if let s = o.value("card-search"), !["cheap", "card"].contains(s) { print("Unknown --card-search (use cheap or card)"); return 2 }
         let config = EngineConfig(researchModel: o.value("model") ?? EngineConfig.defaultResearchModel,
                                   mapModel: o.value("map-model") ?? EngineConfig.defaultMapModel,
                                   cardModel: o.value("card-model") ?? profile.defaultCardModel,
-                                  profile: profile, reasoningNotes: o.value("reasoning") != "off")
+                                  profile: profile, reasoningNotes: o.value("reasoning") != "off",
+                                  cheapSearch: o.value("card-search").map { $0 == "cheap" } ?? EngineConfig.defaultCheapSearch)
         let proactivity = Proactivity(rawValue: o.value("proactivity") ?? "balanced") ?? .balanced
         let speed = o.value("speed").flatMap(Double.init)
 
@@ -284,6 +287,7 @@ final class RunRecorder {
     private(set) var errors: [String] = []
     private var calls: [(kind: String, seconds: Double, ok: Bool)] = []
     private var cardLines: [String: Int] = [:]
+    private var checks: [(claim: String, outcome: CheckOutcome, line: Int)] = []
     private var flags: [(flag: ReasoningFlag, outcome: String, reason: String?)] = []
 
     init(dir: URL, start: Date, quiet: Bool) {
@@ -310,6 +314,9 @@ final class RunRecorder {
             if !quiet {
                 print(String(format: "  L%-4d %-9@ %5.1fs %@", line, kind as NSString, secs, (err.map { "ERROR \($0)" } ?? "ok") as NSString))
             }
+        case .checked(let claim, let outcome, let line):
+            obj["type"] = "check"; obj["line"] = line; obj["claim"] = claim; obj["outcome"] = outcome.rawValue
+            checks.append((claim, outcome, line))
         case .card(let c, let line):
             obj["type"] = "card"; obj["line"] = line; obj["origin"] = c.origin.rawValue; obj["kind"] = c.kind.rawValue
             obj["headline"] = c.headline; obj["detail"] = c.detail; obj["about"] = c.about
@@ -341,7 +348,7 @@ final class RunRecorder {
     func finish(session: Session, config: EngineConfig, wall: Double, talk: Double, mode: String) {
         try? events?.close()
         var md = "# Theseus run: \(session.meta.title)\n\n"
-        md += "- Models: research `\(config.researchModel)`, cards `\(config.cardModel ?? config.researchModel)`, map and triage `\(config.mapModel)`; proactivity \(session.meta.proactivity.rawValue), profile \(config.profile.name), mode \(mode)\n"
+        md += "- Models: research `\(config.researchModel)`, cards `\(config.cardModel ?? config.researchModel)`, map and triage `\(config.mapModel)`; card search on the \(config.cheapSearch ? "map" : "card") model; proactivity \(session.meta.proactivity.rawValue), profile \(config.profile.name), mode \(mode)\n"
         md += "- Talk replayed: \(CLI.fmtTime(talk)) in \(session.lines.count) lines; wall time \(CLI.fmtTime(wall))\n"
         let cost = session.estimatedCost
         md += String(format: "- **Estimated cost: $%.2f, about $%.2f per hour of talk**\n", cost, talk > 0 ? cost * 3600 / talk : 0)
@@ -353,7 +360,7 @@ final class RunRecorder {
             md += String(format: "  - %@: $%.3f (%d input, %d cache read, %d cache write, %d output tokens, %d searches)\n",
                          model as NSString, u.cost, u.input, u.cacheRead, u.cacheWrite, u.output, u.searches)
         }
-        for kind in ["triage", "proactive", "ask", "map", "merge", "tidy", "reasoning"] {
+        for kind in ["triage", "search", "proactive", "refresh", "ask", "map", "merge", "tidy", "reasoning"] {
             let ks = calls.filter { $0.kind == kind }
             guard !ks.isEmpty else { continue }
             let secs = ks.map(\.seconds).sorted()
@@ -372,6 +379,11 @@ final class RunRecorder {
             if let q = c.question { md += "  - Question: \(q)\n" }
             md += "  - About: \(c.about)\n  - \(c.detail)\n"
             for s in c.sources { md += "  - [\(s.title)](\(s.url))\(s.fromSearch ? "" : " ⚠️ not from a search")\n" }
+        }
+        let without = checks.filter { $0.outcome != .card }
+        if !without.isEmpty {
+            md += "\nLooked up without a card (\(without.count) of \(checks.count) checks):\n\n"
+            for c in without { md += "- L\(c.line) \(c.claim) (\(c.outcome.rawValue))\n" }
         }
         md += "\n## Reasoning notes (\(session.notes.count))\n\n"
         if session.notes.isEmpty { md += "_None._\n" }

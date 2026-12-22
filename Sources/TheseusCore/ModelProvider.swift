@@ -18,6 +18,11 @@ struct EngineConfig {
     var profile: EngineProfile = .platformDefault
     /// Reasoning notes (Settings, or `replay --reasoning off`). Only on Eager, and they come from the map step, so no map, no notes.
     var reasoningNotes = true
+    /// The cheap model searches for an unprompted card and the card model writes it from what was found, searching
+    /// again only when that falls short. Off: the card model searches. Asked questions always search on the
+    /// research model. `defaults write` key "cards.cheapSearch", or `replay --card-search cheap|card`.
+    static let defaultCheapSearch = false
+    var cheapSearch = EngineConfig.defaultCheapSearch
 
     static func fromDefaults() -> EngineConfig {
         let d = UserDefaults.standard
@@ -31,7 +36,8 @@ struct EngineConfig {
                             cardModel: card.isEmpty ? profile.defaultCardModel : card,
                             proactiveCardLifetime: lifetime > 0 ? lifetime : 180,
                             profile: profile,
-                            reasoningNotes: d.object(forKey: "reasoningNotes") as? Bool ?? true)
+                            reasoningNotes: d.object(forKey: "reasoningNotes") as? Bool ?? true,
+                            cheapSearch: d.object(forKey: "cards.cheapSearch") as? Bool ?? defaultCheapSearch)
     }
 
     func research() -> ClaudeClient { ClaudeClient(model: researchModel) }
@@ -129,6 +135,39 @@ struct ResearchResult: Sendable {
     var finished: Bool
     /// The model that actually answered: a server-side fallback can differ from the one requested.
     var model: String
+}
+
+/// What the cheap model found on the web for a claim (`ClaudeClient.gatherEvidence`).
+struct Evidence: Sendable {
+    struct Passage: Decodable, Sendable, Equatable { var url, title, date, passage: String }
+    var passages: [Passage] = []
+    var searchedURLs: [String: String] = [:]   // normalized url -> title
+    var usage = Usage()
+    var model = ""
+}
+
+struct EvidenceDTO: Decodable { var passages: [Evidence.Passage] }
+
+/// When to refresh the card model's cached transcript. The cache lives 5 minutes from its last use, and
+/// loading it again costs about 25 times what a refresh does, so a quiet stretch is bridged with refreshes.
+struct CacheKeepAlive {
+    /// Refresh this long after the last use, but not once the cache may be gone (that would pay for a reload).
+    static let after: TimeInterval = 270, gone: TimeInterval = 295
+    /// About half an hour of refreshes; if no card was checked by then, let it lapse.
+    static let maxInARow = 7
+
+    private(set) var lastUse: Date?
+    private(set) var inARow = 0
+
+    mutating func used(at now: Date) { lastUse = now; inARow = 0 }
+    mutating func refreshed(at now: Date) { lastUse = now; inARow += 1 }
+    mutating func lost() { lastUse = nil }
+
+    func isDue(at now: Date) -> Bool {
+        guard let lastUse, inARow < Self.maxInARow else { return false }
+        let idle = now.timeIntervalSince(lastUse)
+        return idle >= Self.after && idle < Self.gone
+    }
 }
 
 // MARK: - Prices (US$ per million tokens, Anthropic list prices, Nov 2026)

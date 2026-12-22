@@ -50,6 +50,11 @@ final class Session: ObservableObject {
     private var lastMapLine = 0
     private var mapDirty = false
     private var backoffUntil = Date.distantPast
+    /// Claims that were looked up and gave no card, so triage doesn't pick them again.
+    private(set) var checkedNoCard: [String] = []
+    static let maxCheckedNoCard = 20
+    private var cardCache = CacheKeepAlive()
+    private var cacheRefreshInFlight = false
 
     // Tunables (the rest live in EngineProfile)
     var profile: EngineProfile { config.profile }
@@ -362,7 +367,7 @@ final class Session: ObservableObject {
     // MARK: Scheduler
 
     /// True while any model call is running or queued.
-    var isBusy: Bool { researchInFlight || mapInFlight || reasoningInFlight || !pendingQuestions.isEmpty }
+    var isBusy: Bool { researchInFlight || mapInFlight || reasoningInFlight || cacheRefreshInFlight || !pendingQuestions.isEmpty }
 
     /// Run the scheduler once: expire cards, then start a proactive check or a map refresh if due.
     func tick() {
@@ -379,6 +384,9 @@ final class Session: ObservableObject {
             if hedgeReady || (newWords >= minWords && now.timeIntervalSince(lastResearchAt) >= cooldown) {
                 researchInFlight = true
                 Task { await self.proactive() }
+            } else if !cacheRefreshInFlight, lines.count >= Self.stableBlockLines, cardCache.isDue(at: now) {
+                cacheRefreshInFlight = true
+                Task { await self.refreshCardCache() }
             }
         }
 
@@ -526,6 +534,52 @@ final class Session: ObservableObject {
         objectWillChange.send()
     }
 
+    private static let transcriptIntro = "Full transcript of the discussion so far:"
+    /// Unprompted cards use this effort. The cache refresh has to match it.
+    private static let cardEffort = Effort.low
+
+    /// Keeps the transcript in the card model's prompt cache while no card is being checked (a quiet stretch,
+    /// or the card budget is used up), so the next check doesn't pay to load it again.
+    private func refreshCardCache() async {
+        defer { cacheRefreshInFlight = false }
+        let cfg = config, at = clock.now()
+        do {
+            let (u, model) = try await timed("refresh") {
+                try await cfg.cards().refreshCache(system: Prompts.researchSystem(outline: meta.outline),
+                                                   input: promptInput(Self.transcriptIntro, task: "(no task)"),
+                                                   maxSearches: cfg.profile.proactiveSearches, effort: Self.cardEffort)
+            }
+            record(u, model: model)
+            cardCache.refreshed(at: at)
+        } catch {
+            cardCache.lost()   // it only saves money: nothing to tell the user
+            NSLog("[Theseus] The cache refresh failed: %@", error.localizedDescription)
+        }
+    }
+
+    /// Notes what came of a check, and remembers a claim that was looked up properly but gave no card.
+    private func checked(_ claim: String, _ outcome: CheckOutcome, atLine: Int) {
+        if outcome == .noCard || outcome == .dropped {
+            checkedNoCard = Array((checkedNoCard + [claim]).suffix(Self.maxCheckedNoCard))
+        }
+        onEvent?(.checked(claim: claim, outcome: outcome, atLine: atLine))
+    }
+
+    /// The cheap model's search for a claim. Empty when it is off, failed or found nothing: the card model then searches.
+    private func evidence(for claim: String, _ cfg: EngineConfig) async -> Evidence {
+        guard cfg.cheapSearch else { return Evidence() }
+        do {
+            let e = try await timed("search") {
+                try await cfg.map().gatherEvidence(claim: claim, maxSearches: cfg.profile.proactiveSearches)
+            }
+            record(e.usage, model: e.model)
+            return e
+        } catch {
+            NSLog("[Theseus] The cheap search failed, so the card model searches: %@", error.localizedDescription)
+            return Evidence()
+        }
+    }
+
     private func proactive() async {
         defer { researchInFlight = false }
         guard meta.proactivity != .off else { return }
@@ -551,8 +605,9 @@ final class Session: ObservableObject {
             let (data, tu, triageModel) = try await timed("triage") {
                 try await cfg.map().structured(
                     system: Prompts.triageSystem(outline: meta.outline),
-                    input: promptInput("Full transcript of the discussion so far:",
-                                       task: Prompts.triageTask(newLines: newLines, cards: cards, map: map, hedge: hedge)),
+                    input: promptInput(Self.transcriptIntro,
+                                       task: Prompts.triageTask(newLines: newLines, cards: cards, checkedNoCard: checkedNoCard,
+                                                                map: map, hedge: hedge)),
                     schema: Prompts.triageSchema, effort: .low)
             }
             record(tu, model: triageModel)
@@ -567,17 +622,22 @@ final class Session: ObservableObject {
             checkingClaim = claim
             defer { checkingClaim = nil }
             let model = cfg.cards()
-            let res = try await timed("proactive") {
+            let found = await evidence(for: claim, cfg)
+            cardCache.used(at: clock.now())
+            var res = try await timed("proactive") {
                 try await model.research(
                     system: Prompts.researchSystem(outline: meta.outline),
-                    input: promptInput("Full transcript of the discussion so far:",
-                                       task: Prompts.proactiveTask(claim: claim, cards: cards, map: map)),
-                    maxSearches: cfg.profile.proactiveSearches, effort: .low)   // capped: each search adds a round of results to the input; keeps Balanced under $2/hour
+                    input: promptInput(Self.transcriptIntro,
+                                       task: Prompts.proactiveTask(claim: claim, cards: cards, map: map, evidence: found.passages)),
+                    maxSearches: cfg.profile.proactiveSearches, effort: Self.cardEffort)   // capped: each search adds a round of results to the input; keeps Balanced under $2/hour
             }
             record(res.usage, model: res.model)
+            // Only pages it was shown a passage from, besides its own results: it can't cite one it never read.
+            for p in found.passages { res.searchedURLs[HTTP.normalizeURL(p.url)] = p.title }
             // A card written by a fallback model is not the card model's judgement: drop it.
             if res.model != model.model {
                 NSLog("[Theseus] Dropped an unprompted card written by a fallback model")
+                checked(claim, .fallbackModel, atLine: heardLine)
                 succeeded { researchState = .idle }
                 return
             }
@@ -589,6 +649,7 @@ final class Session: ObservableObject {
                 card.line = heardLine
                 add(card)
             }
+            checked(claim, !made.isEmpty ? .card : dropped > 0 ? .dropped : res.finished ? .noCard : .unfinished, atLine: heardLine)
             succeeded { researchState = .idle }
         } catch {
             // A cut-off triage looked at nothing: let the next tick look at these lines again.
@@ -1124,7 +1185,14 @@ final class ScaledClock: SessionClock {
     func now() -> Date { start.addingTimeInterval(Date().timeIntervalSince(start) * speed) }
 }
 
+/// What came of looking up a claim for an unprompted card.
+enum CheckOutcome: String {
+    case card, noCard = "no card", dropped = "dropped by the accuracy rules"
+    case unfinished, fallbackModel = "written by a fallback model"
+}
+
 enum EngineEvent {
+    case checked(claim: String, outcome: CheckOutcome, atLine: Int)
     case line(TranscriptLine)
     case callStarted(kind: String, atLine: Int)
     case callFinished(kind: String, atLine: Int, seconds: Double, error: String?)
