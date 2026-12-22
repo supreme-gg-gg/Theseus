@@ -27,6 +27,12 @@ struct EngineConfig {
     static let defaultCheapSearch = false
     var cheapSearch = EngineConfig.defaultCheapSearch
 
+    /// The live map step in two calls: a quick one for where the talk is, and a slower one that reads a few minutes of a
+    /// topic together to say what was argued. Off: one call does both from the latest 400 words, as before PR 13, and adds a
+    /// point nearly every time. `defaults write` key "map.split", or `replay --map-step one|two`.
+    static let defaultSplitMap = true
+    var splitMap = EngineConfig.defaultSplitMap
+
     static func fromDefaults() -> EngineConfig {
         let d = UserDefaults.standard
         let research = d.string(forKey: "model.research") ?? ""
@@ -40,7 +46,8 @@ struct EngineConfig {
                             proactiveCardLifetime: lifetime > 0 ? lifetime : 180,
                             profile: profile,
                             reasoningNotes: d.object(forKey: "reasoningNotes") as? Bool ?? true,
-                            cheapSearch: d.object(forKey: "cards.cheapSearch") as? Bool ?? defaultCheapSearch)
+                            cheapSearch: d.object(forKey: "cards.cheapSearch") as? Bool ?? defaultCheapSearch,
+                            splitMap: d.object(forKey: "map.split") as? Bool ?? defaultSplitMap)
     }
 
     func research() -> ClaudeClient { ClaudeClient(model: researchModel) }
@@ -57,6 +64,10 @@ struct EngineProfile: Sendable, Equatable {
     /// Live map step: at most this often, once this many new words arrived.
     var mapMinInterval: TimeInterval
     var mapMinNewWords: Int
+    /// What was argued is added to the map once the talk has gone on this long (half that on a topic with no points yet),
+    /// at most this many points at a time.
+    var pointsInterval: TimeInterval
+    var maxNewPoints: Int
     var proactiveSearches: Int
     var askSearches: Int
     /// Merge the active topic every ~10 minutes / once it is crowded (always merged on leaving it).
@@ -75,12 +86,12 @@ struct EngineProfile: Sendable, Equatable {
     var longChatAfter: TimeInterval?
     var defaultCardModel: String?
 
-    static let mac = EngineProfile(name: "mac", mapMinInterval: 40, mapMinNewWords: 15,
+    static let mac = EngineProfile(name: "mac", mapMinInterval: 40, mapMinNewWords: 15, pointsInterval: 120, maxNewPoints: 3,
                                    proactiveSearches: 2, askSearches: 3, periodicMerge: true, firstQuestionAfter: nil,
                                    tidyAtEnd: true, gapsPerTopic: 2, cardsStay: false, costCeiling: nil,
                                    longChatAfter: nil, defaultCardModel: nil)
 
-    static let shortChat = EngineProfile(name: "short", mapMinInterval: 20, mapMinNewWords: 15,
+    static let shortChat = EngineProfile(name: "short", mapMinInterval: 20, mapMinNewWords: 15, pointsInterval: 60, maxNewPoints: 2,
                                          proactiveSearches: 1, askSearches: 2, periodicMerge: false, firstQuestionAfter: 180,
                                          tidyAtEnd: true, gapsPerTopic: 1, cardsStay: true, costCeiling: 2.5,
                                          longChatAfter: 1200, defaultCardModel: EngineConfig.defaultShortChatCardModel)

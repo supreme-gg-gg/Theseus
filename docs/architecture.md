@@ -79,14 +79,14 @@ Asked questions skip triage and use more searches (3 on the Mac, 2 on the phone)
 
 ```mermaid
 flowchart LR
-    L["New lines"] --> R["Router<br/>same topic? earlier one?<br/>new topic? tangent?"]
-    R --> E["Live edit<br/>only the active topic,<br/>at most 2 new nodes"]
+    L["New lines"] --> R["Where<br/>same topic? earlier one?<br/>new topic? tangent?"]
+    R --> E["Points<br/>one topic, every minute or two,<br/>at most 3 new nodes"]
     E --> G["Topic merger<br/>folds detail, sets status,<br/>adds gaps, splits"]
     G --> T["Global tidy<br/>groups topics,<br/>fixes the central question"]
     T --> End["Final pass at End<br/>finishMap"]
 ```
 
-All map calls are Haiku with structured outputs, so each reply is JSON in a fixed shape. The live edit sees the last ~400 words in full, the latest 8 cards, and other topics as one-line summaries, so the prompt stays small however long the talk runs. Every change is logged with the node before and after in `map-edits.jsonl`.
+All map calls are Haiku with structured outputs, so each reply is JSON in a fixed shape. The live step is two calls. **Where** runs every ~40 s (~20 s on the phone), sees the last ~400 words, and only says which topic and point the talk is on. **Points** runs once the talk on a topic has waited two minutes (one on the phone, half that on a topic with no points yet), and once more when the talk leaves the topic. It reads everything said on the topic since its last run, and edits only that topic. Both see other topics as one-line summaries, so the prompts stay small however long the talk runs. Every change is logged with the node before and after in `map-edits.jsonl`.
 
 The final pass runs when a chat ends: **End** on either app. On the Mac, a session left without End (New Session, or opening another) still gets it once, in the background.
 
