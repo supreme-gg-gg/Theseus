@@ -124,6 +124,37 @@ final class MapTests: XCTestCase {
         """)
         let m = start.applyingStep(dto, upTo: 6)
         XCTAssertEqual(m.node("c-tax")?.label, "Tax land not buildings")
+        XCTAssertEqual(m.node("c-tax")?.parent, "t-tax")
+    }
+
+    private func step(_ ops: String, route: String = "continue", topic: String = "t-rent", current: String = "", summary: String = "") -> MapEditDTO {
+        decode(MapEditDTO.self, #"{"route": "\#(route)", "route_topic_id": "\#(topic)", "current_node_id": "\#(current)", "topic_summary": "\#(summary)", "ops": [\#(ops)]}"#)
+    }
+
+    private func op(_ op: String, _ id: String, parent: String = "", type: String = "", _ label: String = "", summary: String = "") -> String {
+        #"{"op": "\#(op)", "id": "\#(id)", "parent": "\#(parent)", "type": "\#(type)", "label": "\#(label)", "summary": "\#(summary)", "drift": "", "evidence": "", "first_line": -1, "status": ""}"#
+    }
+
+    /// The prompt says "" for whatever isn't changing. A reason used to jump out from under its claim on such an update.
+    func testAnUpdateWithoutAParentLeavesThePointWhereItIs() {
+        let m = rentMap.applyingStep(step(op("update", "p-supply", summary: "Builders stop building.")), upTo: 5)
+        XCTAssertEqual(m.node("p-supply")?.parent, "c-cap")
+        XCTAssertEqual(m.node("p-supply")?.summary, "Builders stop building.")
+    }
+
+    func testAnUpdateMovesAPointOnlyInsideTheTopic() {
+        var start = rentMap
+        start.nodes.append(node("c-build", "t-rent", .claim, "Build more homes instead", line: 4))
+        start.nodes.append(node("t-tax", "root", .thread, "Property tax"))
+        XCTAssertEqual(start.applyingStep(step(op("update", "p-supply", parent: "c-build")), upTo: 5).node("p-supply")?.parent, "c-build")
+        for elsewhere in ["t-tax", "root", "no-such-node"] {
+            XCTAssertEqual(start.applyingStep(step(op("update", "p-supply", parent: elsewhere)), upTo: 5).node("p-supply")?.parent, "c-cap", elsewhere)
+        }
+        // A new point with no parent, or one elsewhere, still goes in the topic being discussed.
+        for parent in ["", "t-tax"] {
+            let m = start.applyingStep(step(op("add", "c-new", parent: parent, type: "claim", "Landlords skip repairs")), upTo: 5)
+            XCTAssertEqual(m.node("c-new")?.parent, "t-rent")
+        }
     }
 
     func testMergeFoldsIntoTargetAndKeepsAnAlias() {

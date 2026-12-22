@@ -455,7 +455,8 @@ extension ArgumentMap {
             // and new nodes pointed elsewhere land in the active topic.
             if let sc = scope {
                 if existing.contains(id) && !sc.contains(id) { continue }
-                if parent.isEmpty || !sc.contains(parent) { parent = home ?? parent }
+                // A point that is already there stays where it is ("" means the parent isn't changing).
+                if !sc.contains(parent) { parent = existing.contains(id) ? "" : home ?? parent }
                 scope?.insert(id)   // nodes added in this update are part of the working set too
             }
             let line = op.first_line ?? -1
