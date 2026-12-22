@@ -445,7 +445,7 @@ final class Session: ObservableObject {
 
     /// Bring the map up to date with every line so far (the CLI calls this at the end of a replay).
     func flushMap() async {
-        guard !lines.isEmpty, lastMapLine < lines.count || mapDirty || pointsDue(ending: true) else { return }
+        guard !lines.isEmpty, lastMapLine < lines.count || mapDirty || pointsDue(ending: true) || !unfinishedTopics().isEmpty else { return }
         while mapInFlight { try? await Task.sleep(nanoseconds: 100_000_000) }
         mapInFlight = true
         await updateMap(ending: true)
@@ -939,12 +939,12 @@ final class Session: ObservableObject {
                 if lastMapLine < lines.count { try await findWhere() }
                 left = unfinishedTopics()
                 for t in left { try await addPoints(t) }
-                if let t = map.activeTopic, pointsDue(ending: ending) { try await addPoints(t) }
             } else {
                 try await liveStep()
             }
             if let prev = previousTopic, prev != map.activeTopic, !left.contains(prev), map.node(prev) != nil { left.append(prev) }
             for t in left { try await mergeTopic(t) }
+            if let t = map.activeTopic, pointsDue(ending: ending) { try await addPoints(t) }
             // Or the active topic has grown for ten minutes.
             if left.isEmpty, let t = map.activeTopic, profile.periodicMerge || isLongChat, shouldMerge(t) { try await mergeTopic(t) }
             if !ending, shouldTidy() { try await tidyMap() }
@@ -1075,7 +1075,8 @@ final class Session: ObservableObject {
 
     /// Split step: topics the talk has left with more than a passing remark still to be read.
     private func unfinishedTopics() -> [String] {
-        map.topics.map(\.id).filter { $0 != map.activeTopic && $0 != ArgumentMap.earlierTopicsId && unreadWords($0) >= mapMinNewWords }
+        guard config.splitMap else { return [] }
+        return map.topics.map(\.id).filter { $0 != map.activeTopic && $0 != ArgumentMap.earlierTopicsId && unreadWords($0) >= mapMinNewWords }
     }
 
     private var lastMergeAt: [String: Date] = [:]
