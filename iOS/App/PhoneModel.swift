@@ -259,11 +259,7 @@ final class PhoneModel: ObservableObject {
         UIApplication.shared.isIdleTimerDisabled = false
         session.stopStartingWork()
         Task {
-            // Let running calls land (an answer, a card being checked), but don't keep the recap waiting long.
-            let deadline = Date().addingTimeInterval(20)
-            while session.isBusy && Date() < deadline { try? await Task.sleep(for: .milliseconds(200)) }
-            if session.linesAddedHere > 0 { await session.finishMap() }   // continued but nothing said: nothing to pay for
-            session.close()
+            await session.finish()
             liveCancellables = []
             live = nil
             ending = false

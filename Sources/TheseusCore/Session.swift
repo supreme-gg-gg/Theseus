@@ -31,6 +31,7 @@ final class Session: ObservableObject {
     /// The claim being researched for an unprompted card, from triage, until the card lands or is dropped.
     /// The phone shows it as a placeholder so the stack reacts within seconds (never as a card: it isn't checked yet).
     @Published private(set) var checkingClaim: String?
+    private var checkingLabel: String?
     /// Claims worth checking that Theseus left for you (Quiet, Balanced). None of them has been checked.
     @Published private(set) var claims: [ListedClaim] = []
     /// The ids of listed claims you asked to have checked, in order, until each gives a card or nothing.
@@ -108,7 +109,7 @@ final class Session: ObservableObject {
     /// Asked questions are still answered.
     var paused = false
     private var writeFailureReported = false
-    /// Its folder was replaced by a copy from another device: this one must not save anything more.
+    /// It was ended, or its folder was replaced by a copy from another device: this one must not save anything more.
     private(set) var abandoned = false
     /// Sessions open in this process, so a folder that is replaced can be let go of (`abandonOpen`).
     private static let openSessions = NSHashTable<Session>.weakObjects()
@@ -456,6 +457,31 @@ final class Session: ObservableObject {
     /// and asked questions are still answered.
     func stopStartingWork() { winding = true }
 
+    /// How long the end of a session waits for a check still running, and for a question someone is waiting on.
+    nonisolated static let endWaitForChecks: TimeInterval = 20, endWaitForAnswers: TimeInterval = 90
+
+    /// Ends the session: running calls land, the map gets its final pass, and everything is saved. After this it saves
+    /// nothing more, so a call that still comes in late can't write over the copy opened for the recap. What it didn't
+    /// wait for isn't lost: a question leaves a card saying so, and a claim being checked goes on the list.
+    func finish(waitForChecks: TimeInterval = endWaitForChecks, waitForAnswers: TimeInterval = endWaitForAnswers) async {
+        stopStartingWork()
+        let started = Date()
+        while isBusy, Date().timeIntervalSince(started) < (pendingQuestions.isEmpty ? waitForChecks : waitForAnswers) {
+            try? await Task.sleep(for: .milliseconds(100))
+        }
+        if linesAddedHere > 0 { await finishMap() }   // opened but nothing said: nothing to pay for
+        if !abandoned {
+            askQueue = []
+            for q in pendingQuestions { add(Self.noAnswerCard(question: q, finished: false, searched: false, at: clock.now())) }
+            pendingQuestions = []
+            if let checkingClaim, meta.proactivity.listsClaims {
+                list(checkingClaim, label: checkingLabel, important: false, atLine: lines.count)
+            }
+        }
+        close()
+        abandoned = true
+    }
+
     /// End of a session: bring the map up to date and run the final global pass, so the recap reads
     /// regrouped topics and a central question even when the session was too short for a periodic one.
     func finishMap() async {
@@ -653,6 +679,7 @@ final class Session: ObservableObject {
             // Only now is something being researched: triage alone is part of listening, and mostly finds nothing.
             researchState = .working
             checkingClaim = claim
+            checkingLabel = t.label
             defer { checkingClaim = nil }
             let outcome = try await check(claim, heardAt: heardAt, heardLine: heardLine, cfg)
             // It never got an answer: leave it for a tap.
@@ -772,7 +799,7 @@ final class Session: ObservableObject {
 
     /// The first `listedRunning` ids are running; the next one waits.
     private func startNextListed() {
-        if listedRunning < Self.maxListedInFlight, checkingListed.count > listedRunning { runListed(checkingListed[listedRunning]) }
+        if !abandoned, listedRunning < Self.maxListedInFlight, checkingListed.count > listedRunning { runListed(checkingListed[listedRunning]) }
     }
 
     /// At most this many questions are researched at once; later ones wait their turn.

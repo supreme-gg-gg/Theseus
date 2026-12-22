@@ -324,4 +324,70 @@ final class FailureTests: XCTestCase {
         XCTAssertTrue(merge.contains("Still on rents"))
         s.close()
     }
+
+    // MARK: End while something is still running
+
+    /// What the apps do at End, then the late reply, then a tap on the recap's copy.
+    func testALateCheckCantWriteOverTheRecap() async throws {
+        let s = session()
+        s.addUtterance("Rents doubled and wages did not.", source: .replay)
+        s.list("Rents doubled.", important: false, atLine: 1)
+        s.list("Wages did not rise.", important: false, atLine: 1)
+        s.checkOverride = { _ in try? await Task.sleep(for: .milliseconds(300)); return .card }
+        s.checkListed(s.claims[0].id)
+        await s.finish(waitForChecks: 0.05)
+        let recap = try XCTUnwrap(Session.open(dir: dir, review: true, tickInterval: nil))
+        XCTAssertEqual(recap.claims.count, 2, "not checked in time: still there to tap")
+        await settle(s)
+        XCTAssertEqual(Session.open(dir: dir, tickInterval: nil)?.claims.count, 2, "the late reply saved nothing")
+        recap.removeListed(recap.claims[1].id)
+        XCTAssertEqual(Session.open(dir: dir, tickInterval: nil)?.claims.map(\.text), ["Rents doubled."])
+    }
+
+    func testEndWaitsForACheckThatLandsInTime() async {
+        claude.reply[.triage] = { _ in StandInClaude.claim("Rents doubled.") }
+        claude.reply[.check] = { _ in try? await Task.sleep(for: .milliseconds(200)); return StandInClaude.card("Rents rose 40%") }
+        let s = session()
+        s.addUtterance("Rents doubled" + String(repeating: " and so on", count: 20), source: .replay)
+        s.tick()
+        await s.finish(waitForChecks: 5)
+        XCTAssertEqual(Session.open(dir: dir, review: true, tickInterval: nil)?.cards.map(\.headline), ["Rents rose 40%"])
+    }
+
+    func testACheckEndDidntWaitForIsListed() async {
+        claude.reply[.triage] = { _ in StandInClaude.claim("Rents doubled.") }
+        claude.reply[.check] = { _ in try? await Task.sleep(for: .milliseconds(400)); return StandInClaude.card("Rents rose 40%") }
+        let s = session()
+        s.addUtterance("Rents doubled" + String(repeating: " and so on", count: 20), source: .replay)
+        s.tick()
+        await s.finish(waitForChecks: 0.15)
+        let saved = Session.open(dir: dir, review: true, tickInterval: nil)
+        XCTAssertEqual(saved?.claims.map(\.text), ["Rents doubled."])
+        XCTAssertEqual(saved?.cards.count, 0)
+        await settle(s)
+        XCTAssertEqual(Session.open(dir: dir, review: true, tickInterval: nil)?.cards.count, 0)
+    }
+
+    func testEndWaitsLongerForAQuestionAndNeverDropsItSilently() async {
+        claude.reply[.ask] = { _ in try? await Task.sleep(for: .milliseconds(300)); return StandInClaude.card("About 70,000") }
+        let s = session()
+        s.addUtterance("Let's talk about the army.", source: .replay)
+        s.ask("How big is the army?")
+        await s.finish(waitForChecks: 0.05, waitForAnswers: 5)
+        XCTAssertEqual(Session.open(dir: dir, tickInterval: nil)?.cards.map(\.headline), ["About 70,000"])
+    }
+
+    func testAQuestionThatOutlivesEndSaysSo() async {
+        claude.reply[.ask] = { _ in try? await Task.sleep(for: .milliseconds(300)); return StandInClaude.card("About 70,000") }
+        let s = session()
+        s.addUtterance("Let's talk about the army.", source: .replay)
+        for q in ["One?", "Two?", "Three?"] { s.ask(q) }
+        await s.finish(waitForAnswers: 0.05)
+        let cards = Session.open(dir: dir, tickInterval: nil)?.cards ?? []
+        XCTAssertEqual(cards.map(\.question), ["One?", "Two?", "Three?"])
+        XCTAssertEqual(Set(cards.map(\.headline)), ["Couldn't finish this one"])
+        try? await Task.sleep(for: .milliseconds(500))
+        XCTAssertEqual(Session.open(dir: dir, tickInterval: nil)?.cards.count, 3, "the late answers saved nothing")
+        XCTAssertEqual(claude.count(.ask), 2, "the one still waiting its turn is never sent")
+    }
 }

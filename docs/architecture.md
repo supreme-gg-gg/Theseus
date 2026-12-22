@@ -106,7 +106,7 @@ stateDiagram-v2
     Recap --> [*]
 ```
 
-While paused, the mic is off and the engine starts no checks or map steps, so nothing is spent. A question already asked is still answered. At End, running calls get up to 20 s to land, then the map gets its final pass and the recap opens.
+While paused, the mic is off and the engine starts no checks or map steps, so nothing is spent. A question already asked is still answered. At End, a running check gets up to 20 s to land and a question up to 90 s, then the map gets its final pass and the recap opens. What didn't land in time isn't lost: the question leaves a card saying so, and the claim goes on the list.
 
 ## What a session saves
 
