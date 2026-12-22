@@ -115,6 +115,19 @@ final class MapStepTests: SessionTestCase {
         XCTAssertEqual(Session.open(dir: dir, tickInterval: nil)?.map.children(of: "t-rent").count, 1)
     }
 
+    func testAShortChatTidiesItsLastTopicAtEnd() async throws {
+        for profile in [EngineProfile.shortChat, .mac] {
+            points = 0
+            let before = claude.count(.merge)
+            let s = mapped(EngineConfig(profile: profile))
+            for w in ["One", "Two", "Three", "Four", "Five"] { await talk(s, w); route = rent }
+            XCTAssertEqual(claude.count(.merge), before)
+            await s.finish()
+            XCTAssertEqual(claude.count(.merge) - before, profile == .mac ? 0 : 1, "\(profile.name): the Mac tidies every ten minutes")
+            try FileManager.default.removeItem(at: dir)
+        }
+    }
+
     func testTheSettingGoesBackToOneCall() async {
         claude.reply[.map] = { _ in
             StandInClaude.json(#"{"route": "new", "new_topic_id": "t-rent", "new_topic_label": "Rent control", "topic_summary": "", "ops": []}"#)
