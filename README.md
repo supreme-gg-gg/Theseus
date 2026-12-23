@@ -7,7 +7,7 @@ Theseus listens to a live discussion and works backstage. It does three things:
 
 - **Evidence cards:** short research cards that check claims, give the real numbers and say what the research shows. Every card links its sources, and a card says so when the evidence is mixed or thin.
 - **Argument map:** a live tree rooted at the central question. It shows the topics, each side's main points, what is agreed, contested or still open, and where the talk is now.
-- **Reasoning notes:** a short note when a step in someone's argument doesn't follow, such as a false choice, a contradiction or numbers that don't add up. A note is a suggestion, not a checked fact, and you can dismiss it. Notes come only on the Mac, on the Eager level.
+- **Reasoning notes:** a short note when a step in someone's argument doesn't follow, such as a false choice, a contradiction or numbers that don't add up. A note is a suggestion and can be dismissed.
 
 The Mac app is for long debates and podcasts, with the map on screen. The iPhone app is for short chats, with cards first. Both run the same engine, save every session with a one-screen recap, and can hand a session to each other with AirDrop.
 
@@ -23,7 +23,7 @@ The Mac app is for long debates and podcasts, with the map on screen. The iPhone
 
 ## Modes
 
-You choose how much Theseus speaks up. The map runs on every level, and you can ask it a question on any of them.
+You choose the "effort level" of Theseus. The map runs on every level, and you can ask it a question on any of them.
 
 | Level | What Theseus does on its own |
 |---|---|
