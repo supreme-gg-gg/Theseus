@@ -62,7 +62,7 @@ final class Session: ObservableObject {
 
     // Tunables (the rest live in EngineProfile)
     var profile: EngineProfile { config.profile }
-    private var mapMinInterval: TimeInterval { config.splitMap ? profile.whereInterval : profile.mapMinInterval }
+    private var mapMinInterval: TimeInterval { config.twoCallMap ? profile.whereInterval : profile.mapMinInterval }
     private var mapMinNewWords: Int { profile.mapMinNewWords }
     /// How long "Hey Theseus" on its own waits for someone to start the question.
     private let askWindow: TimeInterval = 10
@@ -942,7 +942,7 @@ final class Session: ObservableObject {
             // The topics the talk has left since the last update, to be finished and tidied.
             var left: [String] = []
             var unread: Error?
-            if config.splitMap {
+            if config.twoCallMap {
                 if lastMapLine < lines.count { try await findWhere() }
                 left = unfinishedTopics()
                 // A topic whose last read failed is still tidied: after a refusal its lines aren't read again.
@@ -1088,7 +1088,7 @@ final class Session: ObservableObject {
     nonisolated static func newPoints(for words: Int, limit: Int) -> Int { min(limit, max(1, (words + 99) / 100)) }
 
     private func pointsDue(ending: Bool = false) -> Bool {
-        guard config.splitMap, let topic = map.activeTopic, map.node(topic) != nil else { return false }
+        guard config.twoCallMap, let topic = map.activeTopic, map.node(topic) != nil else { return false }
         let unread = linesOn(topic).filter { !pointsRead.contains($0.n) }
         if ending { return !unread.isEmpty || cardsOn(topic).contains { !cardsInPoints.contains($0.id) } }
         // The wait counts from this visit's first words, not from a short remark left over from an earlier one.
@@ -1099,7 +1099,7 @@ final class Session: ObservableObject {
 
     /// Split step: topics the talk has left with more than a passing remark still to be read.
     private func unfinishedTopics() -> [String] {
-        guard config.splitMap else { return [] }
+        guard config.twoCallMap else { return [] }
         // The topics under "Earlier topics" count one by one.
         let topics = map.topics.flatMap { t in
             t.id == ArgumentMap.earlierTopicsId ? map.children(of: t.id).filter { $0.type == .thread } : [t]
@@ -1157,7 +1157,7 @@ final class Session: ObservableObject {
         // the map yet: they are still read for the topic they were said on.
         for t in map.topics.map(\.id) where before.node(t) == nil {
             let from = map.node(t)?.firstLine ?? 0
-            topicLines[t] = (topicLines[topic] ?? []).filter { $0 >= from && (!config.splitMap || pointsRead.contains($0)) }
+            topicLines[t] = (topicLines[topic] ?? []).filter { $0 >= from && (!config.twoCallMap || pointsRead.contains($0)) }
             nodesAtLastMerge[t] = map.subtree(t).count
             lastMergeAt[t] = clock.now()
         }

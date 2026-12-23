@@ -41,17 +41,17 @@ final class MapStepTests: SessionTestCase {
         await talk(s, after: 10, "Wages did not")
         XCTAssertEqual(claude.calls, [.whereNow], "the quick call runs every 20 seconds")
         await talk(s, after: 10, "Landlords disagree")
-        XCTAssertEqual(claude.calls, [.whereNow, .whereNow, .points], "a topic without points gets its first after 15 seconds")
+        XCTAssertEqual(claude.calls, [.whereNow, .whereNow, .points], "a topic without points gets its first at the next quick call")
         for said in ["Rents doubled", "Wages did not", "Landlords disagree"] { XCTAssertTrue(try sent(.points).contains(said)) }
         XCTAssertFalse(try sent(.points).contains(" (context)\n"))
         XCTAssertEqual(s.map.children(of: "t-rent").map(\.label), ["Caps protect tenants"])
         XCTAssertEqual(s.map.centralQuestion, "Should cities cap the rent?")
 
-        for w in ["Four", "Five"] { await talk(s, after: 20, w) }
-        XCTAssertEqual(claude.count(.points), 1, "then once what it hasn't read is 30 seconds old")
-        await talk(s, after: 20, "Six")
+        await talk(s, after: 20, "Four")
+        XCTAssertEqual(claude.count(.points), 1, "then once what it hasn't read is 15 seconds old")
+        await talk(s, after: 20, "Five")
         XCTAssertEqual(claude.count(.points), 2)
-        XCTAssertEqual(claude.count(.whereNow), 5)
+        XCTAssertEqual(claude.count(.whereNow), 4)
         XCTAssertTrue(try sent(.points).contains("Four and so on"))
         XCTAssertTrue(try sent(.points).split(separator: "\n").contains { $0.contains("Rents doubled") && $0.hasSuffix(" (context)") })
         XCTAssertEqual(claude.count(.map), 0)
@@ -167,7 +167,7 @@ final class MapStepTests: SessionTestCase {
         claude.reply[.map] = { _ in
             StandInClaude.json(#"{"route": "new", "new_topic_id": "t-rent", "new_topic_label": "Rent control", "topic_summary": "", "ops": []}"#)
         }
-        let s = mapped(EngineConfig(profile: .mac))
+        let s = mapped(EngineConfig(profile: .mac, splitMap: false))
         await talk(s, "One")
         await talk(s, after: 20, "Two")
         XCTAssertEqual(claude.calls, [.map], "40 seconds apart on the Mac")
@@ -175,13 +175,20 @@ final class MapStepTests: SessionTestCase {
         XCTAssertEqual(claude.calls, [.map, .map])
     }
 
-    func testOneCallIsTheDefault() async {
+    func testTheMacTakesTwoCallsAndThePhoneOne() async {
+        XCTAssertTrue(EngineConfig(profile: .mac).twoCallMap)
+        XCTAssertFalse(EngineConfig(profile: .shortChat).twoCallMap)
+        XCTAssertFalse(EngineConfig(profile: .mac, splitMap: false).twoCallMap, "a setting wins")
         claude.reply[.map] = { _ in
             StandInClaude.json(#"{"route": "new", "new_topic_id": "t-rent", "new_topic_label": "Rent control", "topic_summary": "", "ops": []}"#)
         }
-        let s = mapped(EngineConfig(profile: .mac))
-        for w in ["One", "Two", "Three", "Four", "Five"] { await talk(s, w) }
+        let phone = mapped(EngineConfig(profile: .shortChat))
+        for w in ["One", "Two", "Three", "Four", "Five"] { await talk(phone, w) }
         XCTAssertEqual(Set(claude.calls), [.map])
+        try? FileManager.default.removeItem(at: dir)
+        let mac = mapped(EngineConfig(profile: .mac))
+        await talk(mac, "One")
+        XCTAssertEqual(claude.calls.last, .whereNow)
     }
 
     func testPointsStayInTheirTopicAndLeaveTheQuestionAlone() throws {

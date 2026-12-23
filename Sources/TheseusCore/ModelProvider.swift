@@ -27,12 +27,11 @@ struct EngineConfig {
     static let defaultCheapSearch = false
     var cheapSearch = EngineConfig.defaultCheapSearch
 
-    /// The live map step in two calls: a quick one for where the talk is, and a slower one that reads a few minutes of a
-    /// topic together to say what was argued. Off by default: one call does both from the latest 400 words. On the Shapiro
-    /// debate the split covered 72% of the reference points against 81 to 86% in three runs of the one call, with as many
-    /// wrong points. `defaults write` key "map.split", or `replay --map-step one|two`.
-    static let defaultSplitMap = false
-    var splitMap = EngineConfig.defaultSplitMap
+    /// The live map step in two calls: a quick one for where the talk is, and one that reads what was said on the topic
+    /// since its last read to say what was argued. nil: as the profile has it (`EngineProfile.twoCallMap`).
+    /// `defaults write` key "map.split", or `replay --map-step one|two`.
+    var splitMap: Bool? = nil
+    var twoCallMap: Bool { splitMap ?? profile.twoCallMap }
 
     static func fromDefaults() -> EngineConfig {
         let d = UserDefaults.standard
@@ -48,7 +47,7 @@ struct EngineConfig {
                             profile: profile,
                             reasoningNotes: d.object(forKey: "reasoningNotes") as? Bool ?? true,
                             cheapSearch: d.object(forKey: "cards.cheapSearch") as? Bool ?? defaultCheapSearch,
-                            splitMap: d.object(forKey: "map.split") as? Bool ?? defaultSplitMap)
+                            splitMap: d.object(forKey: "map.split") as? Bool)
     }
 
     func research() -> ClaudeClient { ClaudeClient(model: researchModel) }
@@ -65,7 +64,12 @@ struct EngineProfile: Sendable, Equatable {
     /// Live map step: at most this often, once this many new words arrived.
     var mapMinInterval: TimeInterval
     var mapMinNewWords: Int
-    /// In two calls (`EngineConfig.splitMap`): the quick call that says where the talk is runs at most this often.
+    /// The live map step in two calls (see `EngineConfig.splitMap`). On for long sessions: on the Shapiro debate it
+    /// covered as much of the reference as the one call or more, with a third fewer points added and half as many folded
+    /// away again, and topics and the "now" marker move twice as often. Off on the phone, where the one call already
+    /// runs every 20 s: there the two calls made a thinner map, no sooner.
+    var twoCallMap: Bool
+    /// In two calls: the quick call that says where the talk is runs at most this often.
     var whereInterval: TimeInterval
     /// What was argued is added to the map once the first words not read yet are this old (half that on a topic with
     /// no points yet), at most this many points at a time.
@@ -89,12 +93,12 @@ struct EngineProfile: Sendable, Equatable {
     var longChatAfter: TimeInterval?
     var defaultCardModel: String?
 
-    static let mac = EngineProfile(name: "mac", mapMinInterval: 40, mapMinNewWords: 15, whereInterval: 20, pointsInterval: 30, maxNewPoints: 3,
+    static let mac = EngineProfile(name: "mac", mapMinInterval: 40, mapMinNewWords: 15, twoCallMap: true, whereInterval: 20, pointsInterval: 15, maxNewPoints: 3,
                                    proactiveSearches: 2, askSearches: 3, periodicMerge: true, firstQuestionAfter: nil,
                                    tidyAtEnd: true, gapsPerTopic: 2, cardsStay: false, costCeiling: nil,
                                    longChatAfter: nil, defaultCardModel: nil)
 
-    static let shortChat = EngineProfile(name: "short", mapMinInterval: 20, mapMinNewWords: 15, whereInterval: 20, pointsInterval: 20, maxNewPoints: 2,
+    static let shortChat = EngineProfile(name: "short", mapMinInterval: 20, mapMinNewWords: 15, twoCallMap: false, whereInterval: 20, pointsInterval: 20, maxNewPoints: 2,
                                          proactiveSearches: 1, askSearches: 2, periodicMerge: false, firstQuestionAfter: 180,
                                          tidyAtEnd: true, gapsPerTopic: 1, cardsStay: true, costCeiling: 2.5,
                                          longChatAfter: 1200, defaultCardModel: EngineConfig.defaultShortChatCardModel)

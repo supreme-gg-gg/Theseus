@@ -30,7 +30,8 @@ enum CLI {
           --date YYYY-MM-DD     the day the talk took place, for the prompts (default: today)
           --lines A-B           only replay lines A to B (1-based, inclusive)
           --no-map              skip argument-map updates (faster, research cards only)
-          --map-step HOW        one (default: one call for where the talk is and what was argued) | two (a quick call and a slower one)
+          --map-step HOW        the live map step: two (a quick call for where the talk is, one for what was argued) | one (both in one call).
+                                Default: two with --profile mac, one with --profile short
           --reasoning on|off    reasoning notes (default: on; they need --proactivity eager and the map)
           --card-search WHO     cheap (the map model searches, the card model writes) | card (the card model does both)
           --env-file FILE       read API keys from FILE (default: ./.env if present)
@@ -193,7 +194,7 @@ enum CLI {
                                   cardModel: o.value("card-model") ?? profile.defaultCardModel,
                                   profile: profile, reasoningNotes: o.value("reasoning") != "off",
                                   cheapSearch: o.value("card-search").map { $0 == "cheap" } ?? EngineConfig.defaultCheapSearch,
-                                  splitMap: o.value("map-step").map { $0 == "two" } ?? EngineConfig.defaultSplitMap)
+                                  splitMap: o.value("map-step").map { $0 == "two" })
         let proactivity = Proactivity(rawValue: o.value("proactivity") ?? "balanced") ?? .balanced
         let speed = o.value("speed").flatMap(Double.init)
 
@@ -364,7 +365,7 @@ final class RunRecorder {
     func finish(session: Session, config: EngineConfig, wall: Double, talk: Double, mode: String) {
         try? events?.close()
         var md = "# Theseus run: \(session.meta.title)\n\n"
-        md += "- Models: research `\(config.researchModel)`, cards `\(config.cardModel ?? config.researchModel)`, map and triage `\(config.mapModel)`; card search on the \(config.cheapSearch ? "map" : "card") model; map step in \(config.splitMap ? "two calls" : "one call"); proactivity \(session.meta.proactivity.rawValue), profile \(config.profile.name), mode \(mode)\n"
+        md += "- Models: research `\(config.researchModel)`, cards `\(config.cardModel ?? config.researchModel)`, map and triage `\(config.mapModel)`; card search on the \(config.cheapSearch ? "map" : "card") model; map step in \(config.twoCallMap ? "two calls" : "one call"); proactivity \(session.meta.proactivity.rawValue), profile \(config.profile.name), mode \(mode)\n"
         md += "- Talk replayed: \(CLI.fmtTime(talk)) in \(session.lines.count) lines; wall time \(CLI.fmtTime(wall))\n"
         let cost = session.estimatedCost
         md += String(format: "- **Estimated cost: $%.2f, about $%.2f per hour of talk**\n", cost, talk > 0 ? cost * 3600 / talk : 0)

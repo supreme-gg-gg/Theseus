@@ -82,7 +82,8 @@ class SessionTestCase: XCTestCase {
         try? FileManager.default.removeItem(at: dir)
     }
 
-    func session(_ level: Proactivity = .balanced, config: EngineConfig = EngineConfig(profile: .mac)) -> Session {
+    /// With the map step in one call unless the test asks for two (MapStepTests, MapReadTests).
+    func session(_ level: Proactivity = .balanced, config: EngineConfig = EngineConfig(profile: .mac, splitMap: false)) -> Session {
         let s = Session.create(title: "t", dir: dir, clock: clock, config: config, tickInterval: nil)
         s.setProactivity(level)
         s.disableMap = true

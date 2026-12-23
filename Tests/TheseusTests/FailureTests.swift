@@ -208,7 +208,7 @@ final class FailureTests: SessionTestCase {
         s.close()
 
         clock.set(clock.now().addingTimeInterval(3 * 86_400))
-        let again = try XCTUnwrap(Session.open(dir: dir, clock: clock, config: EngineConfig(profile: .mac), tickInterval: nil))
+        let again = try XCTUnwrap(Session.open(dir: dir, clock: clock, config: EngineConfig(profile: .mac, splitMap: false), tickInterval: nil))
         again.disableMap = true
         await talk(again)
         XCTAssertTrue(systems().last?.contains(day(clock.now())) ?? false, "continued three days later")
@@ -230,7 +230,7 @@ final class FailureTests: SessionTestCase {
         let library = dir.appendingPathComponent("other")
         let moved = try SessionFile.decode(try SessionFile(dir: dir).encoded()).install(in: library).dir
         for folder in [dir!, moved] {
-            let again = try XCTUnwrap(Session.open(dir: folder, review: true, clock: clock, config: EngineConfig(profile: .mac), tickInterval: nil))
+            let again = try XCTUnwrap(Session.open(dir: folder, review: true, clock: clock, config: EngineConfig(profile: .mac, splitMap: false), tickInterval: nil))
             again.disableMap = true
             XCTAssertEqual(again.checkedNoCard, ["Claim number 2."])
             let before = claude.count(.check)
@@ -260,7 +260,7 @@ final class FailureTests: SessionTestCase {
         let saved = SessionFile(meta: SessionMeta(id: "x", title: "t", createdAt: start, outline: "", proactivity: .off),
                                 lines: lines, cards: [], map: map, usage: [:], mapEdits: "")
         let folder = try saved.install(in: dir).dir
-        let s = try XCTUnwrap(Session.open(dir: folder, review: true, clock: clock, config: EngineConfig(profile: .mac), tickInterval: nil))
+        let s = try XCTUnwrap(Session.open(dir: folder, review: true, clock: clock, config: EngineConfig(profile: .mac, splitMap: false), tickInterval: nil))
         clock.set(clock.now().addingTimeInterval(1200))   // opened, looked at, then continued
 
         let same = #"{"route": "continue", "route_topic_id": "t-rent", "topic_summary": "", "ops": []}"#

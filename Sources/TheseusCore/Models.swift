@@ -87,7 +87,7 @@ struct Card: Codable, Identifiable, Hashable {
     var mapNodeId: String?
     var pinned: Bool = false
     var dismissed: Bool = false
-    /// Seconds from the newest line the check had heard (or from the question) to this card.
+    /// Seconds to this card from the oldest line the look hadn't read yet (or from the question, or from the tap on a listed claim).
     var latency: Double? = nil
     /// The transcript line it answers: the newest line triage saw, or the question's line.
     var line: Int? = nil
