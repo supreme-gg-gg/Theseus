@@ -122,7 +122,7 @@ make replay FILE=samples/external/shapiro-destiny-35min.txt OUT=runs/my-test ARG
 
 `.build/debug/Theseus episode <session folder> -o out.m4a` exports a podcast-mode recording as the app does, with `--start S`, `--end S` and `--as-recorded` (no levelling). It makes no API calls. To test recording without a microphone, launch the app with `-podcastMode YES --listen --input-file <audio>`.
 
-The run report also gives the median card latency: seconds from the end of the oldest line the look hadn't read yet to the card, so the longest the claim can have waited. (Before PR 13 it counted from the newest line, which left out the wait for the look.) Step mode leaves out the time the calls take; use `--speed` or a live run for the real figure.
+The run report also gives the median card latency: seconds from the end of the oldest line the look hadn't read yet to the card, so the longest the claim can have waited. (Before December 22 it counted from the newest line, which left out the wait for the look.) Step mode leaves out the time the calls take; use `--speed` or a live run for the real figure.
 
 Replay options (pass through `ARGS`): `--model` (research), `--map-model`, `--proactivity off|quiet|balanced|eager`, `--outline FILE`, `--date YYYY-MM-DD` (when the talk took place, for an old clip), `--lines A-B`, `--no-map`, `--map-step one|two` (the live map step in one call, the default, or two), `--reasoning on|off` (notes also need `--proactivity eager`), `--card-search cheap|card` (who searches for unprompted cards), `--speed N`, `--quiet`. The exit code is 0 when every call succeeded and 3 when any failed.
 
