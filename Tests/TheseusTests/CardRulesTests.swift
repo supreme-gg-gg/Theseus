@@ -87,4 +87,20 @@ final class CardRulesTests: XCTestCase {
         let searched = Session.noAnswerCard(question: "Q?", finished: true, searched: true, at: Date())
         XCTAssertTrue(searched.detail.contains("searched"))
     }
+
+    @MainActor func testTheListTakesAClaimOnce() {
+        let old = "Israel's Gaza war has the highest military death toll since 1973"
+        XCTAssertTrue(ListedClaim.repeats("Gaza war has highest Israeli military toll since 1973", old))
+        XCTAssertTrue(ListedClaim.repeats("Israelis now see Oslo peace process as a sham", "Israelis now see the peace process as a sham"))
+        XCTAssertFalse(ListedClaim.repeats("Gaza war has highest Israeli military toll since 1967", old), "another number is another claim")
+        XCTAssertFalse(ListedClaim.repeats("PLO founded 1964 aimed at Israel's non-existence", "PLO was founded in 1964"), "it says more")
+        XCTAssertFalse(ListedClaim.repeats("Bahrain and Oman signed the Abraham Accords", "Saudi Arabia was near joining Abraham Accords"))
+
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let s = Session.create(title: "t", dir: dir, clock: SystemClock(), tickInterval: nil)
+        XCTAssertTrue(s.list("Did Bahrain recall its ambassador?", label: "Bahrain pulled its ambassador out of Israel", important: false, atLine: 1))
+        XCTAssertFalse(s.list("Has Bahrain withdrawn its ambassador?", label: "Bahrain pulled its ambassador to Israel", important: true, atLine: 2))
+        XCTAssertEqual(s.claims.count, 1)
+    }
 }

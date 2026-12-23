@@ -714,8 +714,8 @@ final class Session: ObservableObject {
             // 2. Check it now, or list it for a tap: that's where the levels differ.
             checks.own.removeAll { now.timeIntervalSince($0) >= 600 }
             guard level.checksNow(important: t.priority == "high", recentChecks: checks.own.count) else {
-                log(call, "listed")
-                list(claim, label: t.label, important: t.priority == "high", atLine: heardLine)
+                let added = list(claim, label: t.label, important: t.priority == "high", atLine: heardLine)
+                log(call, added ? "listed" : "listed before")
                 succeeded { researchState = .idle }
                 return
             }
@@ -798,12 +798,17 @@ final class Session: ObservableObject {
     /// Tests: what checking a listed claim comes to, instead of researching it.
     var checkOverride: ((String) async -> CheckOutcome)?
 
-    func list(_ claim: String, label: String? = nil, important: Bool, atLine line: Int) {
+    /// False when it is on the list already, or a card answered it.
+    @discardableResult
+    func list(_ claim: String, label: String? = nil, important: Bool, atLine line: Int) -> Bool {
         let short = (label ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        let known = claims.map(\.label) + cards.map(\.about)
+        guard !known.contains(where: { ListedClaim.repeats(short.isEmpty ? claim : short, $0) }) else { return false }
         let listed = ListedClaim(label: short.isEmpty ? claim : short, text: claim, line: line, at: clock.now())
         claims.append(listed)
         saveClaims()
         onEvent?(.listed(listed, important: important, atLine: line))
+        return true
     }
 
     /// You asked for a listed claim to be checked. It leaves the list when a card comes of it.
