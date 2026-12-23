@@ -129,8 +129,8 @@ def checks(r):
     add(f"Cost at most ${TARGETS['cost_per_hour']:.2f} per hour",
         None if ph is None or short else ph <= TARGETS["cost_per_hour"],
         "no cost recorded" if ph is None else f"${ph:.2f} per hour" + (" (talk too short to judge)" if short else ""))
-    if r["calls"]:
-        add("No failed model calls", len(r["errors"]) <= TARGETS["errors"], f"{len(r['errors'])} failed")
+    add("No failed model calls", len(r["errors"]) <= TARGETS["errors"] if r["calls"] else None,
+        f"{len(r['errors'])} failed" if r["calls"] else "this run has no call log")
     if r["live"]:
         med = statistics.median(r["lat"]) if r["lat"] else None
         add(f"Median card latency at most {TARGETS['live_latency_median']} s",

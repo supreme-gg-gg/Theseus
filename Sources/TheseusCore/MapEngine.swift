@@ -179,7 +179,9 @@ extension ArgumentMap {
     }
 
     /// Apply the per-topic merger, only inside `topic`.
-    func applyingMerge(_ dto: MapMergeDTO, topic: String, atLine: Int, maxGaps: Int = 2) -> ArgumentMap {
+    /// - saidFrom: the first line the merger was shown, when the topic's earlier lines were left out: it can't
+    ///   check a point from before that, so it doesn't correct one.
+    func applyingMerge(_ dto: MapMergeDTO, topic: String, atLine: Int, maxGaps: Int = 2, saidFrom: Int = 0) -> ArgumentMap {
         var m = self
         func clean(_ s: String?) -> String { (s ?? "").trimmingCharacters(in: .whitespacesAndNewlines) }
         let aliases = m.aliases ?? [:]
@@ -215,6 +217,8 @@ extension ArgumentMap {
                 m.nodes[i].label = Self.readable(op.label)
             case "correct":
                 guard id != topic, scope.contains(id), let i = m.nodes.firstIndex(where: { $0.id == id }) else { continue }
+                // A card's verdict is on the point as it stood, and a point from before the lines shown can't be checked.
+                guard m.nodes[i].cardId.isEmpty, saidFrom == 0 || m.nodes[i].firstLine >= saidFrom else { continue }
                 let label = Self.readable(op.label), summary = Self.readable(op.summary)
                 if label.count >= 3 { m.nodes[i].label = label }
                 if !summary.isEmpty { m.nodes[i].summary = summary }

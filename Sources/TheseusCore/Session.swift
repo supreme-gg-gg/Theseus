@@ -210,7 +210,7 @@ final class Session: ObservableObject {
         s.lastResearchLine = s.lines.count
         s.lastMapLine = s.lines.count
         s.pointsRead = Set(s.lines.map(\.n))
-        s.cardsInPoints = s.cards.count
+        s.cardsInPoints = Set(s.cards.map(\.id))
         return s
     }
 
@@ -802,7 +802,8 @@ final class Session: ObservableObject {
     @discardableResult
     func list(_ claim: String, label: String? = nil, important: Bool, atLine line: Int) -> Bool {
         let short = (label ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
-        let known = claims.map(\.label) + cards.map(\.about)
+        // A card that found nothing (a question that failed, say) answered nothing.
+        let known = claims.map(\.label) + cards.filter { !$0.sources.isEmpty }.map(\.about)
         guard !known.contains(where: { ListedClaim.repeats(short.isEmpty ? claim : short, $0) }) else { return false }
         let listed = ListedClaim(label: short.isEmpty ? claim : short, text: claim, line: line, at: clock.now())
         claims.append(listed)
@@ -940,15 +941,18 @@ final class Session: ObservableObject {
             let previousTopic = map.activeTopic
             // The topics the talk has left since the last update, to be finished and tidied.
             var left: [String] = []
+            var unread: Error?
             if config.splitMap {
                 if lastMapLine < lines.count { try await findWhere() }
                 left = unfinishedTopics()
-                for t in left { try await addPoints(t) }
+                // A topic whose last read failed is still tidied: after a refusal its lines aren't read again.
+                for t in left { do { try await addPoints(t) } catch { unread = unread ?? error } }
             } else {
                 try await liveStep()
             }
             if let prev = previousTopic, prev != map.activeTopic, !left.contains(prev), map.node(prev) != nil { left.append(prev) }
             for t in left { try await mergeTopic(t) }
+            if let unread { throw unread }
             if let t = map.activeTopic, pointsDue(ending: ending) { try await addPoints(t) }
             // Or the active topic has grown for ten minutes.
             if left.isEmpty, let t = map.activeTopic, profile.periodicMerge || isLongChat, shouldMerge(t) { try await mergeTopic(t) }
@@ -999,14 +1003,18 @@ final class Session: ObservableObject {
         }
         dto.from_line = dto.from_line.flatMap { $0 > from && $0 <= upTo ? $0 : nil }
         map = map.applyingStep(dto, upTo: upTo)
-        lastMapLine = upTo
+        // With no topic yet the lines belong nowhere: they are read again next time, so the first topic gets them.
+        if map.activeTopic != nil { lastMapLine = upTo }
         // The new lines before a change of subject still belong to the topic it left.
         var start = from + 1
         if let old = before.activeTopic, old != map.activeTopic, let line = dto.from_line {
             topicLines[old, default: []].append(contentsOf: start..<line)
             start = line
         }
-        if let t = map.activeTopic { topicLines[t, default: []].append(contentsOf: start...upTo) }
+        if let t = map.activeTopic {
+            topicLines[t, default: []].append(contentsOf: start...upTo)
+            if t != before.activeTopic { visitFrom = start }
+        }
         log(call, dto.route ?? "")
         _ = commitMap(before, source: "where", route: dto.route)
         if reasoning, let f = dto.reasoning_flag { raise(f, newFrom: from + 1) }
@@ -1022,14 +1030,15 @@ final class Session: ObservableObject {
         let text = (context + unread).sorted { $0.n < $1.n }
             .map { format($0) + (pointsRead.contains($0.n) ? " (context)" : "") }.joined(separator: "\n")
         // About one new point a minute of talk: a short read can add one, a long one up to the profile's limit.
+        // With nothing new said (a card came in), nothing is added.
         let words = unread.reduce(0) { $0 + $1.text.wordCount }
-        let before = map, shown = cards.count, maxNew = Self.newPoints(for: words, limit: profile.maxNewPoints)
+        let before = map, shown = cardsOn(topic), maxNew = unread.isEmpty ? 0 : Self.newPoints(for: words, limit: profile.maxNewPoints)
         let data: Data, call: CallRecord
         do {
             (data, call) = try await timed("points", config.map()) {
                 try await $0.structured(
-                    system: Prompts.mapPointsSystem(outline: meta.outline, maxNew: profile.maxNewPoints),
-                    input: .task(Prompts.mapPointsTask(map: map, topic: topic, lines: text.isEmpty ? "(nothing new)" : text, cards: cardsOn(topic),
+                    system: Prompts.mapPointsSystem(outline: meta.outline),
+                    input: .task(Prompts.mapPointsTask(map: map, topic: topic, lines: text.isEmpty ? "(nothing new)" : text, cards: shown,
                                                        newWords: words, maxNew: maxNew)),
                     schema: Prompts.mapPointsSchema, effort: .low, maxTokens: ReplyLimit.points)
             }
@@ -1043,20 +1052,22 @@ final class Session: ObservableObject {
         var dropped: [MapDrop] = []
         map = map.applyingPoints(dto, topic: topic, upTo: lines.count, maxNew: maxNew) { dropped.append($0) }
         pointsRead.formUnion(unread.map(\.n))
-        cardsInPoints = shown
+        cardsInPoints.formUnion(shown.map(\.id))
         log(call, commitMap(before, source: "points:\(topic)", route: nil), dropped: dropped.map(\.rawValue))
     }
 
     /// Lines the router assigned to each topic.
     private var topicLines: [String: [Int]] = [:]
-    /// Lines whose points are on the map (split step), and how many cards there were by then.
+    /// Lines whose points are on the map (split step), and the cards a read of their topic has been shown.
     private var pointsRead: Set<Int> = []
-    private var cardsInPoints = 0
+    private var cardsInPoints: Set<String> = []
+    /// The first line of this visit to the active topic.
+    private var visitFrom = 0
 
     /// What was said on a topic, also on those the global pass has since put under it.
     private func linesOn(_ topic: String) -> [TranscriptLine] {
-        let ids = map.subtree(topic)
-        return Set(topicLines.filter { ids.contains($0.key) }.values.joined()).sorted()
+        let ids = map.subtree(topic), folded = map.aliases ?? [:]   // a sub-topic folded into another point keeps its lines
+        return Set(topicLines.filter { ids.contains(folded[$0.key] ?? $0.key) }.values.joined()).sorted()
             .filter { $0 >= 1 && $0 <= lines.count }.map { lines[$0 - 1] }
     }
 
@@ -1079,8 +1090,9 @@ final class Session: ObservableObject {
     private func pointsDue(ending: Bool = false) -> Bool {
         guard config.splitMap, let topic = map.activeTopic, map.node(topic) != nil else { return false }
         let unread = linesOn(topic).filter { !pointsRead.contains($0.n) }
-        if ending { return !unread.isEmpty || cards.count > cardsInPoints }
-        guard let first = unread.first, unreadWords(topic) >= mapMinNewWords else { return false }
+        if ending { return !unread.isEmpty || cardsOn(topic).contains { !cardsInPoints.contains($0.id) } }
+        // The wait counts from this visit's first words, not from a short remark left over from an earlier one.
+        guard let first = unread.first(where: { $0.n >= visitFrom }) ?? unread.first, unreadWords(topic) >= mapMinNewWords else { return false }
         let wait = map.children(of: topic).isEmpty ? profile.pointsInterval / 2 : profile.pointsInterval
         return clock.now().timeIntervalSince(first.at) >= wait
     }
@@ -1088,7 +1100,11 @@ final class Session: ObservableObject {
     /// Split step: topics the talk has left with more than a passing remark still to be read.
     private func unfinishedTopics() -> [String] {
         guard config.splitMap else { return [] }
-        return map.topics.map(\.id).filter { $0 != map.activeTopic && $0 != ArgumentMap.earlierTopicsId && unreadWords($0) >= mapMinNewWords }
+        // The topics under "Earlier topics" count one by one.
+        let topics = map.topics.flatMap { t in
+            t.id == ArgumentMap.earlierTopicsId ? map.children(of: t.id).filter { $0.type == .thread } : [t]
+        }
+        return topics.map(\.id).filter { $0 != map.activeTopic && unreadWords($0) >= mapMinNewWords }
     }
 
     private var lastMergeAt: [String: Date] = [:]
@@ -1121,7 +1137,11 @@ final class Session: ObservableObject {
             words += l.text.wordCount
             if words > 1800 { break }
         }
-        let said = picked.isEmpty ? "(not available)" : picked.map { format($0) }.joined(separator: "\n")
+        // When the topic is longer than that, the merger is told so, and can't correct a point from before.
+        let saidFrom = picked.first.flatMap { $0.n > (linesOn(topic).first?.n ?? $0.n) ? $0.n : nil } ?? 0
+        let said = picked.isEmpty ? "(not available)"
+            : (saidFrom > 0 ? "(lines before L\(saidFrom) are not shown: leave the label and summary of points from before then as they are)\n" : "")
+                + picked.map { format($0) }.joined(separator: "\n")
         let (data, call) = try await timed("merge", config.map()) {
             try await $0.structured(
                 system: Prompts.mapMergeSystem(outline: meta.outline),
@@ -1132,11 +1152,12 @@ final class Session: ObservableObject {
             _ = invalid(call, "The topic's tidy came back as invalid JSON.")
             return
         }
-        map = map.applyingMerge(dto, topic: topic, atLine: lines.count, maxGaps: profile.gapsPerTopic)
-        // A split topic takes the lines said on it (from its first node on) with it.
+        map = map.applyingMerge(dto, topic: topic, atLine: lines.count, maxGaps: profile.gapsPerTopic, saidFrom: saidFrom)
+        // A split topic takes the lines said on it (from its first node on) with it. Not those whose points aren't on
+        // the map yet: they are still read for the topic they were said on.
         for t in map.topics.map(\.id) where before.node(t) == nil {
             let from = map.node(t)?.firstLine ?? 0
-            topicLines[t] = (topicLines[topic] ?? []).filter { $0 >= from }
+            topicLines[t] = (topicLines[topic] ?? []).filter { $0 >= from && (!config.splitMap || pointsRead.contains($0)) }
             nodesAtLastMerge[t] = map.subtree(t).count
             lastMergeAt[t] = clock.now()
         }

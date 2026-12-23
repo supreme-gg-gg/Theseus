@@ -91,7 +91,11 @@ final class CardRulesTests: XCTestCase {
     @MainActor func testTheListTakesAClaimOnce() {
         let old = "Israel's Gaza war has the highest military death toll since 1973"
         XCTAssertTrue(ListedClaim.repeats("Gaza war has highest Israeli military toll since 1973", old))
-        XCTAssertTrue(ListedClaim.repeats("Israelis now see Oslo peace process as a sham", "Israelis now see the peace process as a sham"))
+        XCTAssertTrue(ListedClaim.repeats("Area C covers a large share of the West Bank", "Area C covers much of the West Bank under Israeli control"))
+        XCTAssertFalse(ListedClaim.repeats("Unemployment fell under Obama", "Unemployment fell under Trump"), "another name is another claim")
+        XCTAssertFalse(ListedClaim.repeats("Israelis now see Oslo peace process as a sham", "Israelis now see the peace process as a sham"))
+        XCTAssertFalse(ListedClaim.repeats("Unemployment rate", "the unemployment rate in Spain in 2012"), "too short to go by")
+        XCTAssertTrue(ListedClaim.repeats("Unemployment rate", "The unemployment rate"))
         XCTAssertFalse(ListedClaim.repeats("Gaza war has highest Israeli military toll since 1967", old), "another number is another claim")
         XCTAssertFalse(ListedClaim.repeats("PLO founded 1964 aimed at Israel's non-existence", "PLO was founded in 1964"), "it says more")
         XCTAssertFalse(ListedClaim.repeats("Bahrain and Oman signed the Abraham Accords", "Saudi Arabia was near joining Abraham Accords"))

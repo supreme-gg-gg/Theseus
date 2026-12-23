@@ -181,6 +181,16 @@ final class FailureTests: SessionTestCase {
 
     // MARK: A session that is continued
 
+    func testAQuestionThatFailedDoesntKeepItsClaimOffTheList() async {
+        claude.reply[.ask] = { _ in throw StandInClaude.offline }
+        let s = session()
+        s.ask("Was unemployment under 4% in 2019?")
+        await settle(s)
+        XCTAssertEqual(s.cards.map(\.sources.count), [0], "a card that says it couldn't finish")
+        XCTAssertTrue(s.list("Unemployment was under 4% in 2019.", label: "Unemployment was under 4% in 2019", important: true, atLine: 1))
+        XCTAssertFalse(s.list("Unemployment was below 4% in 2019.", label: "Unemployment under 4% in 2019", important: true, atLine: 2))
+    }
+
     func testThePromptsSayTheDayOfTheTalk() async throws {
         claude.reply[.triage] = { _ in StandInClaude.claim("Rents doubled.") }
         claude.reply[.check] = { _ in StandInClaude.card("Rents rose 40%") }
@@ -191,7 +201,9 @@ final class FailureTests: SessionTestCase {
         await talk(s)
         await talk(s)
         XCTAssertEqual(claude.calls, [.triage, .check, .triage, .check])
-        XCTAssertTrue(systems().allSatisfy { $0.contains("September 21, 2026") }, "the clock's day")
+        // The day is the clock's, where the Mac is.
+        func day(_ d: Date) -> String { d.formatted(.dateTime.month(.wide).day().year().locale(Locale(identifier: "en_US"))) }
+        XCTAssertTrue(systems().allSatisfy { $0.contains(day(clock.now())) }, "the clock's day")
         XCTAssertEqual(Set(systems()).count, 2, "the same all session, so they stay cached")
         s.close()
 
@@ -199,7 +211,8 @@ final class FailureTests: SessionTestCase {
         let again = try XCTUnwrap(Session.open(dir: dir, clock: clock, config: EngineConfig(profile: .mac), tickInterval: nil))
         again.disableMap = true
         await talk(again)
-        XCTAssertTrue(systems().last?.contains("September 24, 2026") ?? false, "continued three days later")
+        XCTAssertTrue(systems().last?.contains(day(clock.now())) ?? false, "continued three days later")
+        XCTAssertNotEqual(Set(systems()).count, 2)
     }
 
     func testAContinuedSessionRemembersItsChecks() async throws {

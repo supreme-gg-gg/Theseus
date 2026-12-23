@@ -382,6 +382,9 @@ extension Prompts {
         let seconds = max(10, Int((Double(newWords) / 25).rounded()) * 10)   // people say about 150 words a minute
         let talk = seconds < 90 ? "\(seconds) seconds" : "\((seconds + 30) / 60) minutes"
         let expected = newWords < 60 ? "none or one" : newWords < 225 ? "about one" : "about \(Int((Double(newWords) / 150).rounded()))"
+        let amount = maxNew == 0
+            ? "Nothing new was said since your last read: add no node. Only change a node that a research card you haven't seen bears on."
+            : "The new lines are about \(talk) of talk. At one new node per minute that makes \(expected) here, and never more than \(maxNew)."
         return """
         Central question: \(map.centralQuestion.isEmpty || map.centralQuestion == "Discussion" ? "(not set yet)" : map.centralQuestion)
 
@@ -401,7 +404,7 @@ extension Prompts {
         \(cardsForMap(cards))
         </research_cards_on_this_topic>
 
-        The new lines are about \(talk) of talk. At one new node per minute that makes \(expected) here, and never more than \(maxNew). Return the edits for the topic "\(map.node(topic)?.label ?? topic)" (id \(topic)) and its topic_summary.
+        \(amount) Return the edits for the topic "\(map.node(topic)?.label ?? topic)" (id \(topic)) and its topic_summary.
         """
     }
 

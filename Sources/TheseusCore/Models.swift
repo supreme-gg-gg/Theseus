@@ -303,10 +303,17 @@ struct ListedClaim: Codable, Identifiable, Hashable {
     var noAnswer = false
 
     /// Whether a claim says nothing that `earlier` (a listed claim, or what a card is about) doesn't: most of its words
-    /// are there, and all its numbers. The model is asked not to pick a claim twice, but over a long talk it does.
+    /// are there, and all its numbers and names. The model is asked not to pick a claim twice, but over a long talk it
+    /// does. A claim of one or two words is too little to go by, so it repeats only itself.
     static func repeats(_ claim: String, _ earlier: String) -> Bool {
         let new = ArgumentMap.meaningfulWords(claim), old = ArgumentMap.meaningfulWords(earlier)
-        guard !new.isEmpty, new.filter({ $0.contains(where: \.isNumber) }).isSubset(of: old) else { return false }
+        guard new.count >= 3 else { return !new.isEmpty && new == old }
+        // "Unemployment fell under Obama" is not "Unemployment fell under Trump". The first word has a capital anyway.
+        // "Israeli" and "Israel's" are the same name.
+        let names = claim.split(whereSeparator: { !$0.isLetter && !$0.isNumber }).dropFirst()
+            .filter { $0.first?.isUppercase ?? false }.map { String($0.lowercased().prefix(5)) }
+        guard new.filter({ $0.contains(where: \.isNumber) }).isSubset(of: old),
+              names.allSatisfy({ n in old.contains { $0.hasPrefix(n) } }) else { return false }
         return Double(new.intersection(old).count) / Double(new.count) >= 0.7
     }
 }
@@ -480,7 +487,12 @@ extension ArgumentMap {
         }
 
         // Keep the map coarse: at most `maxNew` new nodes per update, topics and positions first.
-        func isAdd(_ o: MapEditDTO.OpDTO) -> Bool { !existing.contains(resolve(clean(o.id))) && clean(o.op) != "update" }
+        // A new node that repeats one already there becomes an update of it (below), so it doesn't count.
+        func isAdd(_ o: MapEditDTO.OpDTO) -> Bool {
+            guard !existing.contains(resolve(clean(o.id))), clean(o.op) != "update" else { return false }
+            let type = NodeType(rawValue: clean(o.type)) ?? .claim
+            return m.duplicate(of: Self.readable(o.label), type: type, in: type == .thread ? nil : initialScope) == nil
+        }
         func rank(_ o: MapEditDTO.OpDTO) -> Int {
             switch NodeType(rawValue: clean(o.type)) { case .thread: return 0; case .claim: return 1; case .question: return 2; default: return 3 }
         }
@@ -518,8 +530,9 @@ extension ArgumentMap {
             }
             if let i = m.nodes.firstIndex(where: { $0.id == id }) {
                 // update (an "add" of an existing id is an update too)
-                if !parent.isEmpty, parent != id, clean(op.op) == "update" { m.nodes[i].parent = parent }
-                if let t = type, clean(op.op) == "update" { m.nodes[i].type = t }
+                // The topic itself stays a topic where it is: only the global pass moves one.
+                if !parent.isEmpty, parent != id, id != home, clean(op.op) == "update" { m.nodes[i].parent = parent }
+                if let t = type, id != home, clean(op.op) == "update" { m.nodes[i].type = t }
                 if !Self.readable(op.label).isEmpty, clean(op.op) == "update" || m.nodes[i].label.count < 3 { m.nodes[i].label = Self.readable(op.label) }
                 if !Self.readable(op.summary).isEmpty { m.nodes[i].summary = Self.readable(op.summary) }
                 if let d = Drift(rawValue: clean(op.drift)) { m.nodes[i].drift = d }

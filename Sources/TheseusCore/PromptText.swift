@@ -193,7 +193,7 @@ The map has topics (threads directly under the central question). You see every 
 
 1. Route the new lines (the ones not marked (context)):
 \(mapRouting)
-A topic is a subject that holds minutes of talk. A new argument, example, speaker or sub-question on the same subject is not a new topic: your colleague adds it as a point, and you answer "continue". Change topic only when the subject itself changed; when in doubt, "continue".
+A topic is a subject that holds minutes of talk. A new argument, example, speaker or sub-question on the same subject is not a new topic: your colleague adds it as a point, and you answer "continue". Change topic only when the subject itself changed; when in doubt, "continue". A subject the speakers take up in earnest is "new", not "tangent", also when the central question doesn't cover it yet.
 from_line: for switch, new and tangent, the line number (Lnn) of the first new line on that subject. 0 for continue.
 
 2. current_node_id: the node of the routed topic being discussed in the latest lines (the topic itself if nothing more specific, "" for a topic you just opened).\(reasoning ? reasoningFlagInstructions : "")
@@ -203,14 +203,14 @@ from_line: for switch, new and tangent, the line number (Lnn) of the first new l
     }
 
     /// The slower call: what was argued on one topic since the last time. `maxNew`: how many points it may add.
-    static func mapPointsSystem(outline: String, maxNew: Int) -> String {
+    static func mapPointsSystem(outline: String) -> String {
         withOutline("""
 You keep a live argument map of a spoken discussion between 2-4 people. They glance at it while talking: which topics have we covered, what haven't we explored? Afterwards they use it to review. It is an overview, not minutes.
 
 You get one topic of the map in full, and what was said on it. Read the new lines (the ones not marked (context)) as a whole, then decide what was argued in them. Return only what that changes in the topic, as ops; an empty list if nothing important changed.
 - add: a new node. Give every field. Ids are short slugs like "c-rent-cap". parent must be a node inside the topic ("" = the topic itself).
 \(mapNodeTypeText)
-Granularity: one node per distinct position, not per sentence: a position someone stood behind, a main reason for or against one, or an important question left open. An example, an aside or something dropped at once is not one. When someone repeats, elaborates or rebuts a point that is already there, update that node's summary instead of adding one. Aim for about one new node per minute of talk, and don't leave out a distinct position that isn't on the map yet: the task says how much talk the new lines are. Never more than \(maxNew) at once (extra adds are dropped).
+Granularity: one node per distinct position, not per sentence: a position someone stood behind, a main reason for or against one, or an important question left open. An example, an aside or something dropped at once is not one. When someone repeats, elaborates or rebuts a point that is already there, update that node's summary instead of adding one. Aim for about one new node per minute of talk, and don't leave out a distinct position that isn't on the map yet: the task says how much talk the new lines are, and how many new nodes that allows at most (extra adds are dropped).
 \(mapFields)
 Before you write that someone holds, rejects or concedes something, check in the lines who said it, and whether they said it as their own view. Check the points already there the same way: when one doesn't match what was said, put its label and summary right with an update.
 
