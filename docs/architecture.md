@@ -37,7 +37,7 @@ flowchart TD
     W -- no --> Line["Ordinary line, saved to transcript.jsonl"]
     Line --> Tick["Scheduler tick, every 2 s"]
     Tick --> P["Proactive check<br/>(paced and budgeted)"]
-    Tick --> M["Map step<br/>(every ~40 s Mac, ~20 s phone)"]
+    Tick --> M["Map step<br/>(every ~20 s)"]
     Ask --> Cards["Cards"]
     P --> Cards
     M --> Map["Argument map"]
@@ -80,13 +80,13 @@ Asked questions skip triage and use more searches (3 on the Mac, 2 on the phone)
 ```mermaid
 flowchart LR
     L["New lines"] --> R["Router<br/>same topic? earlier one?<br/>new topic? tangent?"]
-    R --> E["Live edit<br/>only the active topic,<br/>at most 2 new nodes"]
+    R --> E["Live edit<br/>only the routed topic,<br/>about one new node a minute"]
     E --> G["Topic merger<br/>folds detail, sets status,<br/>adds gaps, splits"]
     G --> T["Global tidy<br/>groups topics,<br/>fixes the central question"]
     T --> End["Final pass at End<br/>finishMap"]
 ```
 
-All map calls are Haiku with structured outputs, so each reply is JSON in a fixed shape. The live edit sees the last ~400 words in full, the latest 8 cards, and other topics as one-line summaries, so the prompt stays small however long the talk runs. With `EngineConfig.splitMap` (off) the live edit is a call of its own that reads a few minutes of one topic together. Every change is logged with the node before and after in `map-edits.jsonl`.
+All map calls are Haiku with structured outputs, so each reply is JSON in a fixed shape. On the Mac the router and the live edit are two calls (`EngineProfile.twoCallMap`): the router (`Session.findWhere`) runs about every 20 s and sees the last ~400 words, the active topic in full and other topics as one-line summaries. The live edit (`Session.addPoints`) runs once the words it hasn't read are 15 s old, and reads everything said on that topic since its last read, with its latest cards. On the iPhone one call (`Session.liveStep`) does both about every 20 s. Either way the prompt stays small however long the talk runs. Every change is logged with the node before and after in `map-edits.jsonl`.
 
 The final pass runs when a chat ends: **End** on either app. On the Mac, a session left without End (New Session, or opening another) still gets it once, in the background.
 

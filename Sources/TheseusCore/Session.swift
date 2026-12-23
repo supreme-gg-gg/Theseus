@@ -1082,11 +1082,11 @@ final class Session: ObservableObject {
         linesOn(topic).filter { !pointsRead.contains($0.n) }.reduce(0) { $0 + $1.text.wordCount }
     }
 
-    /// Split step: the active topic has talk whose points aren't on the map yet, and it has waited long enough.
     /// How many points one read may add: one for up to 100 new words (about 40 seconds of talk), one more for each
     /// 100 after that.
     nonisolated static func newPoints(for words: Int, limit: Int) -> Int { min(limit, max(1, (words + 99) / 100)) }
 
+    /// Two calls: the active topic has talk whose points aren't on the map yet, and it has waited long enough.
     private func pointsDue(ending: Bool = false) -> Bool {
         guard config.twoCallMap, let topic = map.activeTopic, map.node(topic) != nil else { return false }
         let unread = linesOn(topic).filter { !pointsRead.contains($0.n) }

@@ -4,7 +4,7 @@ import Foundation
 ///   - Long-term memory: one line per topic (label, when it was discussed, a rolling summary).
 ///   - Working set: the active topic's subtree. The live map call sees only that plus the latest lines,
 ///     and may only edit inside it. A routing decision first says where the new lines belong.
-///     (`EngineConfig.splitMap` makes these two calls: where the talk is, then every minute or two what was argued.)
+///     (On the Mac these are two calls, `EngineProfile.twoCallMap`: where the talk is, then what was argued since the last read.)
 ///   - Per-topic merger: when the talk leaves a topic (or every ~10 minutes), one call tidies that
 ///     subtree only: fold duplicates, set agreed / contested / open, add gaps for unexplored sub-questions.
 ///   - Global pass: sees only the topic outline; regroups topics and fixes the central question.
