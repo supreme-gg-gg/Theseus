@@ -1,6 +1,6 @@
 # Theseus design notes
 
-How the apps behave and why. The Mac and iPhone apps share one engine; where the phone differs, it says so under "On the iPhone". For building and testing see [DEVELOPER.md](../DEVELOPER.md). For results and next steps see the [Mac tracker](https://claude.ai/artifact/Sft2okkET4Tnq3xKUtpShF) and the [iPhone tracker](https://claude.ai/artifact/453mmTjp68K56svAt63Nn7).
+How the apps behave and why. The Mac and iPhone apps share one engine; where the phone differs, it says so under "On the iPhone". For building and testing see [DEVELOPER.md](../DEVELOPER.md).
 
 ## Argument map
 

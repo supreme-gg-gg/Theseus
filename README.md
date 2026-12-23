@@ -3,10 +3,11 @@
 </p>
 <h1 align="center">Theseus</h1>
 
-Theseus listens to a live discussion and works backstage. It does two things:
+Theseus listens to a live discussion and works backstage. It does three things:
 
 - **Evidence cards:** short research cards that check claims, give the real numbers and say what the research shows. Every card links its sources, and a card says so when the evidence is mixed or thin.
 - **Argument map:** a live tree rooted at the central question. It shows the topics, each side's main points, what is agreed, contested or still open, and where the talk is now.
+- **Reasoning notes:** a short note when a step in someone's argument doesn't follow, such as a false choice, a contradiction or numbers that don't add up. A note is a suggestion, not a checked fact, and you can dismiss it. Notes come only on the Mac, on the Eager level.
 
 The Mac app is for long debates and podcasts, with the map on screen. The iPhone app is for short chats, with cards first. Both run the same engine, save every session with a one-screen recap, and can hand a session to each other with AirDrop.
 
@@ -19,6 +20,19 @@ The Mac app is for long debates and podcasts, with the map on screen. The iPhone
 **On the iPhone:** home, a live chat, and a saved chat's recap, map and cards.
 
 ![Theseus on the iPhone](docs/images/iphone.png)
+
+## Modes
+
+You choose how much Theseus speaks up. The map runs on every level, and you can ask it a question on any of them.
+
+| Level | What Theseus does on its own |
+|---|---|
+| **Off** | Nothing. It only answers what you ask. |
+| **Quiet** | Lists the claims worth checking. You press **Check** on the ones you want. |
+| **Balanced** (default) | Checks up to 3 claims in any 10 minutes and lists the rest. |
+| **Eager** (Mac only) | Checks nearly every claim and adds reasoning notes. |
+
+**Podcast mode** (Mac only, off by default) also records the session's audio, so you can export it as an episode afterwards.
 
 ## Download
 
@@ -60,10 +74,10 @@ Keep the phone unlocked during a chat. With the screen locked it keeps transcrib
 | | |
 |---|---|
 | **Cards** | Theseus looks for checkable claims every 15 to 20 seconds while people talk. A card usually arrives 10 to 40 seconds after the claim, with a verdict (supported, mixed, disputed) and its sources. Hide a card you don't need; **All Cards** brings it back. |
-| **Card frequency** | The menu beside **Cards**. **Balanced** (default) checks up to 3 claims in any 10 minutes on its own and lists the rest under **Worth Checking**; press **Check** on one to look it up. **Quiet** only lists them. **Eager** checks nearly everything. **Off** only answers what you ask. |
+| **Card frequency** | The menu beside **Cards** changes the [level](#modes) at any time. Claims that weren't checked are listed under **Worth Checking**; press **Check** on one to look it up. |
 | **Ask Theseus** | Hold **⌃⌥Space** while you speak and let go to send, say "Hey Theseus, …", or type in the field under the cards (**⌘K**). |
 | **Map** | It builds itself as you talk. A new topic shows within about 15 seconds, and a point about half a minute after it is argued. A blue outline marks what is being discussed, and other topics fold to `+N`. Click a point for its summary, the line it came from and its card; a small symbol marks the points that have a card. Drag to pan, pinch to zoom, **Zoom to Fit** (⌘0). |
-| **Reasoning notes** | On **Eager**, Theseus also points out a step in an argument that doesn't seem to follow. These are suggestions, not checked facts. Turn them off in Settings. |
+| **Reasoning notes** | On **Eager** only. A purple note beside the cards names the step that doesn't follow and quotes it, and the point gets a purple mark on the map. Dismiss any you don't find useful, or turn notes off in Settings. |
 | **Microphones** | Settings → Microphones. With one shared microphone, voices are told apart on your Mac as Speaker 1, Speaker 2, … (up to 4). With an audio interface, each person's microphone is transcribed on its own. Click a name in the transcript to rename it. |
 | **Status** | The line under the cards shows what the microphone is doing, and "Researching" or "Answering" while a card may be on its way. |
 | **End (⇧⌘E)** | Stops listening, tidies the map and shows the recap. Press it when you finish: quitting without it skips the final tidy. **Listen** continues the session later. |
@@ -80,7 +94,7 @@ Sessions are stored in `~/Documents/Theseus Sessions/`. Relaunching within 30 mi
 |---|---|
 | **Live screen** | The current topic on top with its latest points (**Show All Points** opens the rest), cards newest first, then earlier topics. Cards stay on screen until the chat ends. **Pause** stops the microphone and the checking until **Resume**; **End** finishes the chat. |
 | **Ask** | Hold the wide button while you speak and let go to send, say "Hey Theseus, …", or tap the keyboard button to type. |
-| **Card frequency** | Settings: Off, Quiet or Balanced, as on the Mac. **4 to Check** beside **Cards** takes you to the claims that haven't been checked. |
+| **Card frequency** | Settings: Off, Quiet or Balanced. **4 to Check** beside **Cards** takes you to the claims that haven't been checked. |
 | **Past chats** | Home lists them by day, with search. Each opens on its recap, with Map, Cards and Transcript tabs; tap a speaker to rename them. |
 | **Share, Continue** | **Share Session** sends the whole chat to your Mac with AirDrop. **Continue This Chat** picks up any saved chat, including one sent from the Mac. |
 | **Interruptions** | A call or Siri pauses listening; it resumes by itself, or tap **Resume**. |
@@ -116,4 +130,3 @@ The full list is in the [design notes](docs/design.md#known-limitations).
 - [DEVELOPER.md](DEVELOPER.md): building both apps, testing, scoring, how it works, code layout.
 - [docs/design.md](docs/design.md): argument map design, card behaviour defaults, known limitations.
 - [AGENTS.md](AGENTS.md): rules and workflow for coding agents.
-- Plans and progress: [Mac tracker](https://claude.ai/artifact/Sft2okkET4Tnq3xKUtpShF), [design docs](https://claude.ai/artifact/AUN9qoqMQWJWocX7WDcZ2X), including the [iPhone design](https://claude.ai/artifact/AUN9qoqMQWJWocX7WDcZ2X#2ce457a2-6a10), and [iPhone tracker](https://claude.ai/artifact/453mmTjp68K56svAt63Nn7).

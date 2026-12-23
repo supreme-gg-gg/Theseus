@@ -93,7 +93,7 @@ Testing has a free tier 0 and four paid tiers, plus iPhone checks that reuse the
 
 `replay --profile short` runs the CLI with the phone's settings, and `--card-model M` swaps the unprompted-card model. `summary.md` breaks the time and cost down by step, from the run's `calls.jsonl`.
 
-**Release targets** (checked in the report; set in `TARGETS` at the top of `tools/test-report.py`): at most $2 per hour of talk on the Mac (on the iPhone, under $0.80 per 20-minute chat); no failed model calls; live median card latency at most 45 s; live median line at most 60 words; the central question changes at most once per 10 minutes of talk; no card the card judge marks wrong (n/a until `tools/judge-cards.py` has been run on the run). The map score from `FULL=1` (coverage, wrong nodes, wordiness) has no hard target yet: compare it with the previous version in the progress tracker.
+**Release targets** (checked in the report; set in `TARGETS` at the top of `tools/test-report.py`): at most $2 per hour of talk on the Mac (on the iPhone, under $0.80 per 20-minute chat); no failed model calls; live median card latency at most 45 s; live median line at most 60 words; the central question changes at most once per 10 minutes of talk; no card the card judge marks wrong (n/a until `tools/judge-cards.py` has been run on the run). The map score from `FULL=1` (coverage, wrong nodes, wordiness) has no hard target yet: compare it with the previous version's score. The latest scores on the Shapiro debate are in [docs/design.md](docs/design.md), under "Why two calls".
 
 **Setup, once:**
 
@@ -103,7 +103,7 @@ Testing has a free tier 0 and four paid tiers, plus iPhone checks that reuse the
 
 **How the live tiers work** (`tools/live-test.sh`): the clip is sped up to 1.5x (recognition holds up at 1.5x and garbles at 2x) and played into BlackHole with `sox`. The app is launched with `--input-device "BlackHole 2ch" --listen --record-frames`, so it hears the clip exactly as it would hear a mic, with no room noise, and saves its window twice a second. After the clip the app keeps running for a minute so the last cards land, then it is quit, and the frames and audio become `video.mp4`. Nothing else may use the app while it runs: the script refuses to start if Theseus is already open.
 
-**Reading a report:** start with the PASS / FAIL line. For live runs, watch `video.mp4` and check that the map stays readable and follows the talk, the cards are right, and speakers land on the right people. A wrong card is a release blocker even when every check passes. Record each version's numbers in the progress tracker.
+**Reading a report:** start with the PASS / FAIL line. For live runs, watch `video.mp4` and check that the map stays readable and follows the talk, the cards are right, and speakers land on the right people. A wrong card is a release blocker even when every check passes. Keep each version's `REPORT.md`, so the next version has numbers to compare with.
 
 `make test-report RUN=runs/<test dir>` rebuilds a report, for example after scoring a run by hand.
 

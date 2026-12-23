@@ -212,8 +212,7 @@ Theseus listening on the Mac's microphone (Settings > Microphones: one shared mi
 - [ ] During: ask one question with "Hey Theseus" and one with the hotkey. Did both answer?
 - [ ] During: are Speaker 1 and Speaker 2 on the right people? Rename them in the transcript.
 - [ ] After: open the recap. Does it match what you discussed? What is missing or wrong?
-- [ ] After: note the three things that would most improve the next version, and add them to the
-      progress tracker.
+- [ ] After: note the three things that would most improve the next version.
 """
 
 
