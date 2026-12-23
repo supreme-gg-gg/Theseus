@@ -32,11 +32,11 @@ App launch flags (after `open build/Theseus.app --args`):
 - `--record-frames <dir>` saves a PNG of the window as it looks on screen twice a second (no Screen Recording permission needed; the window is in the background, so its toolbar is greyed out), for scripted demo videos, tests and screenshots (an open sheet or Settings goes to `panel-1.png`). `-showTranscript YES` opens the transcript panel, and `-podcastMode YES` turns podcast mode on for that launch only.
 - With `--record-frames` the app counts as a **test launch** (`TestLaunch.swift`): it stays in the background without taking focus, doesn't offer to reopen windows, quits cleanly on `kill <pid>` (forced after 5 s if it is stuck), and writes a crash to `<dir>/crash.txt` and exits instead of showing "Theseus quit unexpectedly". Use it for every scripted launch, and check for `crash.txt` afterwards.
 - `--show recap|outline|export|settings|ask|researching` opens that on launch (`researching` shows a card on its way, without a call), and `--appearance light|dark` sets the look, for screenshots.
-- `--playback <run folder>` shows a saved run as if it were happening: its lines, cards and map edits arrive at their recorded times (`--playback-speed N`, default 2). Frames are saved opaque, and the GIF uses no transparency, so it shows the same in every viewer, with no API calls and no microphone. Use it with `--record-frames` for the README GIF:
+- `--playback <run folder>` shows a saved run as if it were happening: its lines, cards and map edits arrive at their recorded times, and the "Discussing now" outline follows the talk (`--playback-speed N`, default 2). There are no API calls and no microphone. Use it with `--record-frames` for the README GIF, which is ten minutes of talk at 24 times its speed. Frames are saved opaque and the GIF uses no transparency, so it shows the same in every viewer; 64 colours and no dithering keep it under 5 MB:
 
   ```bash
-  open -n build/Theseus.app --args --library /tmp/demo-lib --playback "$PWD/runs/<run>" --playback-speed 3 --record-frames /tmp/frames
-  ffmpeg -framerate 8 -i /tmp/frames/f%05d.png -vf "format=rgb24,fps=4,scale=1000:-1:flags=lanczos,tpad=stop_mode=clone:stop_duration=2,split[a][b];[a]palettegen=max_colors=128:reserve_transparent=0:stats_mode=full[p];[b][p]paletteuse=dither=bayer:bayer_scale=5" -gifflags -offsetting-transdiff docs/images/mac-demo.gif
+  open -n build/Theseus.app --args --library /tmp/demo-lib --playback "$PWD/runs/<run>" --playback-speed 12 --appearance dark --record-frames /tmp/frames
+  ffmpeg -framerate 4 -start_number 4 -t 24 -i /tmp/frames/f%05d.png -vf "format=rgb24,scale=960:-1:flags=lanczos,split[a][b];[a]palettegen=max_colors=64:reserve_transparent=0:stats_mode=full[p];[b][p]paletteuse=dither=none:diff_mode=rectangle" -gifflags -offsetting-transdiff docs/images/mac-demo.gif
   ```
 
 **Live audio test.** With [BlackHole](https://github.com/ExistentialAudio/BlackHole) installed, audio played into it reaches the app's real microphone path, with no speakers or room noise. On-device recognition holds up at 1.5x speed but garbles words at 2x.
@@ -134,7 +134,7 @@ Each run folder (`runs/` is gitignored) holds:
 - `summary.md`: every card with its line, verdict, confidence and sources; every claim that was looked up without giving a card; every reasoning note; every flag with its outcome and the reviewer's reason; the final map as an outline; time and cost of each step, what came of its calls, and why the rules dropped anything; errors. **Start here.**
 - `events.jsonl`: every call start and end, card and map update, in order.
 - `calls.jsonl`: one line per model call: the step, model, tokens, seconds, cost, what came of it and why the rules dropped anything from it. The apps write it for real sessions too. The names are OpenTelemetry's for generative AI (`gen_ai.*`, ours are `theseus.*`), so that a trace exporter could send the lines as they are. As there, `gen_ai.usage.input_tokens` includes the cached ones.
-- `map-edits.jsonl`: every map change with the node before and after.
+- `map-edits.jsonl`: every map change with the node before and after, and for each quick step the topic and point the talk was on.
 - `transcript.jsonl`, `cards.json`, `notes.json` (reasoning notes), `map.json`, `meta.json`, `summary.json`: the same session files the app writes.
 
 In the app, **Developer → Open Run Folder… (⇧⌘O)** or `make open RUN=…` shows a run as it ended. Nothing calls the model unless you add lines.
