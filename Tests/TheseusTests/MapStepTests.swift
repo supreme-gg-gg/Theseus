@@ -191,6 +191,19 @@ final class MapStepTests: SessionTestCase {
         XCTAssertEqual(claude.calls.last, .whereNow)
     }
 
+    func testPlaybackShowsWhereTheTalkWas() {
+        var m = ArgumentMap()
+        func node(_ id: String, _ parent: String, _ type: NodeType) -> MapNode {
+            MapNode(id: id, parent: parent, type: type, label: id, summary: "", drift: .onTrack, evidence: .none, cardId: "", branchedFrom: "", firstLine: 1)
+        }
+        m.nodes = [node("root", "", .root), node("t-rent", "root", .thread), node("c-cap", "t-rent", .claim)]
+        let shown = m.applying(changes: [], activeTopic: "t-rent", current: "c-cap")
+        XCTAssertEqual(shown.currentNodeId, "c-cap")
+        let folded = shown.applying(changes: [["change": "archive", "id": "c-cap"]], activeTopic: "t-rent")
+        XCTAssertEqual(folded.currentNodeId, "t-rent", "the point is gone: the marker falls back to its topic")
+        XCTAssertEqual(m.applying(changes: [], activeTopic: "t-rent").currentNodeId, "t-rent", "an older log has no current point")
+    }
+
     func testPointsStayInTheirTopicAndLeaveTheQuestionAlone() throws {
         var m = ArgumentMap()
         func node(_ id: String, _ parent: String, _ type: NodeType, _ label: String) -> MapNode {

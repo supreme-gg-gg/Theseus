@@ -1175,7 +1175,10 @@ final class Session: ObservableObject {
         if !changes.isEmpty || route != nil {
             var entry: [String: Any] = ["at": ISO8601DateFormatter().string(from: clock.now()), "line": lines.count,
                                         "source": source, "changes": changes]
-            if let route { entry["route"] = route; entry["active_topic"] = map.activeTopic ?? "" }
+            if let route {
+                entry["route"] = route; entry["active_topic"] = map.activeTopic ?? ""
+                entry["current"] = map.currentNodeId   // so playback can show where the talk was
+            }
             if let data = try? JSONSerialization.data(withJSONObject: entry),
                let line = String(data: data, encoding: .utf8) {
                 saved(Files.append(line + "\n", to: dir.appendingPathComponent("map-edits.jsonl")), "the map log")
@@ -1599,7 +1602,7 @@ extension Session {
 
 extension ArgumentMap {
     /// Applies one `map-edits.jsonl` entry's changes (add, update, archive, question): playback of a saved run.
-    func applying(changes: [[String: Any]], activeTopic: String?) -> ArgumentMap {
+    func applying(changes: [[String: Any]], activeTopic: String?, current: String? = nil) -> ArgumentMap {
         var m = self
         let decoder = JSONDecoder()
         func node(_ any: Any?) -> MapNode? {
@@ -1620,6 +1623,8 @@ extension ArgumentMap {
             }
         }
         if let activeTopic, !activeTopic.isEmpty { m.activeTopic = activeTopic }
+        if let current, m.node(current) != nil { m.currentNodeId = current }
+        if m.node(m.currentNodeId) == nil { m.currentNodeId = m.activeTopic ?? "" }
         return m
     }
 }
