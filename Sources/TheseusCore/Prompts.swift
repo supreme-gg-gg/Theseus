@@ -101,9 +101,11 @@ extension Prompts {
     static let mapNodeTypes = ["thread", "claim", "pro", "con", "question", "gap"]
 
     /// The live map step's schema, with `reasoning_flag` when reasoning notes are on.
-    static func mapEditSchema(reasoning: Bool) -> [String: Any] {
-        guard reasoning else { return mapEditSchema }
-        var s = mapEditSchema
+    static func mapEditSchema(reasoning: Bool) -> [String: Any] { reasoning ? withReasoningFlag(mapEditSchema) : mapEditSchema }
+    static func mapWhereSchema(reasoning: Bool) -> [String: Any] { reasoning ? withReasoningFlag(mapWhereSchema) : mapWhereSchema }
+
+    private static func withReasoningFlag(_ schema: [String: Any]) -> [String: Any] {
+        var s = schema
         var props = s["properties"] as? [String: Any] ?? [:]
         props["reasoning_flag"] = reasoningFlagSchema
         s["properties"] = props
@@ -123,25 +125,53 @@ extension Prompts {
             "central_question": ["type": "string"],
             "current_node_id": ["type": "string"],
             "topic_summary": ["type": "string"],
-            "ops": [
-                "type": "array",
-                "items": [
-                    "type": "object",
-                    "additionalProperties": false,
-                    "required": ["op", "id", "parent", "type", "label", "summary", "drift", "evidence", "first_line", "status"],
-                    "properties": [
-                        "op": ["type": "string", "enum": ["add", "update"]] as [String: Any],
-                        "id": ["type": "string"],
-                        "parent": ["type": "string"],
-                        "type": ["type": "string", "enum": mapNodeTypes + [""]] as [String: Any],
-                        "label": ["type": "string"],
-                        "summary": ["type": "string"],
-                        "drift": ["type": "string", "enum": Drift.allCases.map(\.rawValue) + [""]] as [String: Any],
-                        "evidence": ["type": "string", "enum": ["none", "unverified", ""]] as [String: Any],
-                        "first_line": ["type": "integer"],
-                        "status": ["type": "string", "enum": ["agreed", "contested", "open", ""]] as [String: Any],
-                    ] as [String: Any],
-                ] as [String: Any],
+            "ops": mapOpsSchema,
+        ] as [String: Any],
+    ]
+
+    /// The two halves of a split step.
+    private static let mapWhereSchema: [String: Any] = [
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["route", "route_topic_id", "new_topic_id", "new_topic_label", "from_line", "current_node_id"],
+        "properties": [
+            "route": ["type": "string", "enum": ["continue", "switch", "new", "tangent"]] as [String: Any],
+            "route_topic_id": ["type": "string"],
+            "new_topic_id": ["type": "string"],
+            "new_topic_label": ["type": "string"],
+            "from_line": ["type": "integer"],
+            "current_node_id": ["type": "string"],
+        ] as [String: Any],
+    ]
+
+    static let mapPointsSchema: [String: Any] = [
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["ops", "topic_summary", "central_question"],
+        "properties": [
+            "ops": mapOpsSchema,
+            "topic_summary": ["type": "string"],
+            "central_question": ["type": "string"],
+        ] as [String: Any],
+    ]
+
+    private static let mapOpsSchema: [String: Any] = [
+        "type": "array",
+        "items": [
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["op", "id", "parent", "type", "label", "summary", "drift", "evidence", "first_line", "status"],
+            "properties": [
+                "op": ["type": "string", "enum": ["add", "update"]] as [String: Any],
+                "id": ["type": "string"],
+                "parent": ["type": "string"],
+                "type": ["type": "string", "enum": mapNodeTypes + [""]] as [String: Any],
+                "label": ["type": "string"],
+                "summary": ["type": "string"],
+                "drift": ["type": "string", "enum": Drift.allCases.map(\.rawValue) + [""]] as [String: Any],
+                "evidence": ["type": "string", "enum": ["none", "unverified", ""]] as [String: Any],
+                "first_line": ["type": "integer"],
+                "status": ["type": "string", "enum": ["agreed", "contested", "open", ""]] as [String: Any],
             ] as [String: Any],
         ] as [String: Any],
     ]
@@ -181,12 +211,13 @@ extension Prompts {
                 "items": [
                     "type": "object",
                     "additionalProperties": false,
-                    "required": ["op", "id", "target", "label", "status"],
+                    "required": ["op", "id", "target", "label", "summary", "status"],
                     "properties": [
-                        "op": ["type": "string", "enum": ["merge", "move", "relabel", "status", "gap", "split"]] as [String: Any],
+                        "op": ["type": "string", "enum": ["merge", "move", "relabel", "correct", "status", "gap", "split"]] as [String: Any],
                         "id": ["type": "string"],
                         "target": ["type": "string"],
                         "label": ["type": "string"],
+                        "summary": ["type": "string"],
                         "status": ["type": "string", "enum": ["agreed", "contested", "open", ""]] as [String: Any],
                     ] as [String: Any],
                 ] as [String: Any],
@@ -338,18 +369,63 @@ extension Prompts {
         """
     }
 
-    static func mapTask(previous: ArgumentMap, cards: [Card], lastLine: Int) -> String {
-        let active = previous.activeTopic.flatMap { previous.node($0) != nil ? $0 : nil }
+    static func mapWhereTask(previous: ArgumentMap, lastLine: Int) -> String {
+        """
+        \(mapSoFar(previous))
+
+        The transcript above is the latest part of the discussion, up to line L\(lastLine). Lines marked (context) were handled last time. Say where the new lines belong and which node they are on.
+        """
+    }
+
+    /// `lines`: what was said on the topic, those handled before marked (context).
+    static func mapPointsTask(map: ArgumentMap, topic: String, lines: String, cards: [Card], newWords: Int, maxNew: Int) -> String {
+        let seconds = max(10, Int((Double(newWords) / 25).rounded()) * 10)   // people say about 150 words a minute
+        let talk = seconds < 90 ? "\(seconds) seconds" : "\((seconds + 30) / 60) minutes"
+        let expected = newWords < 60 ? "none or one" : newWords < 225 ? "about one" : "about \(Int((Double(newWords) / 150).rounded()))"
+        let amount = maxNew == 0
+            ? "Nothing new was said since your last read: add no node. Only change a node that a research card you haven't seen bears on."
+            : "The new lines are about \(talk) of talk. At one new node per minute that makes \(expected) here, and never more than \(maxNew)."
         return """
-        Central question: \(previous.centralQuestion.isEmpty ? "(not set yet)" : previous.centralQuestion)
+        Central question: \(map.centralQuestion.isEmpty || map.centralQuestion == "Discussion" ? "(not set yet)" : map.centralQuestion)
+
+        <all_topics>
+        \(map.topicOutline)
+        </all_topics>
+
+        <topic>
+        \(map.subtreeOutline(topic))
+        </topic>
+
+        <what_was_said_on_this_topic>
+        \(lines)
+        </what_was_said_on_this_topic>
+
+        <research_cards_on_this_topic>
+        \(cardsForMap(cards))
+        </research_cards_on_this_topic>
+
+        \(amount) Return the edits for the topic "\(map.node(topic)?.label ?? topic)" (id \(topic)) and its topic_summary.
+        """
+    }
+
+    private static func mapSoFar(_ map: ArgumentMap) -> String {
+        let active = map.activeTopic.flatMap { map.node($0) != nil ? $0 : nil }
+        return """
+        Central question: \(map.centralQuestion.isEmpty ? "(not set yet)" : map.centralQuestion)
 
         <topics>
-        \(previous.topicOutline)
+        \(map.topicOutline)
         </topics>
 
         <active_topic>
-        \(active.map { previous.subtreeOutline($0) } ?? "(none yet)")
+        \(active.map { map.subtreeOutline($0) } ?? "(none yet)")
         </active_topic>
+        """
+    }
+
+    static func mapTask(previous: ArgumentMap, cards: [Card], lastLine: Int) -> String {
+        """
+        \(mapSoFar(previous))
 
         <recent_research_cards>
         \(cardsForMap(cards.suffix(8)))

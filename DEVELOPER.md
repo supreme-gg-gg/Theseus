@@ -32,11 +32,11 @@ App launch flags (after `open build/Theseus.app --args`):
 - `--record-frames <dir>` saves a PNG of the window as it looks on screen twice a second (no Screen Recording permission needed; the window is in the background, so its toolbar is greyed out), for scripted demo videos, tests and screenshots (an open sheet or Settings goes to `panel-1.png`). `-showTranscript YES` opens the transcript panel, and `-podcastMode YES` turns podcast mode on for that launch only.
 - With `--record-frames` the app counts as a **test launch** (`TestLaunch.swift`): it stays in the background without taking focus, doesn't offer to reopen windows, quits cleanly on `kill <pid>` (forced after 5 s if it is stuck), and writes a crash to `<dir>/crash.txt` and exits instead of showing "Theseus quit unexpectedly". Use it for every scripted launch, and check for `crash.txt` afterwards.
 - `--show recap|outline|export|settings|ask|researching` opens that on launch (`researching` shows a card on its way, without a call), and `--appearance light|dark` sets the look, for screenshots.
-- `--playback <run folder>` shows a saved run as if it were happening: its lines, cards and map edits arrive at their recorded times (`--playback-speed N`, default 2). Frames are saved opaque, and the GIF uses no transparency, so it shows the same in every viewer, with no API calls and no microphone. Use it with `--record-frames` for the README GIF:
+- `--playback <run folder>` shows a saved run as if it were happening: its lines, cards and map edits arrive at their recorded times, and the "Discussing now" outline follows the talk (`--playback-speed N`, default 2). There are no API calls and no microphone. Use it with `--record-frames` for the README GIF, which is ten minutes of talk at 24 times its speed. Frames are saved opaque and the GIF uses no transparency, so it shows the same in every viewer; 64 colours and no dithering keep it under 5 MB:
 
   ```bash
-  open -n build/Theseus.app --args --library /tmp/demo-lib --playback "$PWD/runs/<run>" --playback-speed 3 --record-frames /tmp/frames
-  ffmpeg -framerate 8 -i /tmp/frames/f%05d.png -vf "format=rgb24,fps=4,scale=1000:-1:flags=lanczos,tpad=stop_mode=clone:stop_duration=2,split[a][b];[a]palettegen=max_colors=128:reserve_transparent=0:stats_mode=full[p];[b][p]paletteuse=dither=bayer:bayer_scale=5" -gifflags -offsetting-transdiff docs/images/mac-demo.gif
+  open -n build/Theseus.app --args --library /tmp/demo-lib --playback "$PWD/runs/<run>" --playback-speed 12 --appearance dark --record-frames /tmp/frames
+  ffmpeg -framerate 4 -start_number 4 -t 24 -i /tmp/frames/f%05d.png -vf "format=rgb24,scale=960:-1:flags=lanczos,split[a][b];[a]palettegen=max_colors=64:reserve_transparent=0:stats_mode=full[p];[b][p]paletteuse=dither=none:diff_mode=rectangle" -gifflags -offsetting-transdiff docs/images/mac-demo.gif
   ```
 
 **Live audio test.** With [BlackHole](https://github.com/ExistentialAudio/BlackHole) installed, audio played into it reaches the app's real microphone path, with no speakers or room noise. On-device recognition holds up at 1.5x speed but garbles words at 2x.
@@ -91,9 +91,9 @@ Testing has a free tier 0 and four paid tiers, plus iPhone checks that reuse the
 | 4p. On the phone | By hand, on your iPhone | First-run download, a 5-minute two-person chat, a minute with the screen locked (transcription goes on; cards and the map pause until it is unlocked), a call partway through, plugging in or connecting a headset partway through, then the recap. The Simulator can't do any of this. | 15 min |
 | Card check | `python3 tools/judge-cards.py runs/<run> …`, then `make test-report RUN=…` | Opus with web search re-checks every card in one or more runs and counts wrong ones; the report then fails on any wrong card. Part of every release candidate (on the tier 1–3 runs), and used when comparing card models or prompts. | ~$0.08 a card |
 
-`replay --profile short` runs the CLI with the phone's settings, and `--card-model M` swaps the unprompted-card model. `THESEUS_LOG_USAGE=<file>` logs each call's token use, to see where the cost goes.
+`replay --profile short` runs the CLI with the phone's settings, and `--card-model M` swaps the unprompted-card model. `summary.md` breaks the time and cost down by step, from the run's `calls.jsonl`.
 
-**Release targets** (checked in the report; set in `TARGETS` at the top of `tools/test-report.py`): at most $2 per hour of talk on the Mac (on the iPhone, under $0.80 per 20-minute chat); no failed model calls; live median card latency at most 45 s; live median line at most 60 words; the central question changes at most once per 10 minutes of talk; no card the card judge marks wrong (n/a until `tools/judge-cards.py` has been run on the run). The map score from `FULL=1` (coverage, wrong nodes, wordiness) has no hard target yet: compare it with the previous version in the progress tracker.
+**Release targets** (checked in the report; set in `TARGETS` at the top of `tools/test-report.py`): at most $2 per hour of talk on the Mac (on the iPhone, under $0.80 per 20-minute chat); no failed model calls; live median card latency at most 45 s; live median line at most 60 words; the central question changes at most once per 10 minutes of talk; no card the card judge marks wrong (n/a until `tools/judge-cards.py` has been run on the run). The map score from `FULL=1` (coverage, wrong nodes, wordiness) has no hard target yet: compare it with the previous version's score. The latest scores on the Shapiro debate are in [docs/design.md](docs/design.md), under "Why two calls".
 
 **Setup, once:**
 
@@ -103,7 +103,7 @@ Testing has a free tier 0 and four paid tiers, plus iPhone checks that reuse the
 
 **How the live tiers work** (`tools/live-test.sh`): the clip is sped up to 1.5x (recognition holds up at 1.5x and garbles at 2x) and played into BlackHole with `sox`. The app is launched with `--input-device "BlackHole 2ch" --listen --record-frames`, so it hears the clip exactly as it would hear a mic, with no room noise, and saves its window twice a second. After the clip the app keeps running for a minute so the last cards land, then it is quit, and the frames and audio become `video.mp4`. Nothing else may use the app while it runs: the script refuses to start if Theseus is already open.
 
-**Reading a report:** start with the PASS / FAIL line. For live runs, watch `video.mp4` and check that the map stays readable and follows the talk, the cards are right, and speakers land on the right people. A wrong card is a release blocker even when every check passes. Record each version's numbers in the progress tracker.
+**Reading a report:** start with the PASS / FAIL line. For live runs, watch `video.mp4` and check that the map stays readable and follows the talk, the cards are right, and speakers land on the right people. A wrong card is a release blocker even when every check passes. Keep each version's `REPORT.md`, so the next version has numbers to compare with.
 
 `make test-report RUN=runs/<test dir>` rebuilds a report, for example after scoring a run by hand.
 
@@ -122,18 +122,19 @@ make replay FILE=samples/external/shapiro-destiny-35min.txt OUT=runs/my-test ARG
 
 `.build/debug/Theseus episode <session folder> -o out.m4a` exports a podcast-mode recording as the app does, with `--start S`, `--end S` and `--as-recorded` (no levelling). It makes no API calls. To test recording without a microphone, launch the app with `-podcastMode YES --listen --input-file <audio>`.
 
-The run report also gives the median card latency: seconds from the newest line the check had heard to the card. In step mode that is model time only; use `--speed` or a live run for the real figure.
+The run report also gives the median card latency: seconds from the end of the oldest line the look hadn't read yet to the card, so the longest the claim can have waited. (Before December 22 it counted from the newest line, which left out the wait for the look.) Step mode leaves out the time the calls take; use `--speed` or a live run for the real figure.
 
-Replay options (pass through `ARGS`): `--model` (research), `--map-model`, `--proactivity off|quiet|balanced|eager`, `--outline FILE`, `--lines A-B`, `--no-map`, `--reasoning on|off` (notes also need `--proactivity eager`), `--card-search cheap|card` (who searches for unprompted cards), `--speed N`, `--quiet`. The exit code is 0 when every call succeeded and 3 when any failed.
+Replay options (pass through `ARGS`): `--model` (research), `--map-model`, `--proactivity off|quiet|balanced|eager`, `--outline FILE`, `--date YYYY-MM-DD` (when the talk took place, for an old clip), `--lines A-B`, `--no-map`, `--map-step one|two` (the live map step in one call or two; the default is two with `--profile mac` and one with `--profile short`), `--reasoning on|off` (notes also need `--proactivity eager`), `--card-search cheap|card` (who searches for unprompted cards), `--speed N`, `--quiet`. The exit code is 0 when every call succeeded and 3 when any failed.
 
 - **Step mode (default):** time is simulated. Each line advances the clock by how long it takes to say (about 150 words a minute, or the real timestamps for audio). After each line the scheduler runs and the replay waits for every call that line triggered. Pacing rules behave as live, runs are comparable, and a run goes as fast as the model answers.
 - **Real-time mode (`--speed 4`):** the transcript plays at 4x and calls take their real time, so you can see whether cards arrive late.
 
 Each run folder (`runs/` is gitignored) holds:
 
-- `summary.md`: every card with its line, verdict, confidence and sources; every claim that was looked up without giving a card; every reasoning note; every flag with its outcome and the reviewer's reason; the final map as an outline; call counts, timings, tokens and estimated cost; errors. **Start here.**
+- `summary.md`: every card with its line, verdict, confidence and sources; every claim that was looked up without giving a card; every reasoning note; every flag with its outcome and the reviewer's reason; the final map as an outline; time and cost of each step, what came of its calls, and why the rules dropped anything; errors. **Start here.**
 - `events.jsonl`: every call start and end, card and map update, in order.
-- `map-edits.jsonl`: every map change with the node before and after.
+- `calls.jsonl`: one line per model call: the step, model, tokens, seconds, cost, what came of it and why the rules dropped anything from it. The apps write it for real sessions too. The names are OpenTelemetry's for generative AI (`gen_ai.*`, ours are `theseus.*`), so that a trace exporter could send the lines as they are. As there, `gen_ai.usage.input_tokens` includes the cached ones.
+- `map-edits.jsonl`: every map change with the node before and after, and for each quick step the topic and point the talk was on.
 - `transcript.jsonl`, `cards.json`, `notes.json` (reasoning notes), `map.json`, `meta.json`, `summary.json`: the same session files the app writes.
 
 In the app, **Developer → Open Run Folder… (⇧⌘O)** or `make open RUN=…` shows a run as it ended. Nothing calls the model unless you add lines.

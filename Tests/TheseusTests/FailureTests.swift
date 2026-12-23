@@ -2,106 +2,9 @@ import Foundation
 import XCTest
 @testable import Theseus
 
-/// A stand-in for the Claude API: canned replies and errors, so the loop from new lines to a card, an answer or a
-/// map step runs for free, including when a call fails.
-final class StandInClaude {
-    enum Call: String { case triage, check, ask, map, merge, tidy, refresh, note }
-    /// What each kind of call gives, asked each time it is made.
-    var reply: [Call: ([String: Any]) async throws -> [String: Any]] = [:]
-    private(set) var calls: [Call] = []
-    private(set) var bodies: [[String: Any]] = []
-
-    func install() {
-        ClaudeClient.standIn = { [self] body in
-            let call = Self.kind(body)
-            calls.append(call)
-            bodies.append(body)
-            guard let r = reply[call] else { throw LLMError(kind: .api, message: "No reply set for \(call.rawValue)") }
-            return try await r(body)
-        }
-    }
-    func remove() { ClaudeClient.standIn = nil }
-    func count(_ c: Call) -> Int { calls.filter { $0 == c }.count }
-
-    static func kind(_ body: [String: Any]) -> Call {
-        if body["tools"] != nil {
-            if body["max_tokens"] as? Int == 0 { return .refresh }
-            return body["max_tokens"] as? Int == ClaudeClient.checkMaxTokens ? .check : .ask
-        }
-        let format = (body["output_config"] as? [String: Any])?["format"] as? [String: Any]
-        let fields = Set((((format?["schema"] as? [String: Any])?["properties"]) as? [String: Any] ?? [:]).keys)
-        if fields.contains("check") { return .triage }
-        if fields.contains("route") { return .map }
-        if fields.contains("show") { return .note }
-        return fields.contains("topic_summary") ? .merge : .tidy
-    }
-
-    // MARK: Replies
-
-    static func json(_ text: String, model: String = "claude-haiku-5-5") -> [String: Any] {
-        ["model": model, "stop_reason": "end_turn", "content": [["type": "text", "text": text]],
-         "usage": ["input_tokens": 100, "output_tokens": 10]]
-    }
-
-    static func claim(_ text: String, priority: String = "normal") -> [String: Any] {
-        json(#"{"check": true, "claim": "\#(text)", "label": "\#(text)", "priority": "\#(priority)"}"#)
-    }
-
-    /// One searched page and one card that cites it.
-    static func card(_ headline: String, model: String = "claude-opus-5-5") -> [String: Any] {
-        let card: [String: Any] = ["kind": "data", "about": "rents", "headline": headline, "detail": "The report says so.",
-                                   "verdict": "supported", "confidence": "high", "map_node_id": "",
-                                   "sources": [["title": "Report", "url": "https://example.org/report"]]]
-        return ["model": model, "stop_reason": "tool_use",
-                "content": [["type": "web_search_tool_result",
-                             "content": [["type": "web_search_result", "url": "https://example.org/report", "title": "Report"]]],
-                            ["type": "tool_use", "name": "show_cards", "input": ["cards": [card]]]],
-                "usage": ["input_tokens": 1000, "output_tokens": 200]]
-    }
-
-    static let offline = LLMError(kind: .network, message: "Can't reach the Claude API.")
-}
-
 /// What happens when a call fails, runs long or the session ends first.
 @MainActor
-final class FailureTests: XCTestCase {
-    var dir: URL!
-    var clock: ManualClock!
-    var claude: StandInClaude!
-
-    override func setUp() async throws {
-        dir = FileManager.default.temporaryDirectory.appendingPathComponent("theseus-failure-\(UUID().uuidString)")
-        clock = ManualClock(start: Date(timeIntervalSince1970: 1_790_000_000))
-        claude = StandInClaude()
-        claude.install()
-    }
-
-    override func tearDown() async throws {
-        claude.remove()
-        try? FileManager.default.removeItem(at: dir)
-    }
-
-    func session(_ level: Proactivity = .balanced) -> Session {
-        let s = Session.create(title: "t", dir: dir, clock: clock, config: EngineConfig(profile: .mac), tickInterval: nil)
-        s.setProactivity(level)
-        s.disableMap = true
-        return s
-    }
-
-    /// Waits for running calls, on the real clock (the session's stands still).
-    func settle(_ s: Session) async {
-        for _ in 0..<400 where s.isBusy { try? await Task.sleep(for: .milliseconds(5)) }
-        XCTAssertFalse(s.isBusy)
-    }
-
-    /// Enough new words for a look at any level, `seconds` after the last ones.
-    func talk(_ s: Session, after seconds: TimeInterval = 40, _ text: String = "Rents doubled") async {
-        clock.set(clock.now().addingTimeInterval(seconds))
-        s.addUtterance(text + String(repeating: " and so on", count: 20) + ".", source: .replay)
-        s.tick()
-        await settle(s)
-    }
-
+final class FailureTests: SessionTestCase {
     // MARK: No test can spend money
 
     func testTestsHaveNoCredential() async {
@@ -112,6 +15,23 @@ final class FailureTests: XCTestCase {
             _ = try await EngineConfig().map().structured(system: "", input: .task("Hi"), schema: [:], effort: .low)
             XCTFail("A unit test reached the API")
         } catch { XCTAssertEqual((error as? LLMError)?.kind, .noCredentials) }
+    }
+
+    /// The wait is counted from when the claim can have been said, not from the look that found it.
+    func testLatencyCountsFromTheOldestUnreadLine() async throws {
+        claude.reply[.triage] = { _ in StandInClaude.json(#"{"check": false}"#) }
+        let s = session()
+        await talk(s)
+        claude.reply[.triage] = { _ in StandInClaude.claim("Rents doubled.") }
+        claude.reply[.check] = { [self] _ in clock.set(clock.now().addingTimeInterval(9)); return StandInClaude.card("Rents rose 40%") }
+        clock.set(clock.now().addingTimeInterval(4))
+        s.addUtterance("Rents doubled.", source: .replay)
+        s.tick()
+        await settle(s)
+        XCTAssertEqual(claude.calls, [.triage], "too soon to look again")
+        await talk(s, after: 12, "And so on")
+        XCTAssertEqual(claude.calls, [.triage, .triage, .check], "16 s after the last look")
+        XCTAssertEqual(try XCTUnwrap(s.cards.first?.latency), 12 + 9, accuracy: 0.01)
     }
 
     func testFromNewLinesToACard() async {
@@ -261,6 +181,40 @@ final class FailureTests: XCTestCase {
 
     // MARK: A session that is continued
 
+    func testAQuestionThatFailedDoesntKeepItsClaimOffTheList() async {
+        claude.reply[.ask] = { _ in throw StandInClaude.offline }
+        let s = session()
+        s.ask("Was unemployment under 4% in 2019?")
+        await settle(s)
+        XCTAssertEqual(s.cards.map(\.sources.count), [0], "a card that says it couldn't finish")
+        XCTAssertTrue(s.list("Unemployment was under 4% in 2019.", label: "Unemployment was under 4% in 2019", important: true, atLine: 1))
+        XCTAssertFalse(s.list("Unemployment was below 4% in 2019.", label: "Unemployment under 4% in 2019", important: true, atLine: 2))
+    }
+
+    func testThePromptsSayTheDayOfTheTalk() async throws {
+        claude.reply[.triage] = { _ in StandInClaude.claim("Rents doubled.") }
+        claude.reply[.check] = { _ in StandInClaude.card("Rents rose 40%") }
+        func systems() -> [String] {
+            claude.bodies.compactMap { (($0["system"] as? [[String: Any]])?.first)?["text"] as? String }
+        }
+        let s = session()
+        await talk(s)
+        await talk(s)
+        XCTAssertEqual(claude.calls, [.triage, .check, .triage, .check])
+        // The day is the clock's, where the Mac is.
+        func day(_ d: Date) -> String { d.formatted(.dateTime.month(.wide).day().year().locale(Locale(identifier: "en_US"))) }
+        XCTAssertTrue(systems().allSatisfy { $0.contains(day(clock.now())) }, "the clock's day")
+        XCTAssertEqual(Set(systems()).count, 2, "the same all session, so they stay cached")
+        s.close()
+
+        clock.set(clock.now().addingTimeInterval(3 * 86_400))
+        let again = try XCTUnwrap(Session.open(dir: dir, clock: clock, config: EngineConfig(profile: .mac, splitMap: false), tickInterval: nil))
+        again.disableMap = true
+        await talk(again)
+        XCTAssertTrue(systems().last?.contains(day(clock.now())) ?? false, "continued three days later")
+        XCTAssertNotEqual(Set(systems()).count, 2)
+    }
+
     func testAContinuedSessionRemembersItsChecks() async throws {
         var n = 0
         claude.reply[.triage] = { _ in n += 1; return StandInClaude.claim("Claim number \(n).") }
@@ -276,7 +230,7 @@ final class FailureTests: XCTestCase {
         let library = dir.appendingPathComponent("other")
         let moved = try SessionFile.decode(try SessionFile(dir: dir).encoded()).install(in: library).dir
         for folder in [dir!, moved] {
-            let again = try XCTUnwrap(Session.open(dir: folder, review: true, clock: clock, config: EngineConfig(profile: .mac), tickInterval: nil))
+            let again = try XCTUnwrap(Session.open(dir: folder, review: true, clock: clock, config: EngineConfig(profile: .mac, splitMap: false), tickInterval: nil))
             again.disableMap = true
             XCTAssertEqual(again.checkedNoCard, ["Claim number 2."])
             let before = claude.count(.check)
@@ -306,7 +260,7 @@ final class FailureTests: XCTestCase {
         let saved = SessionFile(meta: SessionMeta(id: "x", title: "t", createdAt: start, outline: "", proactivity: .off),
                                 lines: lines, cards: [], map: map, usage: [:], mapEdits: "")
         let folder = try saved.install(in: dir).dir
-        let s = try XCTUnwrap(Session.open(dir: folder, review: true, clock: clock, config: EngineConfig(profile: .mac), tickInterval: nil))
+        let s = try XCTUnwrap(Session.open(dir: folder, review: true, clock: clock, config: EngineConfig(profile: .mac, splitMap: false), tickInterval: nil))
         clock.set(clock.now().addingTimeInterval(1200))   // opened, looked at, then continued
 
         let same = #"{"route": "continue", "route_topic_id": "t-rent", "topic_summary": "", "ops": []}"#

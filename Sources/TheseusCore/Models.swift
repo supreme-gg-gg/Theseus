@@ -87,7 +87,7 @@ struct Card: Codable, Identifiable, Hashable {
     var mapNodeId: String?
     var pinned: Bool = false
     var dismissed: Bool = false
-    /// Seconds from the newest line the check had heard (or from the question) to this card.
+    /// Seconds to this card from the oldest line the look hadn't read yet (or from the question, or from the tap on a listed claim).
     var latency: Double? = nil
     /// The transcript line it answers: the newest line triage saw, or the question's line.
     var line: Int? = nil
@@ -157,12 +157,13 @@ enum Proactivity: String, Codable, CaseIterable, Identifiable {
     case off, quiet, balanced, eager
     var id: String { rawValue }
     var title: String { rawValue.capitalized }
-    /// (cooldown seconds, minimum new words) between looks for a claim worth checking (cheap).
+    /// (cooldown seconds, minimum new words) between looks for a claim worth checking. A look is cheap, and Balanced's
+    /// checks are limited, so it looks often. Eager's aren't: looking as often there would cost far more.
     var pacing: (cooldown: TimeInterval, minWords: Int)? {
         switch self {
         case .off: return nil
         case .quiet: return (75, 50)
-        case .balanced: return (30, 25)
+        case .balanced: return (15, 15)
         case .eager: return (20, 15)
         }
     }
@@ -225,7 +226,8 @@ struct CardsDTO: Decodable {
     var cards: [CardDTO]?
 }
 
-/// What the map model returns: only what changed since the previous map.
+/// What the map model returns: only what changed since the previous map. When the step is split, the quick call fills
+/// in the route and the slow one the edits.
 struct MapEditDTO: Decodable {
     struct OpDTO: Decodable {
         var op: String?          // "add" | "update"
@@ -247,6 +249,7 @@ struct MapEditDTO: Decodable {
     var route_topic_id: String?  // switch: an existing topic id
     var new_topic_id: String?    // new / tangent
     var new_topic_label: String?
+    var from_line: Int?          // new / tangent / switch: the first line on that topic (split step)
     var topic_summary: String?   // rolling 1-2 sentence summary of the active topic ("" = unchanged)
     var reasoning_flag: ReasoningFlagDTO?   // an obvious reasoning problem in the new lines (Reasoning.swift)
 }
@@ -254,10 +257,11 @@ struct MapEditDTO: Decodable {
 /// The per-topic merger: tidies one topic's subtree when the talk leaves it (or every ~10 minutes).
 struct MapMergeDTO: Decodable {
     struct OpDTO: Decodable {
-        var op: String?          // merge | move | relabel | status | gap
+        var op: String?          // merge | move | relabel | correct | status | gap | split
         var id: String?          // the node (gap: a new id)
         var target: String?      // merge: absorb into; move: new parent; gap: parent
-        var label: String?       // relabel / gap
+        var summary: String?     // correct
+        var label: String?       // relabel / correct / gap
         var status: String?      // status: agreed | contested | open
     }
     var topic_summary: String?
@@ -297,6 +301,21 @@ struct ListedClaim: Codable, Identifiable, Hashable {
     var at: Date
     /// It was checked, and nothing reliable enough for a card turned up.
     var noAnswer = false
+
+    /// Whether a claim says nothing that `earlier` (a listed claim, or what a card is about) doesn't: most of its words
+    /// are there, and all its numbers and names. The model is asked not to pick a claim twice, but over a long talk it
+    /// does. A claim of one or two words is too little to go by, so it repeats only itself.
+    static func repeats(_ claim: String, _ earlier: String) -> Bool {
+        let new = ArgumentMap.meaningfulWords(claim), old = ArgumentMap.meaningfulWords(earlier)
+        guard new.count >= 3 else { return !new.isEmpty && new == old }
+        // "Unemployment fell under Obama" is not "Unemployment fell under Trump". The first word has a capital anyway.
+        // "Israeli" and "Israel's" are the same name.
+        let names = claim.split(whereSeparator: { !$0.isLetter && !$0.isNumber }).dropFirst()
+            .filter { $0.first?.isUppercase ?? false }.map { String($0.lowercased().prefix(5)) }
+        guard new.filter({ $0.contains(where: \.isNumber) }).isSubset(of: old),
+              names.allSatisfy({ n in old.contains { $0.hasPrefix(n) } }) else { return false }
+        return Double(new.intersection(old).count) / Double(new.count) >= 0.7
+    }
 }
 
 /// What Theseus has checked on its own, for Balanced's limit and so the same claim isn't looked up twice.
@@ -431,7 +450,9 @@ extension ArgumentMap {
 
     /// Apply the model's edits. Nothing is ever deleted: the map only grows, moves and relabels,
     /// and the view collapses what isn't in focus.
-    func applying(_ dto: MapEditDTO, upTo lastLine: Int, scope initialScope: Set<String>? = nil, home: String? = nil) -> ArgumentMap {
+    /// `onDrop`: told why, for each edit that is left out.
+    func applying(_ dto: MapEditDTO, upTo lastLine: Int, scope initialScope: Set<String>? = nil, home: String? = nil,
+                  maxNew: Int = ArgumentMap.maxAddsPerUpdate, onDrop: (MapDrop) -> Void = { _ in }) -> ArgumentMap {
         var m = self
         var scope = initialScope
         if m.rootId == nil {
@@ -465,15 +486,21 @@ extension ArgumentMap {
             }
         }
 
-        // Keep the map coarse: at most `maxAddsPerUpdate` new nodes per update, topics and positions first.
-        func isAdd(_ o: MapEditDTO.OpDTO) -> Bool { !existing.contains(resolve(clean(o.id))) && clean(o.op) != "update" }
+        // Keep the map coarse: at most `maxNew` new nodes per update, topics and positions first.
+        // A new node that repeats one already there becomes an update of it (below), so it doesn't count.
+        func isAdd(_ o: MapEditDTO.OpDTO) -> Bool {
+            guard !existing.contains(resolve(clean(o.id))), clean(o.op) != "update" else { return false }
+            let type = NodeType(rawValue: clean(o.type)) ?? .claim
+            return m.duplicate(of: Self.readable(o.label), type: type, in: type == .thread ? nil : initialScope) == nil
+        }
         func rank(_ o: MapEditDTO.OpDTO) -> Int {
             switch NodeType(rawValue: clean(o.type)) { case .thread: return 0; case .claim: return 1; case .question: return 2; default: return 3 }
         }
         let adds = ops.enumerated().filter { isAdd($0.element) }
-        if adds.count > Self.maxAddsPerUpdate {
+        if adds.count > maxNew {
             let keep = Set(adds.sorted { (rank($0.element), $0.offset) < (rank($1.element), $1.offset) }
-                .prefix(Self.maxAddsPerUpdate).map(\.offset))
+                .prefix(maxNew).map(\.offset))
+            for _ in keep.count..<adds.count { onDrop(.overLimit) }
             ops = ops.enumerated().filter { !isAdd($0.element) || keep.contains($0.offset) }.map(\.element)
         }
 
@@ -484,7 +511,7 @@ extension ArgumentMap {
             // Working set: the live call may only touch the active topic. Edits elsewhere are dropped,
             // and new nodes pointed elsewhere land in the active topic.
             if let sc = scope {
-                if existing.contains(id) && !sc.contains(id) { continue }
+                if existing.contains(id) && !sc.contains(id) { onDrop(.outsideTopic); continue }
                 // A point that is already there stays where it is ("" means the parent isn't changing).
                 if !sc.contains(parent) { parent = existing.contains(id) ? "" : home ?? parent }
                 scope?.insert(id)   // nodes added in this update are part of the working set too
@@ -496,15 +523,16 @@ extension ArgumentMap {
             // A new node that repeats an existing one becomes an update of that one. Only in this topic: a point that
             // was also made in another one belongs in both. (A topic is the same topic wherever it is.)
             if isNew, let dup = m.duplicate(of: Self.readable(op.label), type: type ?? .claim, in: type == .thread ? nil : scope) {
-                if let sc = scope, !sc.contains(dup) { continue }   // a topic elsewhere: the route says when to go there
+                if let sc = scope, !sc.contains(dup) { onDrop(.outsideTopic); continue }   // a topic elsewhere: the route says when to go there
                 aliases[id] = dup
                 id = dup
                 isNew = false
             }
             if let i = m.nodes.firstIndex(where: { $0.id == id }) {
                 // update (an "add" of an existing id is an update too)
-                if !parent.isEmpty, parent != id, clean(op.op) == "update" { m.nodes[i].parent = parent }
-                if let t = type, clean(op.op) == "update" { m.nodes[i].type = t }
+                // The topic itself stays a topic where it is: only the global pass moves one.
+                if !parent.isEmpty, parent != id, id != home, clean(op.op) == "update" { m.nodes[i].parent = parent }
+                if let t = type, id != home, clean(op.op) == "update" { m.nodes[i].type = t }
                 if !Self.readable(op.label).isEmpty, clean(op.op) == "update" || m.nodes[i].label.count < 3 { m.nodes[i].label = Self.readable(op.label) }
                 if !Self.readable(op.summary).isEmpty { m.nodes[i].summary = Self.readable(op.summary) }
                 if let d = Drift(rawValue: clean(op.drift)) { m.nodes[i].drift = d }
@@ -513,7 +541,7 @@ extension ArgumentMap {
                 if ["agreed", "contested", "open"].contains(clean(op.status)) { m.nodes[i].status = clean(op.status) }
             } else if isNew && (clean(op.op) != "update" || !Self.readable(op.label).isEmpty) {
                 let label = Self.readable(op.label)
-                guard label.count >= 3 else { continue }   // skip junk like "x"
+                guard label.count >= 3 else { onDrop(.noLabel); continue }   // junk like "x"
                 m.nodes.append(MapNode(
                     id: id, parent: parent.isEmpty ? rootId : parent, type: type ?? .claim,
                     label: label, summary: Self.readable(op.summary),
@@ -586,13 +614,14 @@ extension ArgumentMap {
         return m
     }
 
+    static func meaningfulWords(_ s: String) -> Set<String> {
+        let stop: Set<String> = ["the", "a", "an", "of", "and", "or", "in", "on", "to", "for", "vs", "with", "about"]
+        return Set(s.lowercased().split(whereSeparator: { !$0.isLetter && !$0.isNumber }).map(String.init).filter { !stop.contains($0) })
+    }
+
     /// True when two labels share most of their meaningful words.
     static func similarLabels(_ a: String, _ b: String) -> Bool {
-        let stop: Set<String> = ["the", "a", "an", "of", "and", "or", "in", "on", "to", "for", "vs", "with", "about"]
-        func words(_ s: String) -> Set<String> {
-            Set(s.lowercased().split(whereSeparator: { !$0.isLetter && !$0.isNumber }).map(String.init).filter { !stop.contains($0) })
-        }
-        let x = words(a), y = words(b)
+        let x = meaningfulWords(a), y = meaningfulWords(b)
         guard !x.isEmpty, !y.isEmpty else { return false }
         return Double(x.intersection(y).count) / Double(min(x.count, y.count)) >= 0.75
     }

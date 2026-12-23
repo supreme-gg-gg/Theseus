@@ -4,6 +4,7 @@ import Foundation
 ///   - Long-term memory: one line per topic (label, when it was discussed, a rolling summary).
 ///   - Working set: the active topic's subtree. The live map call sees only that plus the latest lines,
 ///     and may only edit inside it. A routing decision first says where the new lines belong.
+///     (On the Mac these are two calls, `EngineProfile.twoCallMap`: where the talk is, then what was argued since the last read.)
 ///   - Per-topic merger: when the talk leaves a topic (or every ~10 minutes), one call tidies that
 ///     subtree only: fold duplicates, set agreed / contested / open, add gaps for unexplored sub-questions.
 ///   - Global pass: sees only the topic outline; regroups topics and fixes the central question.
@@ -74,7 +75,7 @@ extension ArgumentMap {
     }
 
     /// Route the latest lines, then apply the edits inside the (new) active topic only.
-    func applyingStep(_ dto: MapEditDTO, upTo lastLine: Int) -> ArgumentMap {
+    func applyingStep(_ dto: MapEditDTO, upTo lastLine: Int, onDrop: (MapDrop) -> Void = { _ in }) -> ArgumentMap {
         var m = self
         func clean(_ s: String?) -> String { (s ?? "").trimmingCharacters(in: .whitespacesAndNewlines) }
         if m.rootId == nil {
@@ -89,7 +90,7 @@ extension ArgumentMap {
         // 1. Route.
         let decision = clean(dto.route)
         let target = resolve(clean(dto.route_topic_id))
-        let firstNew = max(1, lastLine)
+        let firstNew = dto.from_line ?? max(1, lastLine)
         switch decision {
         case "switch", "continue":
             if let t = m.reopenTopic(of: target) {
@@ -118,13 +119,28 @@ extension ArgumentMap {
 
         // 2. Edits inside the working set. With no topic yet, the first edits may create one.
         let scope = m.activeTopic.map { m.subtree($0) }
-        m = m.applying(dto, upTo: lastLine, scope: scope, home: m.activeTopic)
-        if let t = m.activeTopic, let i = m.nodes.firstIndex(where: { $0.id == t }) {
-            let summary = Self.shortSummary(Self.readable(dto.topic_summary))
-            if summary.wordCount >= 3 { m.nodes[i].summary = summary }
+        m = m.applying(dto, upTo: lastLine, scope: scope, home: m.activeTopic, onDrop: onDrop)
+        if let t = m.activeTopic {
+            m.setSummary(of: t, dto.topic_summary)
             if let cur = m.node(m.currentNodeId), !m.subtree(t).contains(cur.id) { m.currentNodeId = t }
         }
         return m
+    }
+
+    /// The slow call of a split step: edits inside one topic, whether or not the talk is still on it.
+    func applyingPoints(_ dto: MapEditDTO, topic: String, upTo lastLine: Int, maxNew: Int,
+                        onDrop: (MapDrop) -> Void = { _ in }) -> ArgumentMap {
+        var dto = dto
+        dto.current_node_id = nil   // that is for the quick call to say
+        if !centralQuestion.isEmpty, centralQuestion != "Discussion" { dto.central_question = nil }   // only the global pass changes it
+        var m = applying(dto, upTo: lastLine, scope: subtree(topic), home: topic, maxNew: maxNew, onDrop: onDrop)
+        m.setSummary(of: topic, dto.topic_summary)
+        return m
+    }
+
+    private mutating func setSummary(of topic: String, _ raw: String?) {
+        let summary = Self.shortSummary(Self.readable(raw))
+        if summary.wordCount >= 3, let i = nodes.firstIndex(where: { $0.id == topic }) { nodes[i].summary = summary }
     }
 
     /// Which lines were said on each topic, worked out from where its points first came up: a line belongs to the
@@ -163,7 +179,9 @@ extension ArgumentMap {
     }
 
     /// Apply the per-topic merger, only inside `topic`.
-    func applyingMerge(_ dto: MapMergeDTO, topic: String, atLine: Int, maxGaps: Int = 2) -> ArgumentMap {
+    /// - saidFrom: the first line the merger was shown, when the topic's earlier lines were left out: it can't
+    ///   check a point from before that, so it doesn't correct one.
+    func applyingMerge(_ dto: MapMergeDTO, topic: String, atLine: Int, maxGaps: Int = 2, saidFrom: Int = 0) -> ArgumentMap {
         var m = self
         func clean(_ s: String?) -> String { (s ?? "").trimmingCharacters(in: .whitespacesAndNewlines) }
         let aliases = m.aliases ?? [:]
@@ -197,6 +215,13 @@ extension ArgumentMap {
             case "relabel":
                 guard scope.contains(id), Self.readable(op.label).count >= 3, let i = m.nodes.firstIndex(where: { $0.id == id }) else { continue }
                 m.nodes[i].label = Self.readable(op.label)
+            case "correct":
+                guard id != topic, scope.contains(id), let i = m.nodes.firstIndex(where: { $0.id == id }) else { continue }
+                // A card's verdict is on the point as it stood, and a point from before the lines shown can't be checked.
+                guard m.nodes[i].cardId.isEmpty, saidFrom == 0 || m.nodes[i].firstLine >= saidFrom else { continue }
+                let label = Self.readable(op.label), summary = Self.readable(op.summary)
+                if label.count >= 3 { m.nodes[i].label = label }
+                if !summary.isEmpty { m.nodes[i].summary = summary }
             case "status":
                 guard scope.contains(id), ["agreed", "contested", "open"].contains(clean(op.status)),
                       let i = m.nodes.firstIndex(where: { $0.id == id }) else { continue }
@@ -220,8 +245,7 @@ extension ArgumentMap {
             default: continue
             }
         }
-        let summary = Self.shortSummary(Self.readable(dto.topic_summary))
-        if summary.wordCount >= 3, let i = m.nodes.firstIndex(where: { $0.id == topic }) { m.nodes[i].summary = summary }
+        m.setSummary(of: topic, dto.topic_summary)
         m.normalize()
         return m
     }

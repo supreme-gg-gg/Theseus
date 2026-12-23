@@ -93,7 +93,7 @@ it marks wrong. **A wrong card is a release blocker even if every other check pa
 Write a short summary for the user, in this order:
 
 1. PASS or FAIL, the commit tested, and which tiers ran.
-2. The numbers that moved compared with the previous version in the progress tracker: cost per
+2. The numbers that moved compared with the previous version's report: cost per
    hour, card count and latency, line length, central-question changes, map score.
 3. Anything wrong you saw in the frames or cards, with the frame or card.
 4. The video (`video.mp4`) and the `REPORT.md` files attached.
@@ -102,9 +102,7 @@ Write a short summary for the user, in this order:
    a minute locked (cards pause, by design), a call partway through, a headset connected partway
    through, then the recap.
 
-Then add the version's results to the progress tracker if the user keeps one (Mac and iPhone have
-separate trackers), and keep the run
-folders until the user has looked.
+Keep the run folders until the user has looked.
 
 ## Changing the targets
 

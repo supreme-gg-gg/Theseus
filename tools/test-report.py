@@ -22,7 +22,7 @@ from pathlib import Path
 TARGETS = {
     "cost_per_hour": 2.00,        # US$ per hour of talk, Balanced, map on
     "errors": 0,                  # failed model calls
-    "live_latency_median": 45,    # s from the newest line heard to its card (live runs)
+    "live_latency_median": 45,    # s from the oldest line the look hadn't read yet to its card (live runs)
     "live_words_median": 60,      # words per transcript line (live runs)
     "question_changes_per_10min": 1,
     "min_minutes_for_cost": 8,    # shorter talks are dominated by fixed costs; cost is not judged
@@ -70,7 +70,7 @@ def analyse(run: Path, live: bool, speed: float):
     summary = read_json(s / "summary.json", {})
     mp = read_json(s / "map.json", {})
     edits = read_jsonl(s / "map-edits.jsonl")
-    events = read_jsonl(run / "events.jsonl")
+    calls = read_jsonl(s / "calls.jsonl")
     summary_md = (run / "summary.md").read_text() if (run / "summary.md").exists() else ""
 
     # Talk length in minutes of original speech (a live clip played at 1.5x covers 1.5x the talk).
@@ -94,7 +94,7 @@ def analyse(run: Path, live: bool, speed: float):
             speakers[l["speaker"]] = speakers.get(l["speaker"], 0) + 1
 
     lat = [c["latency"] for c in cards if c.get("latency") is not None]
-    errors = [e for e in events if e.get("type") == "call_end" and e.get("error")]
+    errors = [c for c in calls if c.get("error.type")]
     q_changes = []
     for e in edits:
         for ch in e.get("changes", []):
@@ -114,7 +114,7 @@ def analyse(run: Path, live: bool, speed: float):
             score = t[i:].split("\n\n")[0]
 
     return dict(name=run.name, session=s, live=live, lines=lines, words=words, speakers=speakers,
-                cards=cards, lat=lat, minutes=minutes, cost=cost, per_hour=per_hour, errors=errors,
+                cards=cards, calls=calls, lat=lat, minutes=minutes, cost=cost, per_hour=per_hour, errors=errors,
                 q_changes=q_changes, question=mp.get("centralQuestion") or summary.get("centralQuestion", ""),
                 nodes=len(nodes), topics=[t.get("label") for t in topics], score=score, judged=judged,
                 video=(run / "video.mp4").exists())
@@ -129,8 +129,8 @@ def checks(r):
     add(f"Cost at most ${TARGETS['cost_per_hour']:.2f} per hour",
         None if ph is None or short else ph <= TARGETS["cost_per_hour"],
         "no cost recorded" if ph is None else f"${ph:.2f} per hour" + (" (talk too short to judge)" if short else ""))
-    if not r["live"]:
-        add("No failed model calls", len(r["errors"]) <= TARGETS["errors"], f"{len(r['errors'])} failed")
+    add("No failed model calls", len(r["errors"]) <= TARGETS["errors"] if r["calls"] else None,
+        f"{len(r['errors'])} failed" if r["calls"] else "this run has no call log")
     if r["live"]:
         med = statistics.median(r["lat"]) if r["lat"] else None
         add(f"Median card latency at most {TARGETS['live_latency_median']} s",
@@ -153,6 +153,22 @@ def checks(r):
     return out
 
 
+def steps(r):
+    """Time and cost of each step, from calls.jsonl."""
+    if not r["calls"]:
+        return []
+    by = {}
+    for c in r["calls"]:
+        by.setdefault(c["theseus.step"], []).append(c)
+    md = ["", "| Step | Calls | Median | Longest | Cost | An hour |", "|---|---|---|---|---|---|"]
+    for step, cs in by.items():
+        secs = [c["gen_ai.client.inference.duration"] for c in cs]
+        cost = sum(c["theseus.cost_usd"] for c in cs)
+        hour = f"${cost * 60 / r['minutes']:.2f}" if r["minutes"] else ""
+        md.append(f"| {step} | {len(cs)} | {statistics.median(secs):.1f} s | {max(secs):.1f} s | ${cost:.3f} | {hour} |")
+    return md
+
+
 def section(r):
     md = [f"## {r['name']}{' (live)' if r['live'] else ' (replay)'}", ""]
     md.append(f"- Talk: {fmt_min(r['minutes'])} in {len(r['lines'])} lines; "
@@ -166,12 +182,13 @@ def section(r):
     md.append(f"- Map: {r['nodes']} nodes, {len(r['topics'])} topics: " + "; ".join(r["topics"]))
     md.append(f"- Central question: {r['question']}" + (f" ({len(r['q_changes'])} changes)" if r["q_changes"] else ""))
     if r["errors"]:
-        md.append(f"- Failed calls: {len(r['errors'])}, first: {r['errors'][0].get('error', '')[:160]}")
+        md.append(f"- Failed calls: {len(r['errors'])}, first: {r['errors'][0].get('error.message', '')[:160]}")
     if r["video"]:
         md.append(f"- Video: `{r['name']}/video.mp4`")
     md.append(f"- Session files: `{r['session']}`")
     md += ["", "| Check | Result | Detail |", "|---|---|---|"]
     md += [f"| {a} | {b} | {c} |" for a, b, c in checks(r)]
+    md += steps(r)
     md += ["", f"Cards ({len(r['cards'])}):", ""]
     for c in r["cards"]:
         lat = f", {c['latency']:.0f} s" if c.get("latency") is not None and r["live"] else ""
@@ -195,8 +212,7 @@ Theseus listening on the Mac's microphone (Settings > Microphones: one shared mi
 - [ ] During: ask one question with "Hey Theseus" and one with the hotkey. Did both answer?
 - [ ] During: are Speaker 1 and Speaker 2 on the right people? Rename them in the transcript.
 - [ ] After: open the recap. Does it match what you discussed? What is missing or wrong?
-- [ ] After: note the three things that would most improve the next version, and add them to the
-      progress tracker.
+- [ ] After: note the three things that would most improve the next version.
 """
 
 

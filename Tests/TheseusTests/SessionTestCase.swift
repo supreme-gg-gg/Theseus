@@ -1,0 +1,106 @@
+import Foundation
+import XCTest
+@testable import Theseus
+
+/// A stand-in for the Claude API: canned replies and errors, so the loop from new lines to a card, an answer or a
+/// map step runs for free, including when a call fails.
+final class StandInClaude {
+    enum Call: String { case triage, check, ask, map, whereNow, points, merge, tidy, refresh, note }
+    /// What each kind of call gives, asked each time it is made.
+    var reply: [Call: ([String: Any]) async throws -> [String: Any]] = [:]
+    private(set) var calls: [Call] = []
+    private(set) var bodies: [[String: Any]] = []
+
+    func install() {
+        ClaudeClient.standIn = { [self] body in
+            let call = Self.kind(body)
+            calls.append(call)
+            bodies.append(body)
+            guard let r = reply[call] else { throw LLMError(kind: .api, message: "No reply set for \(call.rawValue)") }
+            return try await r(body)
+        }
+    }
+    func remove() { ClaudeClient.standIn = nil }
+    func count(_ c: Call) -> Int { calls.filter { $0 == c }.count }
+
+    static func kind(_ body: [String: Any]) -> Call {
+        if body["tools"] != nil {
+            if body["max_tokens"] as? Int == 0 { return .refresh }
+            return body["max_tokens"] as? Int == ClaudeClient.checkMaxTokens ? .check : .ask
+        }
+        let format = (body["output_config"] as? [String: Any])?["format"] as? [String: Any]
+        let fields = Set((((format?["schema"] as? [String: Any])?["properties"]) as? [String: Any] ?? [:]).keys)
+        if fields.contains("check") { return .triage }
+        if fields.contains("route") { return fields.contains("ops") ? .map : .whereNow }
+        if fields.contains("show") { return .note }
+        if fields.isSuperset(of: ["topic_summary", "central_question"]) { return .points }
+        return fields.contains("topic_summary") ? .merge : .tidy
+    }
+
+    // MARK: Replies
+
+    static func json(_ text: String, model: String = "claude-haiku-5-5") -> [String: Any] {
+        ["model": model, "stop_reason": "end_turn", "content": [["type": "text", "text": text]],
+         "usage": ["input_tokens": 100, "output_tokens": 10]]
+    }
+
+    static func claim(_ text: String, priority: String = "normal") -> [String: Any] {
+        json(#"{"check": true, "claim": "\#(text)", "label": "\#(text)", "priority": "\#(priority)"}"#)
+    }
+
+    /// One searched page and one card that cites it.
+    static func card(_ headline: String, model: String = "claude-opus-5-5") -> [String: Any] {
+        let card: [String: Any] = ["kind": "data", "about": "rents", "headline": headline, "detail": "The report says so.",
+                                   "verdict": "supported", "confidence": "high", "map_node_id": "",
+                                   "sources": [["title": "Report", "url": "https://example.org/report"]]]
+        return ["model": model, "stop_reason": "tool_use",
+                "content": [["type": "web_search_tool_result",
+                             "content": [["type": "web_search_result", "url": "https://example.org/report", "title": "Report"]]],
+                            ["type": "tool_use", "name": "show_cards", "input": ["cards": [card]]]],
+                "usage": ["input_tokens": 1000, "output_tokens": 200]]
+    }
+
+    static let offline = LLMError(kind: .network, message: "Can't reach the Claude API.")
+}
+
+/// A session on a clock that stands still, with a stand-in for the Claude API.
+@MainActor
+class SessionTestCase: XCTestCase {
+    var dir: URL!
+    var clock: ManualClock!
+    var claude: StandInClaude!
+
+    override func setUp() async throws {
+        dir = FileManager.default.temporaryDirectory.appendingPathComponent("theseus-failure-\(UUID().uuidString)")
+        clock = ManualClock(start: Date(timeIntervalSince1970: 1_790_000_000))
+        claude = StandInClaude()
+        claude.install()
+    }
+
+    override func tearDown() async throws {
+        claude.remove()
+        try? FileManager.default.removeItem(at: dir)
+    }
+
+    /// With the map step in one call unless the test asks for two (MapStepTests, MapReadTests).
+    func session(_ level: Proactivity = .balanced, config: EngineConfig = EngineConfig(profile: .mac, splitMap: false)) -> Session {
+        let s = Session.create(title: "t", dir: dir, clock: clock, config: config, tickInterval: nil)
+        s.setProactivity(level)
+        s.disableMap = true
+        return s
+    }
+
+    /// Waits for running calls, on the real clock (the session's stands still).
+    func settle(_ s: Session) async {
+        for _ in 0..<400 where s.isBusy { try? await Task.sleep(for: .milliseconds(5)) }
+        XCTAssertFalse(s.isBusy)
+    }
+
+    /// Enough new words for a look at any level, `seconds` after the last ones.
+    func talk(_ s: Session, after seconds: TimeInterval = 40, _ text: String = "Rents doubled") async {
+        clock.set(clock.now().addingTimeInterval(seconds))
+        s.addUtterance(text + String(repeating: " and so on", count: 20) + ".", source: .replay)
+        s.tick()
+        await settle(s)
+    }
+}

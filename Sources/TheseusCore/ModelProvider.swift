@@ -27,6 +27,12 @@ struct EngineConfig {
     static let defaultCheapSearch = false
     var cheapSearch = EngineConfig.defaultCheapSearch
 
+    /// The live map step in two calls: a quick one for where the talk is, and one that reads what was said on the topic
+    /// since its last read to say what was argued. nil: as the profile has it (`EngineProfile.twoCallMap`).
+    /// `defaults write` key "map.split", or `replay --map-step one|two`.
+    var splitMap: Bool? = nil
+    var twoCallMap: Bool { splitMap ?? profile.twoCallMap }
+
     static func fromDefaults() -> EngineConfig {
         let d = UserDefaults.standard
         let research = d.string(forKey: "model.research") ?? ""
@@ -40,7 +46,8 @@ struct EngineConfig {
                             proactiveCardLifetime: lifetime > 0 ? lifetime : 180,
                             profile: profile,
                             reasoningNotes: d.object(forKey: "reasoningNotes") as? Bool ?? true,
-                            cheapSearch: d.object(forKey: "cards.cheapSearch") as? Bool ?? defaultCheapSearch)
+                            cheapSearch: d.object(forKey: "cards.cheapSearch") as? Bool ?? defaultCheapSearch,
+                            splitMap: d.object(forKey: "map.split") as? Bool)
     }
 
     func research() -> ClaudeClient { ClaudeClient(model: researchModel) }
@@ -49,7 +56,7 @@ struct EngineConfig {
 }
 
 /// How the engine paces itself. `.mac` is tuned for long recorded sessions;
-/// `.shortChat` for ~20-minute chats on the phone: quicker map steps and cards, fewer and cheaper
+/// `.shortChat` for ~20-minute chats on the phone: quicker map steps, fewer and cheaper
 /// searches, no periodic regrouping. Past `longChatAfter` a short chat falls back to the Mac's
 /// merger and global-pass cadence so the topic list stays tidy.
 struct EngineProfile: Sendable, Equatable {
@@ -57,9 +64,17 @@ struct EngineProfile: Sendable, Equatable {
     /// Live map step: at most this often, once this many new words arrived.
     var mapMinInterval: TimeInterval
     var mapMinNewWords: Int
-    /// Unprompted-card check: overrides the proactivity's (cooldown, words) when set.
-    var cardCooldown: TimeInterval?
-    var cardMinWords: Int?
+    /// The live map step in two calls (see `EngineConfig.splitMap`). On for long sessions: on the Shapiro debate it
+    /// covered as much of the reference as the one call or more, with a third fewer points added and half as many folded
+    /// away again, and topics and the "now" marker move twice as often. Off on the phone, where the one call already
+    /// runs every 20 s: there the two calls made a thinner map, no sooner.
+    var twoCallMap: Bool
+    /// In two calls: the quick call that says where the talk is runs at most this often.
+    var whereInterval: TimeInterval
+    /// What was argued is added to the map once the first words not read yet are this old (half that on a topic with
+    /// no points yet), at most this many points at a time.
+    var pointsInterval: TimeInterval
+    var maxNewPoints: Int
     var proactiveSearches: Int
     var askSearches: Int
     /// Merge the active topic every ~10 minutes / once it is crowded (always merged on leaving it).
@@ -78,12 +93,12 @@ struct EngineProfile: Sendable, Equatable {
     var longChatAfter: TimeInterval?
     var defaultCardModel: String?
 
-    static let mac = EngineProfile(name: "mac", mapMinInterval: 40, mapMinNewWords: 15, cardCooldown: nil, cardMinWords: nil,
+    static let mac = EngineProfile(name: "mac", mapMinInterval: 40, mapMinNewWords: 15, twoCallMap: true, whereInterval: 20, pointsInterval: 15, maxNewPoints: 3,
                                    proactiveSearches: 2, askSearches: 3, periodicMerge: true, firstQuestionAfter: nil,
                                    tidyAtEnd: true, gapsPerTopic: 2, cardsStay: false, costCeiling: nil,
                                    longChatAfter: nil, defaultCardModel: nil)
 
-    static let shortChat = EngineProfile(name: "short", mapMinInterval: 20, mapMinNewWords: 15, cardCooldown: 45, cardMinWords: 20,
+    static let shortChat = EngineProfile(name: "short", mapMinInterval: 20, mapMinNewWords: 15, twoCallMap: false, whereInterval: 20, pointsInterval: 20, maxNewPoints: 2,
                                          proactiveSearches: 1, askSearches: 2, periodicMerge: false, firstQuestionAfter: 180,
                                          tidyAtEnd: true, gapsPerTopic: 1, cardsStay: true, costCeiling: 2.5,
                                          longChatAfter: 1200, defaultCardModel: EngineConfig.defaultShortChatCardModel)
@@ -108,7 +123,7 @@ struct EngineProfile: Sendable, Equatable {
 enum Effort: String { case low, medium, high }
 
 struct LLMError: LocalizedError {
-    enum Kind { case noCredentials, auth, rateLimit, refusal, network, api, format, cutOff }
+    enum Kind: String { case noCredentials, auth, rateLimit, refusal, network, api, format, cutOff }
     var kind: Kind
     var message: String
     /// What a call that did answer (refused or cut off) still cost, so it can be counted.

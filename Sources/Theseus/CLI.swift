@@ -9,8 +9,8 @@ import Foundation
 ///
 /// Replay writes to --out (default: ./runs/<name>-<time>/):
 ///   events.jsonl   one JSON object per line, call, card and map update, in order
-///   summary.md     cards, the final map as an outline, call timings, tokens and errors
-///   transcript.jsonl, cards.json, map.json, meta.json   the session files, same as the app's
+///   summary.md     cards, the final map as an outline, time and cost of each step, and errors
+///   calls.jsonl, transcript.jsonl, cards.json, map.json, meta.json   the session files, same as the app's
 enum CLI {
     static let usage = """
     Usage:
@@ -27,8 +27,11 @@ enum CLI {
           --speed N             real-time mode at N× (calls take real time, so pacing and latency matter)
                                 default is step mode: after each line, wait for every call it triggered,
                                 which is deterministic and as fast as the model allows
+          --date YYYY-MM-DD     the day the talk took place, for the prompts (default: today)
           --lines A-B           only replay lines A to B (1-based, inclusive)
           --no-map              skip argument-map updates (faster, research cards only)
+          --map-step HOW        the live map step: two (a quick call for where the talk is, one for what was argued) | one (both in one call).
+                                Default: two with --profile mac, one with --profile short
           --reasoning on|off    reasoning notes (default: on; they need --proactivity eager and the map)
           --card-search WHO     cheap (the map model searches, the card model writes) | card (the card model does both)
           --env-file FILE       read API keys from FILE (default: ./.env if present)
@@ -185,11 +188,13 @@ enum CLI {
             print("Unknown --profile (use mac or short)"); return 2
         }
         if let s = o.value("card-search"), !["cheap", "card"].contains(s) { print("Unknown --card-search (use cheap or card)"); return 2 }
+        if let s = o.value("map-step"), !["one", "two"].contains(s) { print("Unknown --map-step (use one or two)"); return 2 }
         let config = EngineConfig(researchModel: o.value("model") ?? EngineConfig.defaultResearchModel,
                                   mapModel: o.value("map-model") ?? EngineConfig.defaultMapModel,
                                   cardModel: o.value("card-model") ?? profile.defaultCardModel,
                                   profile: profile, reasoningNotes: o.value("reasoning") != "off",
-                                  cheapSearch: o.value("card-search").map { $0 == "cheap" } ?? EngineConfig.defaultCheapSearch)
+                                  cheapSearch: o.value("card-search").map { $0 == "cheap" } ?? EngineConfig.defaultCheapSearch,
+                                  splitMap: o.value("map-step").map { $0 == "two" })
         let proactivity = Proactivity(rawValue: o.value("proactivity") ?? "balanced") ?? .balanced
         let speed = o.value("speed").flatMap(Double.init)
 
@@ -230,8 +235,13 @@ enum CLI {
         }
         try FileManager.default.createDirectory(at: outDir, withIntermediateDirectories: true)
 
-        let manual = ManualClock()
-        let clock: SessionClock = speed.map { ScaledClock(speed: $0) } ?? manual
+        var began = Date()
+        if let d = o.value("date") {
+            guard let day = try? Date(d + "T12:00:00Z", strategy: .iso8601) else { print("--date needs a day like 2024-01-23"); return 2 }
+            began = day
+        }
+        let manual = ManualClock(start: began)
+        let clock: SessionClock = speed.map { ScaledClock(speed: $0, from: began) } ?? manual
         let session = Session.create(title: input.lastPathComponent, dir: outDir, clock: clock, config: config,
                                      tickInterval: speed.map { 2 / $0 })
         session.setProactivity(proactivity)
@@ -285,9 +295,9 @@ final class RunRecorder {
     let quiet: Bool
     private let events: FileHandle?
     private(set) var errors: [String] = []
-    private var calls: [(kind: String, seconds: Double, ok: Bool)] = []
+    private var calls: [CallRecord] = []
     private var cardLines: [String: Int] = [:]
-    private var checks: [(claim: String, outcome: CheckOutcome, line: Int)] = []
+    private var checks: [(claim: String, outcome: CheckOutcome, dropped: [CardDrop], line: Int)] = []
     private var flags: [(flag: ReasoningFlag, outcome: String, reason: String?)] = []
 
     init(dir: URL, start: Date, quiet: Bool) {
@@ -307,19 +317,20 @@ final class RunRecorder {
             if !quiet && l.ask { print("  L\(l.n) asks Theseus: \(l.text)") }
         case .callStarted(let kind, let line):
             obj["type"] = "call_start"; obj["kind"] = kind; obj["line"] = line
-        case .callFinished(let kind, let line, let secs, let err):
-            obj["type"] = "call_end"; obj["kind"] = kind; obj["line"] = line; obj["seconds"] = secs
-            if let err { obj["error"] = err; errors.append("L\(line) \(kind): \(err)") }
-            calls.append((kind, secs, err == nil))
+        case .callFinished(let c):
+            obj["type"] = "call_end"; obj["kind"] = c.step; obj["line"] = c.line; obj["seconds"] = c.seconds; obj["outcome"] = c.outcome
+            if let err = c.errorMessage { obj["error"] = err; errors.append("L\(c.line) \(c.step): \(err)") }
+            calls.append(c)
             if !quiet {
-                print(String(format: "  L%-4d %-9@ %5.1fs %@", line, kind as NSString, secs, (err.map { "ERROR \($0)" } ?? "ok") as NSString))
+                print(String(format: "  L%-4d %-9@ %5.1fs %@", c.line, c.step as NSString, c.seconds,
+                             (c.errorMessage.map { "ERROR \($0)" } ?? c.outcome) as NSString))
             }
-        case .checked(let claim, let outcome, let evidence, let line):
+        case .checked(let claim, let outcome, let dropped, let evidence, let line):
             obj["type"] = "check"; obj["line"] = line; obj["claim"] = claim; obj["outcome"] = outcome.rawValue
             if !evidence.isEmpty {
                 obj["evidence"] = evidence.map { ["url": $0.url, "title": $0.title, "date": $0.date, "passage": $0.passage] }
             }
-            checks.append((claim, outcome, line))
+            checks.append((claim, outcome, dropped, line))
         case .listed(let c, let important, let line):
             obj["type"] = "listed"; obj["line"] = line; obj["label"] = c.label; obj["claim"] = c.text; obj["important"] = important
             if !quiet { print("  L\(line) LISTED \(c.label)") }
@@ -354,29 +365,19 @@ final class RunRecorder {
     func finish(session: Session, config: EngineConfig, wall: Double, talk: Double, mode: String) {
         try? events?.close()
         var md = "# Theseus run: \(session.meta.title)\n\n"
-        md += "- Models: research `\(config.researchModel)`, cards `\(config.cardModel ?? config.researchModel)`, map and triage `\(config.mapModel)`; card search on the \(config.cheapSearch ? "map" : "card") model; proactivity \(session.meta.proactivity.rawValue), profile \(config.profile.name), mode \(mode)\n"
+        md += "- Models: research `\(config.researchModel)`, cards `\(config.cardModel ?? config.researchModel)`, map and triage `\(config.mapModel)`; card search on the \(config.cheapSearch ? "map" : "card") model; map step in \(config.twoCallMap ? "two calls" : "one call"); proactivity \(session.meta.proactivity.rawValue), profile \(config.profile.name), mode \(mode)\n"
         md += "- Talk replayed: \(CLI.fmtTime(talk)) in \(session.lines.count) lines; wall time \(CLI.fmtTime(wall))\n"
         let cost = session.estimatedCost
         md += String(format: "- **Estimated cost: $%.2f, about $%.2f per hour of talk**\n", cost, talk > 0 ? cost * 3600 / talk : 0)
         if let lat = session.summary.medianCardLatency {
-            md += String(format: "- Card latency: median %.0f s from the newest line heard to the card%@\n", lat,
-                         mode.contains("step") ? " (step mode: measures model time only)" : "")
+            md += String(format: "- Card latency: median %.0f s from the oldest line the look hadn't read yet to the card%@\n", lat,
+                         mode.contains("step") ? " (step mode: without the time the calls took)" : "")
         }
         for (model, u) in session.usageByModel.sorted(by: { $0.key < $1.key }) {
             md += String(format: "  - %@: $%.3f (%d input, %d cache read, %d cache write, %d output tokens, %d searches)\n",
                          model as NSString, u.cost, u.input, u.cacheRead, u.cacheWrite, u.output, u.searches)
         }
-        for kind in ["triage", "search", "proactive", "refresh", "ask", "map", "merge", "tidy", "reasoning"] {
-            let ks = calls.filter { $0.kind == kind }
-            guard !ks.isEmpty else { continue }
-            let secs = ks.map(\.seconds).sorted()
-            md += String(format: "- %@ calls: %d (%d failed), median %.1fs, max %.1fs\n", kind, ks.count, ks.filter { !$0.ok }.count,
-                         secs[secs.count / 2], secs.last ?? 0)
-        }
-        if session.reasoningUsage.cost > 0 {
-            md += String(format: "- Reasoning notes: $%.3f of the cost above (%d reviews), about $%.2f per hour of talk\n", session.reasoningUsage.cost,
-                         calls.filter { $0.kind == "reasoning" }.count, talk > 0 ? session.reasoningUsage.cost * 3600 / talk : 0)
-        }
+        md += steps(talk: talk)
         md += "\n## Cards (\(session.cards.count))\n\n"
         if session.cards.isEmpty { md += "_None._\n" }
         for c in session.cards {
@@ -389,7 +390,10 @@ final class RunRecorder {
         let without = checks.filter { $0.outcome != .card }
         if !without.isEmpty {
             md += "\nLooked up without a card (\(without.count) of \(checks.count) checks):\n\n"
-            for c in without { md += "- L\(c.line) \(c.claim) (\(c.outcome.rawValue))\n" }
+            for c in without {
+                let why = c.dropped.isEmpty ? "" : ": " + c.dropped.map(\.rawValue).joined(separator: ", ")
+                md += "- L\(c.line) \(c.claim) (\(c.outcome.rawValue)\(why))\n"
+            }
         }
         if !session.claims.isEmpty {
             md += "\n## Claims left to check (\(session.claims.count))\n\n"
@@ -418,6 +422,33 @@ final class RunRecorder {
         }
         md += "\n## Errors (\(errors.count))\n\n" + (errors.isEmpty ? "_None._\n" : errors.map { "- \($0)" }.joined(separator: "\n") + "\n")
         try? md.write(to: dir.appendingPathComponent("summary.md"), atomically: true, encoding: .utf8)
+    }
+
+    /// Time, tokens and cost of each step, what came of its calls, and why the rules dropped anything.
+    private func steps(talk: Double) -> String {
+        var order: [String] = []
+        for c in calls where !order.contains(c.step) { order.append(c.step) }
+        guard !order.isEmpty else { return "" }
+        func counted(_ all: [String]) -> String {
+            Dictionary(grouping: all, by: { $0 }).map { ($0.key, $0.value.count) }.sorted { ($1.1, $0.0) < ($0.1, $1.0) }
+                .map { "\($0.0) \($0.1)" }.joined(separator: ", ")
+        }
+        var table = "\n## Calls\n\n| Step | Calls | Failed | Median | Longest | Output tokens, median | Cost | An hour |\n|---|---|---|---|---|---|---|---|\n"
+        var notes = ""
+        for step in order {
+            let cs = calls.filter { $0.step == step }
+            let secs = cs.map(\.seconds).sorted(), tokens = cs.map(\.usage.output).sorted()
+            let cost = cs.reduce(0) { $0 + $1.usage.cost }
+            table += String(format: "| %@ | %d | %d | %.1f s | %.1f s | %d | $%.3f | $%.2f |\n", step as NSString, cs.count,
+                            cs.filter { $0.errorType != nil }.count, secs[secs.count / 2], secs.last ?? 0, tokens[tokens.count / 2],
+                            cost, talk > 0 ? cost * 3600 / talk : 0)
+            // The map's outcomes are counts of edits: add them up instead.
+            let outcomes = Set(cs.map(\.outcome)).count <= 6 ? counted(cs.map(\.outcome)) : ""
+            let dropped = cs.flatMap(\.dropped)
+            if !outcomes.isEmpty { notes += "- \(step): \(outcomes)\n" }
+            if !dropped.isEmpty { notes += "- \(step), dropped by the rules: \(counted(dropped))\n" }
+        }
+        return table + "\n" + notes
     }
 
     private func outline(_ map: ArgumentMap) -> String {

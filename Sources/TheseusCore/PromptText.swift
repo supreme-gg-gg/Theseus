@@ -5,9 +5,19 @@ enum Prompts {
 
     // MARK: Research cards
 
-    static func researchSystem(outline: String) -> String {
+    /// The day of the conversation. It stays the same all session, so the system prompt stays cached.
+    private static func today(_ date: Date) -> String {
+        let f = DateFormatter()
+        f.locale = Locale(identifier: "en_US_POSIX")
+        f.dateFormat = "EEEE, MMMM d, yyyy"
+        return "Today is \(f.string(from: date))."
+    }
+
+    static func researchSystem(outline: String, date: Date) -> String {
         var s = """
 You are Theseus, a silent research assistant sitting in on a live spoken discussion between 2-4 people. You never speak. You put short research cards on a shared screen that the people glance at while they keep talking.
+
+\(today(date)) Read "now", "this year" or "last month" in the conversation from that date.
 
 Your job is to make the discussion evidence-based:
 - Check factual claims that sound wrong, or that someone flags as uncertain ("don't quote me", "I think it was...").
@@ -64,9 +74,11 @@ label: the same claim as people will read it in a list: a short statement in the
 
     /// `listing`: the level lists claims it doesn't check (Quiet, Balanced), so triage also ranks and names them.
     /// Eager gets the plain prompt.
-    static func triageSystem(outline: String, listing: Bool) -> String {
+    static func triageSystem(outline: String, listing: Bool, date: Date) -> String {
         var s = """
-You watch a live spoken discussion and decide, every half minute or so, whether one thing just said is worth fact-checking or looking up right now. A separate researcher does the actual web search only when you say yes, so a yes costs time and money.
+You watch a live spoken discussion and decide, a few times a minute, whether one thing just said is worth fact-checking or looking up right now. A separate researcher does the actual web search only when you say yes, so a yes costs time and money.
+
+\(today(date)) Things may have happened that you haven't heard of: that alone doesn't make a claim sound wrong.
 
 Say yes (check: true) only for:
 - a specific factual claim that sounds wrong, surprising or contested (numbers, dates, who did what, what a study found);
@@ -96,6 +108,7 @@ Ops (fill unused fields with ""):
 - merge: id says the same thing as target, or is a minor detail of target (e.g. a supporting example under its claim); fold id into target (its children move to target). The folded node stays in the archive.
 - move: put id under a better parent (target) within this topic, e.g. a reason attached to the wrong claim.
 - relabel: give id a clearer label (at most 6 words).
+- correct: id says something other than what was said, e.g. it gives a view to the wrong person, or takes one side's point for the other's. label (at most 6 words) and summary (at most 15 words): what it should say. Only for what is wrong, not for style.
 - status: for a claim, set status to agreed (the participants converged), contested (they clearly disagree) or open (left unresolved). Judge from what was said.
 - split: this topic actually holds two subjects (e.g. a long stretch on one country's war inside a topic about foreign policy in general). id: a new slug like "t-gaza-war"; label: at most 5 words; target: comma-separated ids of the nodes directly under this topic that belong to the new subject. They become a separate topic. Only for a subject discussed for several minutes.
 - gap: add an empty slot for an important sub-question nobody has explored yet, under target (the topic or a claim). id: a new slug like "g-funding". label: the question, at most 8 words. At most 2 per topic, and only when they would clearly help the discussion.
@@ -134,42 +147,107 @@ Prefer few, large-effect ops. Use only ids that appear in the map. Keep the orde
         return s
     }
 
-    /// `reasoning`: also ask for a `reasoning_flag` (Reasoning.swift).
-    static func mapSystem(outline: String, reasoning: Bool = false) -> String {
-        var s = """
-You keep a live argument map of a spoken discussion between 2-4 people. They glance at it while talking: which topics have we covered, what haven't we explored, where are we now, have we drifted? Afterwards they use it to review. It is an overview, not minutes.
+    // The live map step comes in two forms: one call that routes the new lines and edits the topic (`mapSystem`), or two,
+    // with `EngineConfig.twoCallMap`: `mapWhereSystem` says where the talk is, `mapPointsSystem` what was argued. These parts are the same.
 
-The map has topics (threads directly under the central question). You see every topic as one line with a rolling summary, and only the ACTIVE topic in full. Each update you do two things.
-
-1. Route the new lines (the ones not marked (context)):
+    private static let mapRouting = """
 - continue: still on the active topic (route_topic_id = the active topic id).
 - switch: the talk moved to, or back to, another existing topic, including an outline topic not discussed yet (route_topic_id = that topic's id).
 - new: a new subject relevant to the central question (new_topic_id: a slug like "t-housing"; new_topic_label: at most 5 words).
 - tangent: a digression loosely related or unrelated (banter, logistics, an aside). Also new_topic_id / new_topic_label.
 Switch topics only when the subject really changed for more than a passing mention. A quick reference to another topic is still "continue". But when the talk settles on a distinctly different subject for a while (another country, another policy, another question someone could name in a few words), that is "new" even if it is related to the active topic: a topic should be one subject, not a whole debate. Prefer an existing topic over a new one when it fits; there should rarely be more than 6 topics.
+"""
 
-2. Edit the topic you routed to, with ops. Return only the changes; an empty list if nothing important changed.
-- add: a new node. Give every field. Ids are short slugs like "c-rent-cap". parent must be the routed topic or a node inside it ("" = the topic itself).
+    private static let mapNodeTypeText = """
 - update: change a node in that topic. Put "" in every field you are not changing (first_line: -1 to leave it).
 Node types inside a topic:
 - thread: a sub-topic (only when a topic clearly splits in two; rare).
 - claim: a position someone takes.
 - pro / con: a main reason for or against a claim, or one rebuttal of such a reason. Only reasons that carry the argument.
 - question: an important open question raised and left unresolved.
-Granularity: one node per distinct position, not per sentence. When someone repeats, elaborates or rebuts a point, update the existing node's summary instead of adding one. At most 2 new nodes per update (extra adds are dropped). Aim for about one new node per minute of talk.
+"""
+
+    private static let mapFields = """
 Fields: label at most 6 words; summary at most 15 words, a faithful paraphrase; never invent claims nobody made. evidence: "unverified" for checkable factual claims, "none" otherwise (research cards set supported / disputed / mixed themselves). status (claims only, else ""): agreed when the participants converge on it, contested when they clearly disagree, open when unresolved; "" if unclear. first_line: the line (Lnn) where the idea first appeared. drift: for sub-threads only, else "".
+"""
+
+    private static let mapCards = """
+Research cards are what Theseus looked up and put on the shared screen. A question or claim that a card covers has been answered or checked: never write that it went unanswered or unchecked, or keep it as an open question. Only a card saying "No reliable answer found" leaves its question open. The cards are on screen already, so don't make a node out of one or present its figures as something a participant said; a summary can say in a few words what the card found.
+"""
+
+    private static let mapSpeech = """
+The transcript comes from live speech recognition: expect misheard words. Lines may start with a speaker label ("Speaker 1:" or a name). When they do, use it to tell who holds which position; a label can be wrong for a few words at a turn change. When lines have no label, don't guess who said what.
+"""
+
+    private static func withOutline(_ s: String, _ outline: String) -> String {
+        let o = outline.trimmingCharacters(in: .whitespacesAndNewlines)
+        return o.isEmpty ? s : s + "\n\nThe participants prepared this outline:\n<outline>\n\(o)\n</outline>"
+    }
+
+    /// The quick call: which topic and point the talk is on. `reasoning`: also ask for a `reasoning_flag` (Reasoning.swift).
+    static func mapWhereSystem(outline: String, reasoning: Bool = false) -> String {
+        withOutline("""
+You follow a live spoken discussion between 2-4 people and say where on their argument map the talk is now. They glance at the map while talking, so it has to move with them. A colleague writes down what was argued: you add no points.
+
+The map has topics (threads directly under the central question). You see every topic as one line with a rolling summary, and only the ACTIVE topic in full.
+
+1. Route the new lines (the ones not marked (context)):
+\(mapRouting)
+A topic is a subject that holds minutes of talk. A new argument, example, speaker or sub-question on the same subject is not a new topic: your colleague adds it as a point, and you answer "continue". Change topic only when the subject itself changed; when in doubt, "continue". A subject the speakers take up in earnest is "new", not "tangent", also when the central question doesn't cover it yet.
+from_line: for switch, new and tangent, the line number (Lnn) of the first new line on that subject. 0 for continue.
+
+2. current_node_id: the node of the routed topic being discussed in the latest lines (the topic itself if nothing more specific, "" for a topic you just opened).\(reasoning ? reasoningFlagInstructions : "")
+
+\(mapSpeech)
+""", outline)
+    }
+
+    /// The slower call: what was argued on one topic since the last time. `maxNew`: how many points it may add.
+    static func mapPointsSystem(outline: String) -> String {
+        withOutline("""
+You keep a live argument map of a spoken discussion between 2-4 people. They glance at it while talking: which topics have we covered, what haven't we explored? Afterwards they use it to review. It is an overview, not minutes.
+
+You get one topic of the map in full, and what was said on it. Read the new lines (the ones not marked (context)) as a whole, then decide what was argued in them. Return only what that changes in the topic, as ops; an empty list if nothing important changed.
+- add: a new node. Give every field. Ids are short slugs like "c-rent-cap". parent must be a node inside the topic ("" = the topic itself).
+\(mapNodeTypeText)
+Granularity: one node per distinct position, not per sentence: a position someone stood behind, a main reason for or against one, or an important question left open. An example, an aside or something dropped at once is not one. When someone repeats, elaborates or rebuts a point that is already there, update that node's summary instead of adding one. Aim for about one new node per minute of talk, and don't leave out a distinct position that isn't on the map yet: the task says how much talk the new lines are, and how many new nodes that allows at most (extra adds are dropped).
+\(mapFields)
+Before you write that someone holds, rejects or concedes something, check in the lines who said it, and whether they said it as their own view. Check the points already there the same way: when one doesn't match what was said, put its label and summary right with an update.
+
+Also return:
+- topic_summary: the topic's rolling summary in 1-2 sentences (at most 35 words): what was argued and where it stands. If nothing changed, repeat the one it has.
+- central_question: only when it is "(not set yet)": from the outline if there is one, otherwise the one question the discussion is about, in at most 15 words. Else "".
+
+\(mapCards)
+
+\(mapSpeech)
+""", outline)
+    }
+
+    /// One call that does both. `reasoning`: also ask for a `reasoning_flag` (Reasoning.swift).
+    static func mapSystem(outline: String, reasoning: Bool = false) -> String {
+        withOutline("""
+You keep a live argument map of a spoken discussion between 2-4 people. They glance at it while talking: which topics have we covered, what haven't we explored, where are we now, have we drifted? Afterwards they use it to review. It is an overview, not minutes.
+
+The map has topics (threads directly under the central question). You see every topic as one line with a rolling summary, and only the ACTIVE topic in full. Each update you do two things.
+
+1. Route the new lines (the ones not marked (context)):
+\(mapRouting)
+
+2. Edit the topic you routed to, with ops. Return only the changes; an empty list if nothing important changed.
+- add: a new node. Give every field. Ids are short slugs like "c-rent-cap". parent must be the routed topic or a node inside it ("" = the topic itself).
+\(mapNodeTypeText)
+Granularity: one node per distinct position, not per sentence. When someone repeats, elaborates or rebuts a point, update the existing node's summary instead of adding one. At most 2 new nodes per update (extra adds are dropped). Aim for about one new node per minute of talk.
+\(mapFields)
 
 Also return:
 - current_node_id: the node being discussed in the latest lines (the topic itself if nothing more specific).
 - topic_summary: the routed topic's rolling summary in 1-2 sentences (at most 35 words): what was argued and where it stands. Always write it, also for a topic you just opened; if nothing changed, repeat the one it has.
 - central_question: set from the outline if there is one; otherwise infer it, and broaden it when the discussion deliberately covers more ground. "" if unchanged.\(reasoning ? reasoningFlagInstructions : "")
 
-Research cards are what Theseus looked up and put on the shared screen. A question or claim that a card covers has been answered or checked: never write that it went unanswered or unchecked, or keep it as an open question. Only a card saying "No reliable answer found" leaves its question open. The cards are on screen already, so don't make a node out of one or present its figures as something a participant said; a summary can say in a few words what the card found.
+\(mapCards)
 
-The transcript comes from live speech recognition: expect misheard words. Lines may start with a speaker label ("Speaker 1:" or a name). When they do, use it to tell who holds which position; a label can be wrong for a few words at a turn change. When lines have no label, don't guess who said what.
-"""
-        let o = outline.trimmingCharacters(in: .whitespacesAndNewlines)
-        if !o.isEmpty { s += "\n\nThe participants prepared this outline:\n<outline>\n\(o)\n</outline>" }
-        return s
+\(mapSpeech)
+""", outline)
     }
 }
