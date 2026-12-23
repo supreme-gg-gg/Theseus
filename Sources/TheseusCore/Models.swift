@@ -301,6 +301,14 @@ struct ListedClaim: Codable, Identifiable, Hashable {
     var at: Date
     /// It was checked, and nothing reliable enough for a card turned up.
     var noAnswer = false
+
+    /// Whether a claim says nothing that `earlier` (a listed claim, or what a card is about) doesn't: most of its words
+    /// are there, and all its numbers. The model is asked not to pick a claim twice, but over a long talk it does.
+    static func repeats(_ claim: String, _ earlier: String) -> Bool {
+        let new = ArgumentMap.meaningfulWords(claim), old = ArgumentMap.meaningfulWords(earlier)
+        guard !new.isEmpty, new.filter({ $0.contains(where: \.isNumber) }).isSubset(of: old) else { return false }
+        return Double(new.intersection(old).count) / Double(new.count) >= 0.7
+    }
 }
 
 /// What Theseus has checked on its own, for Balanced's limit and so the same claim isn't looked up twice.
@@ -593,13 +601,14 @@ extension ArgumentMap {
         return m
     }
 
+    static func meaningfulWords(_ s: String) -> Set<String> {
+        let stop: Set<String> = ["the", "a", "an", "of", "and", "or", "in", "on", "to", "for", "vs", "with", "about"]
+        return Set(s.lowercased().split(whereSeparator: { !$0.isLetter && !$0.isNumber }).map(String.init).filter { !stop.contains($0) })
+    }
+
     /// True when two labels share most of their meaningful words.
     static func similarLabels(_ a: String, _ b: String) -> Bool {
-        let stop: Set<String> = ["the", "a", "an", "of", "and", "or", "in", "on", "to", "for", "vs", "with", "about"]
-        func words(_ s: String) -> Set<String> {
-            Set(s.lowercased().split(whereSeparator: { !$0.isLetter && !$0.isNumber }).map(String.init).filter { !stop.contains($0) })
-        }
-        let x = words(a), y = words(b)
+        let x = meaningfulWords(a), y = meaningfulWords(b)
         guard !x.isEmpty, !y.isEmpty else { return false }
         return Double(x.intersection(y).count) / Double(min(x.count, y.count)) >= 0.75
     }
