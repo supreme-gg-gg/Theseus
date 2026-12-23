@@ -9,7 +9,7 @@ final class MapStepTests: SessionTestCase {
     private var route = ""
     private var points = 0
 
-    private func mapped(_ config: EngineConfig = EngineConfig(profile: .mac)) -> Session {
+    private func mapped(_ config: EngineConfig = EngineConfig(profile: .mac, splitMap: true)) -> Session {
         route = #"{"route": "new", "new_topic_id": "t-rent", "new_topic_label": "Rent control", "from_line": 1, "current_node_id": ""}"#
         claude.reply[.whereNow] = { [self] _ in StandInClaude.json(route) }
         claude.reply[.points] = { [self] _ in
@@ -134,7 +134,7 @@ final class MapStepTests: SessionTestCase {
         for profile in [EngineProfile.shortChat, .mac] {
             points = 0
             let before = claude.count(.merge)
-            let s = mapped(EngineConfig(profile: profile))
+            let s = mapped(EngineConfig(profile: profile, splitMap: true))
             for w in ["One", "Two", "Three", "Four", "Five"] { await talk(s, w); route = rent }
             XCTAssertEqual(claude.count(.merge), before)
             await s.finish()
@@ -143,11 +143,11 @@ final class MapStepTests: SessionTestCase {
         }
     }
 
-    func testTheSettingGoesBackToOneCall() async {
+    func testOneCallIsTheDefault() async {
         claude.reply[.map] = { _ in
             StandInClaude.json(#"{"route": "new", "new_topic_id": "t-rent", "new_topic_label": "Rent control", "topic_summary": "", "ops": []}"#)
         }
-        let s = mapped(EngineConfig(profile: .mac, splitMap: false))
+        let s = mapped(EngineConfig(profile: .mac))
         for w in ["One", "Two", "Three", "Four", "Five"] { await talk(s, w) }
         XCTAssertEqual(Set(claude.calls), [.map])
     }

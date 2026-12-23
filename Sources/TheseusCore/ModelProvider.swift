@@ -28,9 +28,10 @@ struct EngineConfig {
     var cheapSearch = EngineConfig.defaultCheapSearch
 
     /// The live map step in two calls: a quick one for where the talk is, and a slower one that reads a few minutes of a
-    /// topic together to say what was argued. Off: one call does both from the latest 400 words, as before PR 13, and adds a
-    /// point nearly every time. `defaults write` key "map.split", or `replay --map-step one|two`.
-    static let defaultSplitMap = true
+    /// topic together to say what was argued. Off by default: one call does both from the latest 400 words. On the Shapiro
+    /// debate the split covered 72% of the reference points against 81 to 86% in three runs of the one call, with as many
+    /// wrong points. `defaults write` key "map.split", or `replay --map-step one|two`.
+    static let defaultSplitMap = false
     var splitMap = EngineConfig.defaultSplitMap
 
     static func fromDefaults() -> EngineConfig {

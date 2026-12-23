@@ -2,8 +2,9 @@ import Foundation
 
 /// Map v0.2: focus and context.
 ///   - Long-term memory: one line per topic (label, when it was discussed, a rolling summary).
-///   - Working set: one topic's subtree. The live step first routes the new lines (which topic and point they are on),
-///     then every minute or two edits a topic from what was said on it since the last time. It may only edit inside it.
+///   - Working set: the active topic's subtree. The live map call sees only that plus the latest lines,
+///     and may only edit inside it. A routing decision first says where the new lines belong.
+///     (`EngineConfig.splitMap` makes these two calls: where the talk is, then every minute or two what was argued.)
 ///   - Per-topic merger: when the talk leaves a topic (or every ~10 minutes), one call tidies that
 ///     subtree only: fold duplicates, set agreed / contested / open, add gaps for unexplored sub-questions.
 ///   - Global pass: sees only the topic outline; regroups topics and fixes the central question.

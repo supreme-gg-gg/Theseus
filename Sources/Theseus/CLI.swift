@@ -30,7 +30,7 @@ enum CLI {
           --date YYYY-MM-DD     the day the talk took place, for the prompts (default: today)
           --lines A-B           only replay lines A to B (1-based, inclusive)
           --no-map              skip argument-map updates (faster, research cards only)
-          --map-step HOW        two (default: a quick call for where the talk is, a slower one for what was argued) | one (one call for both)
+          --map-step HOW        one (default: one call for where the talk is and what was argued) | two (a quick call and a slower one)
           --reasoning on|off    reasoning notes (default: on; they need --proactivity eager and the map)
           --card-search WHO     cheap (the map model searches, the card model writes) | card (the card model does both)
           --env-file FILE       read API keys from FILE (default: ./.env if present)

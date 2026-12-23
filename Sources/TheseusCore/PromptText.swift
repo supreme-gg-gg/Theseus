@@ -148,7 +148,7 @@ Prefer few, large-effect ops. Use only ids that appear in the map. Keep the orde
     }
 
     // The live map step comes in two forms: one call that routes the new lines and edits the topic (`mapSystem`), or two,
-    // which is the default: `mapWhereSystem` says where the talk is, `mapPointsSystem` what was argued. These parts are the same.
+    // with `EngineConfig.splitMap`: `mapWhereSystem` says where the talk is, `mapPointsSystem` what was argued. These parts are the same.
 
     private static let mapRouting = """
 - continue: still on the active topic (route_topic_id = the active topic id).
