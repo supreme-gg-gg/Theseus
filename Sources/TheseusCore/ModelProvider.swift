@@ -65,8 +65,10 @@ struct EngineProfile: Sendable, Equatable {
     /// Live map step: at most this often, once this many new words arrived.
     var mapMinInterval: TimeInterval
     var mapMinNewWords: Int
-    /// What was argued is added to the map once the talk has gone on this long (half that on a topic with no points yet),
-    /// at most this many points at a time.
+    /// In two calls (`EngineConfig.splitMap`): the quick call that says where the talk is runs at most this often.
+    var whereInterval: TimeInterval
+    /// What was argued is added to the map once the first words not read yet are this old (half that on a topic with
+    /// no points yet), at most this many points at a time.
     var pointsInterval: TimeInterval
     var maxNewPoints: Int
     var proactiveSearches: Int
@@ -87,12 +89,12 @@ struct EngineProfile: Sendable, Equatable {
     var longChatAfter: TimeInterval?
     var defaultCardModel: String?
 
-    static let mac = EngineProfile(name: "mac", mapMinInterval: 40, mapMinNewWords: 15, pointsInterval: 120, maxNewPoints: 3,
+    static let mac = EngineProfile(name: "mac", mapMinInterval: 40, mapMinNewWords: 15, whereInterval: 20, pointsInterval: 30, maxNewPoints: 3,
                                    proactiveSearches: 2, askSearches: 3, periodicMerge: true, firstQuestionAfter: nil,
                                    tidyAtEnd: true, gapsPerTopic: 2, cardsStay: false, costCeiling: nil,
                                    longChatAfter: nil, defaultCardModel: nil)
 
-    static let shortChat = EngineProfile(name: "short", mapMinInterval: 20, mapMinNewWords: 15, pointsInterval: 60, maxNewPoints: 2,
+    static let shortChat = EngineProfile(name: "short", mapMinInterval: 20, mapMinNewWords: 15, whereInterval: 20, pointsInterval: 20, maxNewPoints: 2,
                                          proactiveSearches: 1, askSearches: 2, periodicMerge: false, firstQuestionAfter: 180,
                                          tidyAtEnd: true, gapsPerTopic: 1, cardsStay: true, costCeiling: 2.5,
                                          longChatAfter: 1200, defaultCardModel: EngineConfig.defaultShortChatCardModel)

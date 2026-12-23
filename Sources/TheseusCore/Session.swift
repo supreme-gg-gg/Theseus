@@ -62,7 +62,7 @@ final class Session: ObservableObject {
 
     // Tunables (the rest live in EngineProfile)
     var profile: EngineProfile { config.profile }
-    private var mapMinInterval: TimeInterval { profile.mapMinInterval }
+    private var mapMinInterval: TimeInterval { config.splitMap ? profile.whereInterval : profile.mapMinInterval }
     private var mapMinNewWords: Int { profile.mapMinNewWords }
     /// How long "Hey Theseus" on its own waits for someone to start the question.
     private let askWindow: TimeInterval = 10
@@ -1021,13 +1021,16 @@ final class Session: ObservableObject {
         for l in said.reversed() where pointsRead.contains(l.n) && context.reduce(0, { $0 + $1.text.wordCount }) < 400 { context.insert(l, at: 0) }
         let text = (context + unread).sorted { $0.n < $1.n }
             .map { format($0) + (pointsRead.contains($0.n) ? " (context)" : "") }.joined(separator: "\n")
-        let before = map, shown = cards.count, maxNew = profile.maxNewPoints
+        // About one new point a minute of talk: a short read can add one, a long one up to the profile's limit.
+        let words = unread.reduce(0) { $0 + $1.text.wordCount }
+        let before = map, shown = cards.count, maxNew = Self.newPoints(for: words, limit: profile.maxNewPoints)
         let data: Data, call: CallRecord
         do {
             (data, call) = try await timed("points", config.map()) {
                 try await $0.structured(
-                    system: Prompts.mapPointsSystem(outline: meta.outline, maxNew: maxNew),
-                    input: .task(Prompts.mapPointsTask(map: map, topic: topic, lines: text.isEmpty ? "(nothing new)" : text, cards: cardsOn(topic))),
+                    system: Prompts.mapPointsSystem(outline: meta.outline, maxNew: profile.maxNewPoints),
+                    input: .task(Prompts.mapPointsTask(map: map, topic: topic, lines: text.isEmpty ? "(nothing new)" : text, cards: cardsOn(topic),
+                                                       newWords: words, maxNew: maxNew)),
                     schema: Prompts.mapPointsSchema, effort: .low, maxTokens: ReplyLimit.points)
             }
         } catch let e as LLMError where e.kind == .refusal {
@@ -1069,6 +1072,10 @@ final class Session: ObservableObject {
     }
 
     /// Split step: the active topic has talk whose points aren't on the map yet, and it has waited long enough.
+    /// How many points one read may add: one for up to 100 new words (about 40 seconds of talk), one more for each
+    /// 100 after that.
+    nonisolated static func newPoints(for words: Int, limit: Int) -> Int { min(limit, max(1, (words + 99) / 100)) }
+
     private func pointsDue(ending: Bool = false) -> Bool {
         guard config.splitMap, let topic = map.activeTopic, map.node(topic) != nil else { return false }
         let unread = linesOn(topic).filter { !pointsRead.contains($0.n) }

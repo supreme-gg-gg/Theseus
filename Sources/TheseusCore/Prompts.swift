@@ -378,8 +378,11 @@ extension Prompts {
     }
 
     /// `lines`: what was said on the topic, those handled before marked (context).
-    static func mapPointsTask(map: ArgumentMap, topic: String, lines: String, cards: [Card]) -> String {
-        """
+    static func mapPointsTask(map: ArgumentMap, topic: String, lines: String, cards: [Card], newWords: Int, maxNew: Int) -> String {
+        let seconds = max(10, Int((Double(newWords) / 25).rounded()) * 10)   // people say about 150 words a minute
+        let talk = seconds < 90 ? "\(seconds) seconds" : "\((seconds + 30) / 60) minutes"
+        let expected = newWords < 60 ? "none or one" : newWords < 225 ? "about one" : "about \(Int((Double(newWords) / 150).rounded()))"
+        return """
         Central question: \(map.centralQuestion.isEmpty || map.centralQuestion == "Discussion" ? "(not set yet)" : map.centralQuestion)
 
         <all_topics>
@@ -398,7 +401,7 @@ extension Prompts {
         \(cardsForMap(cards))
         </research_cards_on_this_topic>
 
-        Return the edits for the topic "\(map.node(topic)?.label ?? topic)" (id \(topic)) and its topic_summary.
+        The new lines are about \(talk) of talk. At one new node per minute that makes \(expected) here, and never more than \(maxNew). Return the edits for the topic "\(map.node(topic)?.label ?? topic)" (id \(topic)) and its topic_summary.
         """
     }
 
