@@ -85,8 +85,12 @@ For iPhone screenshots (`runs/test-ios-<stamp>/`), check: the live screen's Now 
 
 For every card in the reports, judge whether it is correct given its sources. For a release candidate,
 run `tools/judge-cards.py` on the runs and rebuild the reports: the "No wrong cards" check fails on any card
-it marks wrong. **A wrong card is a release blocker even if every other check passes.** For speaker labels, read 5–10 transcript lines from
-`library/<session>/transcript.jsonl` and check the speaker changes match the turns.
+it marks wrong. Read each of those cards and say whether it really is wrong. One or two wrong cards in a long
+discussion of 30 to 40 is within the target (AGENTS.md, "Rules"). **More than that blocks the release, even if
+every other check passes.**
+
+For speaker labels, read 5–10 transcript lines from `library/<session>/transcript.jsonl` and check the speaker
+changes match the turns.
 
 ## 4. Report back
 

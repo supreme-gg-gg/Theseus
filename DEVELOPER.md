@@ -25,6 +25,17 @@ Use `make app` rather than Run in Xcode: the app needs its `Info.plist`, which h
 
 Dev builds are signed ad hoc, so macOS may ask for Microphone or Documents access again after a rebuild. If the session sidebar comes up empty, the rebuilt app may have lost Documents access; allow it in System Settings → Privacy & Security.
 
+### Installing it on your own Mac
+
+For a copy to keep in Applications, sign it with an Apple Development certificate. A free Apple account is enough: make the certificate in Xcode → Settings → Accounts → Manage Certificates.
+
+```bash
+security find-identity -v -p codesigning                       # prints the certificate's name
+SIGN_IDENTITY="<that name>" make dmg VERSION=<version>         # then move build/release/Theseus.app to Applications
+```
+
+An ad hoc signature is different for every build, so macOS sees each update as a new app and asks for its permissions again. With a certificate the identity stays the same, so an update keeps them. **Don't share this app or its DMG:** the signature contains the certificate's name, which can include your name or email address. To share, use `make dmg` without `SIGN_IDENTITY`, or the Release workflow ([docs/releasing.md](docs/releasing.md)). For the iPhone, see "How long it opens" below.
+
 ### Telling copies apart
 
 A build from a clean `main` is called "Theseus". Any other build carries its branch in the file name and in Finder, Spotlight, the Dock and the menu bar, such as `build/Theseus (review-edits).app`; on a detached HEAD it carries the commit, and changed files on `main` make it "Theseus (main)". **Theseus → About** shows the branch, commit, build date and whether there were uncommitted changes. `tools/build-label.sh` does the naming (`tools/build-label.sh path` prints where `make app` puts the app). Releases (`make dmg` and the Release workflow) are always plain "Theseus". All Mac builds share one bundle identifier, so they share sessions, settings, the saved key and the microphone permission. iPhone builds made with `make` carry the same details in their `Info.plist`, and the number of commits as the build number; the app's name stays "Theseus".
@@ -119,7 +130,7 @@ Testing has a free tier 0 and four paid tiers, plus iPhone checks that reuse the
 
 `replay --profile short` runs the CLI with the phone's settings, and `--card-model M` swaps the unprompted-card model. `summary.md` breaks the time and cost down by step, from the run's `calls.jsonl`.
 
-**Release targets** (checked in the report; set in `TARGETS` at the top of `tools/test-report.py`): at most $2 per hour of talk on the Mac (on the iPhone, under $0.80 per 20-minute chat); no failed model calls; an easy question answered within 10 s without a search, and one about a figure searched (sample discussion); live median card latency at most 45 s; live median line at most 60 words; the central question changes at most once per 10 minutes of talk; no card the card judge marks wrong (n/a until `tools/judge-cards.py` has been run on the run). The map score from `FULL=1` (coverage, wrong nodes, wordiness) has no hard target yet: compare it with the previous version's score. The latest scores on the Shapiro debate are in [docs/design.md](docs/design.md), under "Why two calls".
+**Release targets** (checked in the report; set in `TARGETS` at the top of `tools/test-report.py`): at most $2 per hour of talk on the Mac (on the iPhone, under $0.80 per 20-minute chat); no failed model calls; an easy question answered within 10 s without a search, and one about a figure searched (sample discussion); live median card latency at most 45 s; live median line at most 60 words; the central question changes at most once per 10 minutes of talk; no card the card judge marks wrong (n/a until `tools/judge-cards.py` has been run on the run). That last check is stricter than the accuracy target, which accepts one or two wrong cards in a long discussion of 30 to 40, so when it fails, read the cards it names before deciding. The map score from `FULL=1` (coverage, wrong nodes, wordiness) has no hard target yet: compare it with the previous version's score. The latest scores on the Shapiro debate are in [docs/design.md](docs/design.md), under "Why two calls".
 
 **Setup, once:**
 
@@ -129,7 +140,7 @@ Testing has a free tier 0 and four paid tiers, plus iPhone checks that reuse the
 
 **How the live tiers work** (`tools/live-test.sh`): the clip is sped up to 1.5x (recognition holds up at 1.5x and garbles at 2x) and played into BlackHole with `sox`. The app is launched with `--input-device "BlackHole 2ch" --listen --record-frames`, so it hears the clip exactly as it would hear a mic, with no room noise, and saves its window twice a second. After the clip the app keeps running for a minute so the last cards land, then it is quit, and the frames and audio become `video.mp4`. Nothing else may use the app while it runs: the script refuses to start if Theseus is already open.
 
-**Reading a report:** start with the PASS / FAIL line. For live runs, watch `video.mp4` and check that the map stays readable and follows the talk, the cards are right, and speakers land on the right people. A wrong card is a release blocker even when every check passes. Keep each version's `REPORT.md`, so the next version has numbers to compare with.
+**Reading a report:** start with the PASS / FAIL line. For live runs, watch `video.mp4` and check that the map stays readable and follows the talk, the cards are right, and speakers land on the right people. More wrong cards than the accuracy target allows (one or two in a long discussion of 30 to 40) block a release even when every check passes. Keep each version's `REPORT.md`, so the next version has numbers to compare with.
 
 `make test-report RUN=runs/<test dir>` rebuilds a report, for example after scoring a run by hand.
 
