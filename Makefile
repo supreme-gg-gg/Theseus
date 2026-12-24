@@ -2,7 +2,8 @@
 # Needs macOS 27 and Xcode 27 or its Command Line Tools (xcode-select --install).
 
 CONFIG ?= debug
-APP    := build/Theseus.app
+# Named after the branch, e.g. "build/Theseus (my-branch).app", and plain "Theseus" on a clean main. Has spaces: quote it.
+APP    := $(shell tools/build-label.sh path)
 CLI    := .build/debug/Theseus
 # Inputs for the targets below, e.g. make score RUN=runs/x REF=samples/reference/y.md
 RUN    ?=
@@ -14,7 +15,7 @@ ARGS   ?=
 ENVARG := $(if $(wildcard .env),--env-file "$(abspath .env)")
 
 .DEFAULT_GOAL := help
-.PHONY: help build test app release dmg run open library replay score ios ios-device test-ios test-replay test-live test-live-phone test-live-long test-report icon clean
+.PHONY: help build test app apps release dmg run open library replay score ios ios-device test-ios test-replay test-live test-live-phone test-live-long test-report icon clean
 
 help: ## List the targets
 	@grep -E '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*## "} {printf "  make %-15s %s\n", $$1, $$2}'
@@ -28,16 +29,20 @@ build: ## Compile (debug) and show errors; the CLI is .build/debug/Theseus
 test: ## Tier 0: free offline unit tests of the engine's rules (no model calls)
 	swift test
 
-app: ## Build build/Theseus.app (CONFIG=debug by default)
+app: ## Build the app into build/, named after the branch (CONFIG=debug by default)
 	swift build -c $(CONFIG)
-	rm -rf build/Theseus.app
-	mkdir -p $(APP)/Contents/MacOS $(APP)/Contents/Resources
-	cp "$$(swift build -c $(CONFIG) --show-bin-path)/Theseus" $(APP)/Contents/MacOS/Theseus
-	cp Resources/Info.plist $(APP)/Contents/Info.plist
-	cp Resources/AppIcon.icns $(APP)/Contents/Resources/AppIcon.icns
+	rm -rf "$(APP)"
+	mkdir -p "$(APP)/Contents/MacOS" "$(APP)/Contents/Resources"
+	cp "$$(swift build -c $(CONFIG) --show-bin-path)/Theseus" "$(APP)/Contents/MacOS/Theseus"
+	cp Resources/Info.plist "$(APP)/Contents/Info.plist"
+	tools/build-label.sh stamp "$(APP)/Contents/Info.plist"
+	cp Resources/AppIcon.icns "$(APP)/Contents/Resources/AppIcon.icns"
 	@# Ad-hoc signature so macOS shows the microphone and speech prompts. It may ask again after a rebuild.
-	codesign --force --sign - $(APP) >/dev/null
+	codesign --force --sign - "$(APP)" >/dev/null
 	@echo "Built $(APP)"
+
+apps: ## List every copy of Theseus on this Mac and which are stale (ARGS=--trash moves the stale ones to the Trash)
+	@python3 tools/app-copies.py $(ARGS)
 
 release: ## Build the app optimised
 	$(MAKE) app CONFIG=release
@@ -46,14 +51,14 @@ dmg: ## Pack a release DMG into dist/ as the Release workflow does: make dmg VER
 	tools/package-mac.sh $(or $(VERSION),0.0.0)
 
 run: app ## Build the app and open it
-	open $(APP) --args $(ENVARG)
+	open "$(APP)" --args $(ENVARG)
 
 open: app ## Open a run folder in the app: make open RUN=runs/<dir>
 	@test -n "$(RUN)" || (echo "Usage: make open RUN=runs/<dir>"; exit 2)
-	open $(APP) --args --open "$(abspath $(RUN))" $(ENVARG)
+	open "$(APP)" --args --open "$(abspath $(RUN))" $(ENVARG)
 
 library: app ## Open the app with runs/ as the session library
-	open $(APP) --args --library "$(abspath runs)" $(ENVARG)
+	open "$(APP)" --args --library "$(abspath runs)" $(ENVARG)
 
 replay: build ## Replay a transcript or recording: make replay FILE=... [OUT=...] [ARGS=...]
 	@test -n "$(FILE)" || (echo "Usage: make replay FILE=samples/sample-discussion.txt [OUT=runs/name] [ARGS=\"--proactivity eager\"]"; exit 2)

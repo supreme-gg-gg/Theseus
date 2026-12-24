@@ -8,7 +8,8 @@ Everything goes through `make`. Run `make` alone to list the targets.
 |---|---|
 | `make build` | Compile (debug). The command-line tool is `.build/debug/Theseus`. |
 | `make test` | Offline unit tests (`Tests/TheseusTests`): card rules, map edits, wake phrase, caching layout, pricing, shared session files, podcast-mode export and suggested edits, and what happens when a call fails or the session ends first. Free: tests never get an API key, and a stand-in (`StandInClaude`) answers for Claude. |
-| `make app` / `make release` | Build `build/Theseus.app` (debug / optimised). |
+| `make app` / `make release` | Build the app into `build/` (debug / optimised), named after its branch (below). |
+| `make apps` | List every copy of Theseus on this Mac and which are stale; `ARGS=--trash` clears those out (below). |
 | `make run` | Build the app and open it. |
 | `make open RUN=runs/<dir>` | Open a command-line run in the app. |
 | `make library` | Open the app with `runs/` as its session library, to browse all runs. |
@@ -24,7 +25,21 @@ Use `make app` rather than Run in Xcode: the app needs its `Info.plist`, which h
 
 Dev builds are signed ad hoc, so macOS may ask for Microphone or Documents access again after a rebuild. If the session sidebar comes up empty, the rebuilt app may have lost Documents access; allow it in System Settings → Privacy & Security.
 
-App launch flags (after `open build/Theseus.app --args`):
+### Telling copies apart
+
+A build from a clean `main` is called "Theseus". Any other build carries its branch in the file name and in Finder, Spotlight, the Dock and the menu bar, such as `build/Theseus (review-edits).app`; on a detached HEAD it carries the commit, and changed files on `main` make it "Theseus (main)". **Theseus → About** shows the branch, commit, build date and whether there were uncommitted changes. `tools/build-label.sh` does the naming (`tools/build-label.sh path` prints where `make app` puts the app). Releases (`make dmg` and the Release workflow) are always plain "Theseus". All builds share one bundle identifier, so they share sessions, settings, the saved key and the microphone permission.
+
+`make apps` lists every copy with its branch, commit, build date and size, and changes nothing. A copy is stale when its branch is merged into `origin/main` or gone, or a newer build of the same branch exists, so run `git fetch` first.
+
+- `make apps ARGS=--trash` moves the stale copies to the Trash and makes macOS forget copies that are gone.
+- `tools/app-copies.py --trash "<path>"` moves one copy you name, such as one listed as "unknown".
+- `tools/app-copies.py --keep review-edits` protects a build by branch, name or path; `--unkeep` undoes it.
+
+It never moves a copy that is running, or one in a folder with uncommitted or unpushed work, and only moves `.app` bundles: sessions, recordings, settings, the Keychain, branches and worktrees stay as they are.
+
+### Launch flags
+
+App launch flags (after `open "$(tools/build-label.sh path)" --args`):
 
 - `--open <session dir>` opens a session or run folder. `--library <dir>` uses another folder as the session library.
 - `--env-file <path>` takes the API key from a `.env` file and never reads the Keychain. The make targets pass it when `.env` exists, so rebuilt apps don't trigger Keychain prompts.
@@ -39,7 +54,7 @@ App launch flags (after `open build/Theseus.app --args`):
 - `--playback <run folder>` shows a saved run as if it were happening: its lines, cards and map edits arrive at their recorded times, and the "Discussing now" outline follows the talk (`--playback-speed N`, default 2). There are no API calls and no microphone. Use it with `--record-frames` for the README GIF, which is ten minutes of talk at 24 times its speed. Frames are saved opaque and the GIF uses no transparency, so it shows the same in every viewer; 64 colours and no dithering keep it under 5 MB:
 
   ```bash
-  open -n build/Theseus.app --args --library /tmp/demo-lib --playback "$PWD/runs/<run>" --playback-speed 12 --appearance dark --record-frames /tmp/frames
+  open -n "$(tools/build-label.sh path)" --args --library /tmp/demo-lib --playback "$PWD/runs/<run>" --playback-speed 12 --appearance dark --record-frames /tmp/frames
   ffmpeg -framerate 4 -start_number 4 -t 24 -i /tmp/frames/f%05d.png -vf "format=rgb24,scale=960:-1:flags=lanczos,split[a][b];[a]palettegen=max_colors=64:reserve_transparent=0:stats_mode=full[p];[b][p]paletteuse=dither=none:diff_mode=rectangle" -gifflags -offsetting-transdiff docs/images/mac-demo.gif
   ```
 
@@ -49,7 +64,7 @@ App launch flags (after `open build/Theseus.app --args`):
 
 ```bash
 ffmpeg -i clip.mp3 -ac 1 -filter:a atempo=1.5 clip-1.5x.wav
-open build/Theseus.app --args --env-file "$PWD/.env" --input-device "BlackHole 2ch" --listen --record-frames /tmp/frames -showTranscript YES
+open "$(tools/build-label.sh path)" --args --env-file "$PWD/.env" --input-device "BlackHole 2ch" --listen --record-frames /tmp/frames -showTranscript YES
 sox clip-1.5x.wav -t coreaudio "BlackHole 2ch"
 ffmpeg -framerate 2 -i /tmp/frames/f%05d.png -i clip-1.5x.wav -c:v libx264 -pix_fmt yuv420p -shortest demo.mp4
 ```
@@ -60,7 +75,7 @@ One JSON document per session, written and read by `SessionFile.swift` in both a
 
 A received session keeps its id. If one copy's transcript continues the other's, they become one session again (the longer transcript wins, cards from both are kept); if both were continued separately, the received one is saved next to the one here.
 
-To try it without AirDrop: `open -a "$PWD/build/Theseus.app" file.theseus` on the Mac. In the Simulator, `xcrun simctl openurl <device> file://<path inside the app's container>`, or the debug flag `-receive <file>`; `-replay <file> -continueLatest` plays a transcript into the newest saved chat.
+To try it without AirDrop: `open -a "$PWD/$(tools/build-label.sh path)" file.theseus` on the Mac. In the Simulator, `xcrun simctl openurl <device> file://<path inside the app's container>`, or the debug flag `-receive <file>`; `-replay <file> -continueLatest` plays a transcript into the newest saved chat.
 
 ## iPhone app
 
@@ -214,6 +229,7 @@ The map and card design is in [docs/design.md](docs/design.md).
 | `SharedUI/ReasoningViews.swift` | The reasoning note and its map badge, and the merged card and note column, for both apps. |
 | `iOS/App/` | The iPhone app: Home and library, Live, recap and session detail, Settings, audio session and the debug replay input. |
 | `RootView.swift`, `CardsView.swift`, `TranscriptPanel.swift`, `TheseusApp.swift` | Window, toolbar, cards, transcript, Settings, menus. |
+| `BuildInfo.swift` | The branch, commit and build date in the About window. |
 | `TestLaunch.swift` | How the app behaves when a script runs it (`--record-frames`). |
 | `EpisodeRecorder.swift`, `MicrophoneTap.swift` | Podcast mode: saves the microphone to the session's `audio/` folder, apart from `Transcriber`. It reads the device through Core Audio, because a second `AVAudioEngine` beside the transcriber's keeps being stopped. |
 | `EpisodeSource.swift`, `EpisodeLoudness.swift` | Joins the takes, steps over the stretches that are cut, evens out the loudness of what is left (−16 LUFS, as podcast apps expect) and writes the M4A. |
