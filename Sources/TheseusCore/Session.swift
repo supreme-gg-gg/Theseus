@@ -1333,7 +1333,7 @@ final class Session: ObservableObject {
             guard let dto = try? JSONDecoder().decode(ReasoningNoteDTO.self, from: data) else {
                 throw invalid(call, "The reasoning note came back as invalid JSON.")
             }
-            switch ReasoningRules.note(from: dto, lines: lines, existing: notes, at: clock.now()) {
+            switch ReasoningRules.note(from: dto, lines: lines, names: meta.speakerNames ?? [:], existing: notes, at: clock.now()) {
             case .note(var note):
                 log(call, "note")
                 let node = note.mapNodeId.map { map.aliases?[$0] ?? $0 }
