@@ -68,12 +68,22 @@ extension TestLaunch {
     /// - `play:N`: its play button. Nothing is heard: the sound goes to `join-N.wav` in the frames folder.
     /// - `loudness:on|off`, `wait:SECONDS`, `save:PATH` (Export, without the save panel).
     /// - `shot:NAME`: keeps the sheet as it looks now as `shot-NAME.png` in the frames folder.
+    /// - `mute`: from here on the play buttons use the real output, turned down by 80 dB so that nobody hears it.
+    /// - `press:play`, `press:N`: the play button, or suggestion N's, as a click presses it.
+    /// - `sound`: waits for sound to reach the output and says how long after the last press that was.
+    ///   `ended`: waits for it to stop by itself. Both take a limit in seconds (30).
+    /// - `seek:S`, `trim-start:S`, `trim-end:S`, `suggest-start` (Suggest Edits, without waiting),
+    ///   `save-start:PATH` (Export, without waiting), `close` (as when the sheet closes), `state`.
     ///
-    /// When all are done, `steps.txt` in the frames folder says what happened.
+    /// When all are done, `steps.txt` in the frames folder says what happened, and the longest the main thread made
+    /// anything wait.
     @MainActor
     static func runExportSteps(_ editor: EpisodeEditor) async {
         guard let dir = framesDir, let i = CommandLine.arguments.firstIndex(of: "--export-steps"), i + 1 < CommandLine.arguments.count else { return }
         var log: [String] = []
+        let heard = Heard()
+        let stalls = Stalls()
+        var pressed = Date()
         func pick(_ n: String) -> [EditSuggestion] {
             n == "all" ? editor.suggestions : Int(n).flatMap { editor.suggestions.indices.contains($0 - 1) ? [editor.suggestions[$0 - 1]] : nil } ?? []
         }
@@ -91,7 +101,9 @@ extension TestLaunch {
             case "cut", "uncut":
                 for s in pick(value) { editor.setCut(s, parts[0] == "cut") }
                 log.append("\(step): \(editor.accepted.count) cut, episode \(String(format: "%.2f", editor.episodeLength)) s")
-            case "loudness": editor.evenLoudness = value != "off"
+            case "loudness":
+                editor.evenLoudness = value != "off"
+                log.append("\(step)")
             case "play":
                 for s in pick(value) {
                     do {
@@ -99,6 +111,38 @@ extension TestLaunch {
                         log.append("play \(s.id): \(String(format: "%.2f", try await record(editor, s, to: url))) s to \(url.lastPathComponent)")
                     } catch { log.append("play \(s.id): \(error.localizedDescription)") }
                 }
+            case "mute":
+                heard.listen(to: editor.player.engine)
+                log.append("mute: real output, turned down 80 dB")
+            case "press":
+                pressed = Date()
+                if value == "play" { editor.togglePlay() } else { for s in pick(value) { editor.togglePreview(s) } }
+                log.append("\(step): the buttons show \(shown(editor))")
+            case "sound":
+                // Waits until sound reaches the output, and says how long after the last press that was.
+                let limit = Double(value) ?? 30
+                while Date().timeIntervalSince(pressed) < limit, heard.first(after: pressed) == nil { try? await Task.sleep(for: .milliseconds(5)) }
+                if let at = heard.first(after: pressed) {
+                    log.append(String(format: "sound: %.2f s after the press, at %.2f s of the recording", at.timeIntervalSince(pressed), editor.position))
+                } else {
+                    log.append(String(format: "sound: NONE in %.0f s (the buttons show %@)", limit, shown(editor)))
+                }
+            case "ended":
+                // Waits until what was pressed has played and stopped by itself.
+                let limit = Double(value) ?? 30
+                while Date().timeIntervalSince(pressed) < limit, editor.playing != nil { try? await Task.sleep(for: .milliseconds(5)) }
+                log.append(String(format: "ended: %@ %.2f s after the press, at %.2f s", editor.playing == nil ? "stopped" : "STILL PLAYING", Date().timeIntervalSince(pressed), editor.position))
+            case "seek":
+                pressed = Date()
+                editor.seek(Double(value) ?? 0)
+            case "trim-start": editor.setStart(Double(value) ?? 0)
+            case "trim-end": editor.setEnd(Double(value) ?? editor.length)
+            case "suggest-start": editor.suggestEdits()
+            case "save-start": editor.save(to: URL(fileURLWithPath: value))
+            case "close": editor.close()
+            case "state":
+                let silent = heard.last.map { String(format: "last sound %.1f s ago", Date().timeIntervalSince($0)) } ?? "no sound yet"
+                log.append(String(format: "state: %@, player %@, at %.2f s, trimmed %.2f-%.2f, episode %.2f s, %d cut, %@, %@, %@", shown(editor), editor.player.isPlaying ? "running" : "stopped", editor.position, editor.start, editor.end, editor.episodeLength, editor.accepted.count, "\(editor.phase)", "\(editor.finding)", silent))
             case "save":
                 editor.save(to: URL(fileURLWithPath: value))
                 while case .saving = editor.phase { try? await Task.sleep(for: .milliseconds(200)) }
@@ -111,7 +155,18 @@ extension TestLaunch {
             default: log.append("unknown step: \(step)")
             }
         }
+        log.append(String(format: "main thread: longest wait %.0f ms", stalls.longest * 1000))
         try? (log.joined(separator: "\n") + "\n").write(to: dir.appendingPathComponent("steps.txt"), atomically: true, encoding: .utf8)
+    }
+
+    /// What the play buttons show now.
+    @MainActor
+    private static func shown(_ editor: EpisodeEditor) -> String {
+        switch editor.playing {
+        case .episode: return "Pause on the play button"
+        case .join(let id): return "Stop on suggestion \(id)"
+        case nil: return "nothing playing"
+        }
     }
 
     /// Presses a suggestion's play button with the player's output going to a file instead of the speakers.
@@ -119,7 +174,7 @@ extension TestLaunch {
     @MainActor
     private static func record(_ editor: EpisodeEditor, _ s: EditSuggestion, to url: URL) async throws -> Double {
         let engine = editor.player.engine
-        editor.player.stop()
+        editor.halt()
         if !engine.isInManualRenderingMode {
             try engine.enableManualRenderingMode(.offline, format: AVAudioFormat(standardFormatWithSampleRate: EpisodeLevels.sampleRate, channels: 2)!, maximumFrameCount: 4800)
         }
@@ -140,5 +195,52 @@ extension TestLaunch {
             rounds += 1
         }
         return Double(file.length) / format.sampleRate
+    }
+
+    /// Asks the main thread for an answer every 20 ms and keeps the longest it had to wait: a long one is a window that
+    /// didn't respond for that time.
+    private final class Stalls: @unchecked Sendable {
+        private let lock = NSLock()
+        private var worst = 0.0
+        private let timer = DispatchSource.makeTimerSource(queue: .global(qos: .userInteractive))
+
+        init() {
+            timer.schedule(deadline: .now(), repeating: .milliseconds(20))
+            timer.setEventHandler { [weak self] in
+                let asked = Date()
+                DispatchQueue.main.async {
+                    guard let self else { return }
+                    let waited = Date().timeIntervalSince(asked)
+                    self.lock.withLock { self.worst = max(self.worst, waited) }
+                }
+            }
+            timer.resume()
+        }
+        deinit { timer.cancel() }
+
+        var longest: Double { lock.withLock { worst } }
+    }
+
+    /// Notes when sound leaves the engine, so a test can tell that a press was followed by sound without anyone hearing
+    /// it: the output is turned down by 80 dB, which is silence to a person and still a signal to measure.
+    private final class Heard: @unchecked Sendable {
+        private let lock = NSLock()
+        private var times: [Date] = []
+
+        @MainActor func listen(to engine: AVAudioEngine) {
+            let mixer = engine.mainMixerNode
+            mixer.outputVolume = 0.0001
+            mixer.removeTap(onBus: 0)
+            try? mixer.__installTap(onBus: 0, bufferSize: 1024, format: nil, error: ()) { [weak self] buffer, _ in
+                guard let self, let x = buffer.floatChannelData?[0] else { return }
+                var top: Float = 0
+                for i in 0..<Int(buffer.frameLength) { top = max(top, abs(x[i])) }
+                guard top > 1e-9 else { return }
+                self.lock.withLock { self.times.append(Date()) }
+            }
+        }
+
+        func first(after t: Date) -> Date? { lock.withLock { times.first { $0 > t } } }
+        var last: Date? { lock.withLock { times.last } }
     }
 }

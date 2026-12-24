@@ -90,11 +90,19 @@ final class EpisodeSource: @unchecked Sendable {
             mixed.frameLength = all.frameLength
             let channels = Int(from.channelCount), n = Int(all.frameLength)
             let source = all.floatChannelData!, out = mixed.floatChannelData![0]
-            for i in 0..<n {
+            let last = take.length - 1 - at, count = Float(channels)
+            var i = 0
+            while i < n {   // `while`, and no `min`: a debug build runs this for every sample of the recording
                 var sum: Float = 0
-                for c in 0..<channels { sum += source[c][i] }
-                let edge = Double(min(at + Int64(i), take.length - 1 - at - Int64(i)))
-                out[i] = sum / Float(channels) * (edge < fade ? Float(edge / fade) : 1)
+                var c = 0
+                while c < channels {
+                    sum += source[c][i]
+                    c += 1
+                }
+                let fromStart = at + Int64(i), fromEnd = last - Int64(i)
+                let edge = Double(fromEnd < fromStart ? fromEnd : fromStart)
+                out[i] = sum / count * (edge < fade ? Float(edge / fade) : 1)
+                i += 1
             }
             return mixed
         }
@@ -131,6 +139,8 @@ final class EpisodeSource: @unchecked Sendable {
         var kept: [Range<Int>]
         /// From `EpisodeLoudness`, a value per block of the kept pieces one after another; nil leaves the audio as it is.
         var gains: [Float]?
+        /// What the loudness of the whole episode settled on, when it was evened out.
+        var setting: EpisodeLoudness.Setting?
         /// The block of the recording that the first gain belongs to.
         var firstBlock = 0
         /// For each kept piece: add it to a block's number to get that block's place in `gains`.
@@ -189,30 +199,57 @@ final class EpisodeSource: @unchecked Sendable {
         }
     }
 
+    /// A stretch given in seconds, as frames of the recording.
+    func frames(_ stretch: ClosedRange<Double>) -> Range<Int> {
+        func frame(_ seconds: Double) -> Int { max(0, min(frames, Int((seconds * EpisodeLevels.sampleRate).rounded()))) }
+        return frame(stretch.lowerBound)..<frame(stretch.upperBound)
+    }
+
     /// `removing`: stretches to cut out between `start` and `end`, in seconds. The loudness is worked out on what is left.
     func cut(from start: Double, to end: Double, removing: [ClosedRange<Double>] = [], evenLoudness: Bool) -> Cut {
-        func frame(_ seconds: Double) -> Int { max(0, min(frames, Int((seconds * EpisodeLevels.sampleRate).rounded()))) }
         let lower = max(0, min(frames, Int(start * EpisodeLevels.sampleRate)))
         let upper = max(lower, min(frames, Int((end * EpisodeLevels.sampleRate).rounded())))
-        var cut = Cut(frames: lower..<upper, removed: removing.map { frame($0.lowerBound)..<frame($0.upperBound) })
+        var cut = Cut(frames: lower..<upper, removed: removing.map(frames))
         guard evenLoudness, !cut.kept.isEmpty else { return cut }
+        level(&cut)
+        return cut
+    }
+
+    /// A few seconds of `cut` with one more stretch left out, as they will sound once that stretch is cut: for hearing
+    /// a join before deciding on it. What the episode's loudness settled on is kept and only the curve for these seconds
+    /// is worked out, so it is ready at once. (Working the whole episode out again for every press took seconds, and
+    /// a few seconds less changes what it settles on by a few hundredths of a dB.)
+    func join(in cut: Cut, without stretch: Range<Int>, from: Int, to: Int) -> Cut {
+        // The curve follows the sound of the last second or so, so it starts well before what is played.
+        let lower = max(cut.frames.lowerBound, from - Int(5 * EpisodeLevels.sampleRate))
+        let upper = max(lower, min(cut.frames.upperBound, to))
+        var out = Cut(frames: lower..<upper)
+        out.kept = cut.kept.flatMap { Cut.pieces(of: $0.clamped(to: lower..<upper), without: [stretch]) }
+        guard let setting = cut.setting, !out.kept.isEmpty else { return out }
+        level(&out, as: setting)
+        return out
+    }
+
+    /// Works out the gain curve of what `cut` keeps: for the whole episode, or with `setting` for a part of one.
+    private func level(_ cut: inout Cut, as setting: EpisodeLoudness.Setting? = nil) {
         let size = EpisodeLevels.blockFrames
         let blocks = cut.kept.map { ($0.lowerBound / size)..<min(levels.peak.count, ($0.upperBound + size - 1) / size) }
         cut.firstBlock = blocks[0].lowerBound
-        if blocks.count == 1 {
-            cut.gains = EpisodeLoudness.gains(for: levels, in: blocks[0])
-            cut.gainOffsets = [-blocks[0].lowerBound]
+        // As if the kept pieces had been recorded one after another.
+        let left = blocks.count == 1 ? levels : levels.joined(blocks)
+        let range = blocks.count == 1 ? blocks[0] : 0..<left.peak.count
+        if let setting {
+            cut.gains = EpisodeLoudness.gains(for: left, in: range, setting: setting)
+            cut.setting = setting
         } else {
-            // As if the kept pieces had been recorded one after another.
-            let left = levels.joined(blocks)
-            cut.gains = EpisodeLoudness.gains(for: left, in: 0..<left.peak.count)
-            var before = 0
-            for b in blocks {
-                cut.gainOffsets.append(before - b.lowerBound)
-                before += b.count
-            }
+            (cut.gains, cut.setting) = EpisodeLoudness.curve(for: left, in: range)
         }
-        return cut
+        cut.gainOffsets = []
+        var before = 0
+        for b in blocks {
+            cut.gainOffsets.append(before - b.lowerBound)
+            before += b.count
+        }
     }
 
     /// The finished sound of `cut`: up to `count` frames from `position` on, stepping over what is cut out; nil at its

@@ -9,12 +9,11 @@ struct EpisodeExportView: View {
 
     init(target: EpisodeTarget) { _editor = StateObject(wrappedValue: EpisodeEditor(target)) }
 
-    var body: some View { EpisodeSheet(editor: editor, player: editor.player) }
+    var body: some View { EpisodeSheet(editor: editor) }
 }
 
 private struct EpisodeSheet: View {
     @ObservedObject var editor: EpisodeEditor
-    @ObservedObject var player: EpisodePlayer
     @Environment(\.dismiss) private var dismiss
     @FocusState private var playFocused: Bool
 
@@ -55,14 +54,16 @@ private struct EpisodeSheet: View {
     private var controls: some View {
         VStack(alignment: .leading, spacing: Space.large) {
             HStack(spacing: Space.medium) {
+                // It shows Pause from the press on, also for the moment before the sound is ready.
+                let playing = editor.playing == .episode
                 Button { editor.togglePlay() } label: {
-                    Label(player.isPlaying ? "Pause" : "Play", systemImage: player.isPlaying ? "pause.fill" : "play.fill")
+                    Label(playing ? "Pause" : "Play", systemImage: playing ? "pause.fill" : "play.fill")
                         .labelStyle(.iconOnly).frame(width: 20, height: 20)
                 }
                 .buttonStyle(.bordered).buttonBorderShape(.circle).controlSize(.large)
                 .keyboardShortcut(.space, modifiers: [])
                 .focused($playFocused)
-                .help(player.isPlaying ? "Pause (Space)" : "Play it as it will be saved (Space)")
+                .help(playing ? "Pause (Space)" : "Play it as it will be saved (Space)")
                 .disabled(editor.previewing != nil)
                 WaveformTrimmer(editor: editor).frame(height: 72)
             }
@@ -81,7 +82,7 @@ private struct EpisodeSheet: View {
                 .frame(maxWidth: .infinity, alignment: .leading)   // the switch at the right edge, as in Settings
             }
             .toggleStyle(.switch)
-            SuggestedEdits(editor: editor, player: player)
+            SuggestedEdits(editor: editor)
             message.frame(minHeight: 20)
         }
         .disabled(!editor.canEdit)
@@ -125,7 +126,7 @@ private struct EpisodeSheet: View {
     }
 
     private func export() {
-        editor.player.stop()
+        editor.halt()
         let panel = NSSavePanel()
         panel.allowedContentTypes = [.mpeg4Audio]
         panel.nameFieldStringValue = SessionFile.fileName(editor.target.title) + ".m4a"
@@ -137,7 +138,6 @@ private struct EpisodeSheet: View {
 /// Suggest Edits: a button that looks for false starts, and then the list of them, each to hear and to cut or leave.
 private struct SuggestedEdits: View {
     @ObservedObject var editor: EpisodeEditor
-    @ObservedObject var player: EpisodePlayer
     /// About four suggestions show at once; more scroll.
     @ScaledMetric private var listHeight: CGFloat = 212
 
@@ -203,7 +203,7 @@ private struct SuggestedEdits: View {
     }
 
     private func row(_ s: EditSuggestion) -> some View {
-        let playing = editor.previewing == s.id && player.isPlaying
+        let playing = editor.previewing == s.id
         let cut = editor.isCut(s)
         return HStack(spacing: Space.medium) {
             Button { editor.togglePreview(s) } label: {

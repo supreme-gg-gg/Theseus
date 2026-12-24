@@ -49,8 +49,12 @@ final class EpisodeEditor: ObservableObject {
     @Published private(set) var suggestions: [EditSuggestion] = []
     /// The suggestions that Cut was pressed on. Only these are left out of the episode.
     @Published private(set) var accepted: Set<String> = []
+    /// What is playing, or about to once its sound is ready: the episode, or a few seconds around one suggestion.
+    /// Set the moment a play button is pressed, so the button answers at once.
+    enum Playing: Equatable { case episode, join(String) }
+    @Published private(set) var playing: Playing?
     /// The suggestion being played to hear its join.
-    @Published private(set) var previewing: String?
+    var previewing: String? { if case .join(let id) = playing { return id } else { return nil } }
 
     let target: EpisodeTarget
     let player: EpisodePlayer
@@ -58,10 +62,20 @@ final class EpisodeEditor: ObservableObject {
     nonisolated static let barCount = 150
     /// How much is played on each side of a cut to judge it.
     static let previewSeconds = 3.0
+    /// Saving.
     private var work: Task<Void, Never>?
+    /// A press on a play button, until its sound starts.
+    private var starting: Task<Void, Never>?
     private var finder: Task<Void, Never>?
     private var redraw: Task<Void, Never>?
     private var cut: EpisodeSource.Cut?
+    /// Where the playhead was when a join began to play. It goes back there after: hearing a join is a look aside,
+    /// and Play carries on from where it was.
+    private var playheadBeforeJoin: Double?
+    /// `cut` being worked out, and the state it is for.
+    private var making: (revision: Int, task: Task<EpisodeSource.Cut?, Never>)?
+    /// The waveform being drawn from `cut`.
+    private var drawing: Task<Void, Never>?
     /// Goes up with every change to what is kept, so work on an older state is thrown away.
     private var revision = 0
 
@@ -69,7 +83,7 @@ final class EpisodeEditor: ObservableObject {
         self.target = target
         player = EpisodePlayer()
         player.onPosition = { [weak self] in self?.position = $0 }
-        player.onStop = { [weak self] in self?.previewing = nil }
+        player.onStop = { [weak self] in self?.stopped() }
     }
 
     func load() async {
@@ -87,7 +101,8 @@ final class EpisodeEditor: ObservableObject {
                 accepted = Set(saved.accepted).intersection(saved.suggestions.map(\.id))
                 finding = .found
             }
-            _ = await currentCut()   // the waveform is drawn from it
+            _ = await currentCut()
+            await drawing?.value   // the sheet opens with its waveform drawn
             if !s.unreadable.isEmpty { problem = "Left out because it can’t be read: \(s.unreadable.joined(separator: ", "))" }
             phase = .ready
         } catch is CancellationError {
@@ -122,16 +137,18 @@ final class EpisodeEditor: ObservableObject {
     }
 
     func seek(_ s: Double) {
-        let playing = player.isPlaying && previewing == nil
-        player.stop()
+        let wasPlaying = playing == .episode
+        halt()
         position = max(start, min(s, end))
-        if playing { play() }
+        if wasPlaying { play() }
     }
 
     private func changed() {
-        player.stop()
+        halt()
         cut = nil
         revision += 1
+        making?.task.cancel()   // nobody wants the cut for the state before
+        making = nil
         problem = nil
         if case .saved = phase { phase = .ready }
         // The waveform follows, once a drag has stopped changing it many times a second.
@@ -142,24 +159,48 @@ final class EpisodeEditor: ObservableObject {
         }
     }
 
-    /// The stretch to play or save, with `also` cut as well (to hear a suggestion before accepting it). Working out an
-    /// hour's gain curve takes a moment, so it happens off the main thread.
-    private func currentCut(also extra: EditSuggestion? = nil) async -> EpisodeSource.Cut? {
-        let extra = extra.flatMap { accepted.contains($0.id) ? nil : $0 }
-        if extra == nil, let cut { return cut }
-        guard let source else { return nil }
-        let (a, b, even, mine) = (start, end, evenLoudness, revision)
-        let out = removed + (extra.map { [$0.start...$0.end] } ?? [])
-        let (made, bars) = await Task.detached(priority: .userInitiated) {
-            let made = source.cut(from: a, to: b, removing: out, evenLoudness: even)
-            return (made, EpisodeEditor.bars(source.levels.peak, gains: made.blockGains(count: source.levels.peak.count), count: EpisodeEditor.barCount))
-        }.value
-        guard mine == revision else { return nil }   // changed meanwhile
-        if extra == nil {
-            cut = made
-            self.bars = bars
+    /// The stretch to play or save. Working out an hour's gain curve takes a moment, so it happens off the main thread
+    /// and once for each state: whoever asks meanwhile waits for the same one, and a change of state stops it. nil only
+    /// when there is no recording, or the sheet has closed.
+    private func currentCut() async -> EpisodeSource.Cut? {
+        while true {
+            if let cut { return cut }
+            guard let source else { return nil }
+            let mine = revision
+            let task: Task<EpisodeSource.Cut?, Never>
+            if let making, making.revision == mine {
+                task = making.task
+            } else {
+                let (a, b, even, out) = (start, end, evenLoudness, removed)
+                task = Task.detached(priority: .userInitiated) {
+                    let made = source.cut(from: a, to: b, removing: out, evenLoudness: even)
+                    return Task.isCancelled ? nil : made
+                }
+                making?.task.cancel()
+                making = (mine, task)
+            }
+            let made = await task.value
+            if mine != revision { continue }   // changed meanwhile: the cut for the new state is the one wanted
+            guard let made else { return nil }
+            if cut == nil {
+                cut = made
+                making = nil
+                draw(made, from: source)
+            }
+            return made
         }
-        return made
+    }
+
+    /// The waveform follows the cut a moment later, so that a press on play never waits for a drawing.
+    private func draw(_ cut: EpisodeSource.Cut, from source: EpisodeSource) {
+        let mine = revision
+        drawing?.cancel()
+        drawing = Task {
+            let bars = await Task.detached(priority: .userInitiated) {
+                EpisodeEditor.bars(source.levels.peak, gains: cut.blockGains(count: source.levels.peak.count), count: EpisodeEditor.barCount)
+            }.value
+            if mine == revision { self.bars = bars }
+        }
     }
 
     // MARK: Suggested edits
@@ -183,11 +224,14 @@ final class EpisodeEditor: ObservableObject {
             do {
                 let found = try await EditFinder.find(in: source, heard: heard, asking: asking)
                 guard !Task.isCancelled else { return }
+                let before = removed
                 suggestions = found.suggestions
                 accepted = []
                 finding = .found
                 SavedEdits(takes: SavedEdits.takes(in: dir), suggestions: found.suggestions, model: found.model, cost: found.usage.cost).save(in: dir)
-                changed()
+                // Nothing is cut yet, so the episode is as it was and goes on playing, unless cuts from an earlier
+                // search have just gone.
+                if removed != before { changed() }
             } catch is CancellationError {
                 finding = .notAsked
             } catch let e as LLMError where e.kind == .noCredentials {
@@ -214,38 +258,79 @@ final class EpisodeEditor: ObservableObject {
     /// Plays a few seconds up to the cut, steps over it, and plays a few seconds more: how the join will sound,
     /// whether or not it is accepted yet. Pressed again, it stops.
     func togglePreview(_ s: EditSuggestion) {
-        if previewing == s.id { player.stop(); return }
-        player.stop()
-        work?.cancel()
-        work = Task {
-            guard let source, let cut = await currentCut(also: s), !Task.isCancelled else { return }
+        let wasThis = playing == .join(s.id)
+        halt()
+        guard !wasThis, source != nil else { return }
+        playing = .join(s.id)
+        playheadBeforeJoin = position
+        starting = Task {
+            guard let source, let whole = await currentCut(), !Task.isCancelled else {
+                if !Task.isCancelled { stopped() }
+                return
+            }
             let from = max(start, s.start - Self.previewSeconds), to = min(end, s.end + Self.previewSeconds)
-            guard to > from else { return }
-            do {
-                try player.play(source, cut, from: from, to: to)
-                previewing = s.id
-            } catch { problem = "Couldn’t play: \(error.localizedDescription)" }
+            guard to > from else { stopped(); return }
+            // One not accepted yet is heard with just these seconds worked out, not the whole episode again: waiting
+            // for that on every press is what made this button seem dead.
+            let rate = EpisodeLevels.sampleRate
+            let cut = accepted.contains(s.id) ? whole
+                : source.join(in: whole, without: source.frames(s.start...s.end), from: Int(from * rate), to: Int((to * rate).rounded(.up)))
+            do { try player.play(source, cut, from: from, to: to) } catch {
+                problem = "Couldn’t play: \(error.localizedDescription)"
+                stopped()
+            }
         }
     }
 
     // MARK: Play
 
-    func togglePlay() { if player.isPlaying { player.stop() } else { play() } }
+    /// The play button: starts the episode from the playhead, or stops it. While a suggestion's join is playing, that
+    /// suggestion's own button stops it.
+    func togglePlay() {
+        switch playing {
+        case .episode: halt()
+        case .join: break
+        case nil: play()
+        }
+    }
 
     private func play() {
-        work?.cancel()
-        work = Task {
-            guard let source, let cut = await currentCut(), !Task.isCancelled else { return }
+        halt()
+        guard source != nil else { return }
+        playing = .episode
+        starting = Task {
+            guard let source, let cut = await currentCut(), !Task.isCancelled else {
+                if !Task.isCancelled { stopped() }
+                return
+            }
             if position >= end - 0.05 || position < start { position = start }
-            do { try player.play(source, cut, from: position) } catch { problem = "Couldn’t play: \(error.localizedDescription)" }
+            do { try player.play(source, cut, from: position) } catch {
+                problem = "Couldn’t play: \(error.localizedDescription)"
+                stopped()
+            }
         }
+    }
+
+    /// Stops what is playing, and a press that hasn't got as far as sound yet.
+    func halt() {
+        starting?.cancel()
+        starting = nil
+        player.stop()
+        stopped()
+    }
+
+    /// Nothing is playing any more: stopped, or played to its end.
+    private func stopped() {
+        playing = nil
+        if let before = playheadBeforeJoin { position = max(start, min(before, end)) }
+        playheadBeforeJoin = nil
     }
 
     // MARK: Save
 
     func save(to url: URL) {
         guard let source, canEdit else { return }
-        player.stop()
+        halt()
         problem = nil
         phase = .saving(0)
         work?.cancel()
@@ -271,7 +356,10 @@ final class EpisodeEditor: ObservableObject {
         work?.cancel()
         finder?.cancel()
         redraw?.cancel()
-        player.stop()
+        drawing?.cancel()
+        halt()
+        making?.task.cancel()
+        making = nil
     }
 
     /// The waveform's bars: the average level of each of `count` equal stretches with `gains` applied (one per level;

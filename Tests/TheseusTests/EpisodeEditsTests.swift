@@ -393,6 +393,119 @@ final class EpisodeEditsTests: XCTestCase {
         XCTAssertGreaterThan(cut[750 * 20], 2)
     }
 
+    // MARK: Play buttons
+
+    /// A suggestion's play button works out the loudness for the few seconds it plays, not for the whole episode
+    /// again: that took seconds on a long recording, and the button seemed dead. What is heard is still what the
+    /// episode will sound like once the cut is made.
+    func testAJoinIsHeardAsItWillBeSavedWithoutWorkingOutTheWholeEpisode() async throws {
+        // Quiet talk, one loud second just before the stretch to cut, and another loud one much later.
+        try take(seconds: 60) { ($0 >= 19 && $0 < 20) || ($0 >= 40 && $0 < 41) ? -8 : -28 }
+        let s = try await EpisodeSource.load(session: dir)
+        func heard(_ cut: EpisodeSource.Cut, from: Double, to: Double) throws -> [Float] {
+            var out: [Float] = []
+            var at = cut.advanced(Int(from * 48_000), by: 0)
+            let last = Int(to * 48_000)
+            while at < last, let b = try s.read(cut, at: at, count: min(10_000, cut.played(from: at, to: last))) {
+                out += UnsafeBufferPointer(start: b.floatChannelData![0], count: Int(b.frameLength))
+                at = cut.advanced(at, by: Int(b.frameLength))
+            }
+            return out
+        }
+        for already in [[], [30.0...31.0]] {   // nothing cut yet, and with another cut made
+            let whole = s.cut(from: 0, to: 60, removing: already, evenLoudness: true)
+            let made = s.cut(from: 0, to: 60, removing: already + [20...22], evenLoudness: true)   // once it is cut
+            let join = s.join(in: whole, without: s.frames(20...22), from: 17 * 48_000, to: 25 * 48_000)
+            XCTAssertEqual(join.setting, whole.setting, "what the episode settled on is kept")
+            XCTAssertLessThan(try XCTUnwrap(join.gains).count, 20 * 750, "and only these seconds are worked out")
+            let a = try heard(made, from: 17, to: 25), b = try heard(join, from: 17, to: 25)
+            XCTAssertEqual(a.count, 6 * 48_000)
+            XCTAssertEqual(b.count, a.count, "the stretch is stepped over")
+            // All but the last 10 ms, where what is played fades out.
+            XCTAssertLessThan(zip(a, b).dropLast(480).map { abs($0 - $1) }.max()!, 0.004, "the same sound, the turned-down second and the join included")
+            XCTAssertEqual(b.last, 0, "it ends without a click")
+            XCTAssertEqual(b[3 * 48_000 - 1], 0, "faded out at the join")
+            XCTAssertEqual(b[3 * 48_000], 0, "and in again")
+        }
+        let asRecorded = s.cut(from: 0, to: 60, evenLoudness: false)
+        let plain = s.join(in: asRecorded, without: s.frames(20...22), from: 17 * 48_000, to: 25 * 48_000)
+        XCTAssertNil(plain.gains, "with the loudness left alone it is left alone here too")
+        XCTAssertEqual(try heard(plain, from: 17, to: 25).count, 6 * 48_000)
+        XCTAssertEqual(s.join(in: asRecorded, without: 0..<2_880_000, from: 17 * 48_000, to: 25 * 48_000).count, 0, "everything left out plays nothing")
+    }
+
+    /// A press shows on the button before the sound is ready, a second press takes it back, and a press straight
+    /// after a change waits for the new loudness instead of doing nothing.
+    @MainActor
+    func testAPlayButtonAnswersAtOnceAndNoPressIsLost() async throws {
+        try take(seconds: 30) { _ in -20 }
+        SavedEdits(takes: SavedEdits.takes(in: dir), suggestions: [
+            EditSuggestion(id: "1", start: 10, end: 11, removed: "what I think", then: "what I think we should"),
+            EditSuggestion(id: "2", start: 20, end: 21.5, removed: "and then", then: "and then we left"),
+        ], model: "claude-opus-5-5", cost: 0).save(in: dir)
+        let editor = EpisodeEditor(EpisodeTarget(dir: dir, title: "T"))
+        await editor.load()
+        try editor.player.engine.enableManualRenderingMode(.offline, format: AVAudioFormat(standardFormatWithSampleRate: 48_000, channels: 2)!, maximumFrameCount: 4800)
+        func sounds() async throws -> Bool {
+            for _ in 0..<300 where !editor.player.isPlaying { try await Task.sleep(for: .milliseconds(10)) }
+            return editor.player.isPlaying
+        }
+        let one = editor.suggestions[0], two = editor.suggestions[1]
+
+        editor.togglePreview(one)
+        XCTAssertEqual(editor.playing, .join("1"), "its button shows Stop from the press on")
+        let itSounds = try await sounds()
+        XCTAssertTrue(itSounds)
+        let b = AVAudioPCMBuffer(pcmFormat: editor.player.engine.manualRenderingFormat, frameCapacity: 4800)!
+        _ = try editor.player.engine.renderOffline(4800, to: b)
+        try await Task.sleep(for: .milliseconds(250))
+        XCTAssertEqual(editor.position, 7.1, accuracy: 0.05, "the playhead shows where the join is")
+        editor.togglePreview(two)   // another one while the first plays
+        XCTAssertEqual(editor.playing, .join("2"))
+        let theOtherSounds = try await sounds()
+        XCTAssertTrue(theOtherSounds)
+        editor.togglePlay()         // the play button is off while a join plays
+        XCTAssertEqual(editor.playing, .join("2"))
+        editor.togglePreview(two)   // its own button stops it
+        XCTAssertNil(editor.playing)
+        XCTAssertFalse(editor.player.isPlaying)
+        XCTAssertEqual(editor.position, 0, "and the playhead is back where Play will start")
+
+        editor.togglePreview(one)
+        editor.togglePreview(one)   // pressed again before any sound: taken back, not started twice
+        try await Task.sleep(for: .milliseconds(300))
+        XCTAssertNil(editor.playing)
+        XCTAssertFalse(editor.player.isPlaying)
+
+        editor.setCut(one, true)    // the loudness has to be worked out again
+        editor.togglePlay()
+        XCTAssertEqual(editor.playing, .episode, "Pause shows while it is")
+        let playsAfterACut = try await sounds()
+        XCTAssertTrue(playsAfterACut, "and the press is not lost")
+        editor.setCut(two, true)    // a change stops what is playing: it is no longer what will be saved
+        XCTAssertNil(editor.playing)
+        XCTAssertFalse(editor.player.isPlaying)
+
+        editor.setStart(1); editor.setStart(2); editor.setCut(two, false); editor.evenLoudness = false
+        editor.togglePlay()         // after several changes in a row, the last state is what plays
+        let playsAfterMany = try await sounds()
+        XCTAssertTrue(playsAfterMany)
+        XCTAssertEqual(editor.episodeLength, 27, accuracy: 0.001)
+        editor.seek(15)             // a click on the waveform while playing carries on from there
+        XCTAssertEqual(editor.playing, .episode)
+        let playsFromThere = try await sounds()
+        XCTAssertTrue(playsFromThere)
+        editor.togglePlay()
+        XCTAssertNil(editor.playing)
+        XCTAssertEqual(editor.position, 15, accuracy: 0.001)
+
+        editor.togglePlay()
+        editor.close()              // the sheet closed before the sound came
+        try await Task.sleep(for: .milliseconds(300))
+        XCTAssertNil(editor.playing)
+        XCTAssertFalse(editor.player.isPlaying)
+    }
+
     // MARK: What is kept beside the session
 
     func testSuggestionsAreKeptUntilTheTakesChange() async throws {

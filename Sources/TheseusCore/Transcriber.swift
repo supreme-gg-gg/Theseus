@@ -743,12 +743,17 @@ final class Transcriber: ObservableObject {
             }
             return out
         }
-        if let last = try await analyzer.analyzeSequence(from: file) {
-            try await analyzer.finalizeAndFinish(through: last)
-        } else {
-            await analyzer.cancelAndFinishNow()
+        return try await withTaskCancellationHandler {
+            if let last = try await analyzer.analyzeSequence(from: file) {
+                try await analyzer.finalizeAndFinish(through: last)
+            } else {
+                await analyzer.cancelAndFinishNow()
+            }
+            return try await collector.value
+        } onCancel: {
+            // Whoever asked has gone (the Export Episode sheet was closed mid-search): don't listen to the rest.
+            Task { await analyzer.cancelAndFinishNow() }
         }
-        return try await collector.value
     }
 
     /// The analyzer finalizes roughly sentence by sentence. Join sentences spoken without a real
