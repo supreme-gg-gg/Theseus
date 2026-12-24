@@ -177,9 +177,6 @@ private struct PlayerBar: View {
             Button("Whole Episode") { editor.showWholeEpisode() }
                 .disabled(!editor.isZoomed)
                 .help("Show the whole recording")
-            Button("Suggestion") { editor.showFocused() }
-                .disabled(editor.focused == nil)
-                .help("Zoom to the chosen suggestion")
         }
     }
 
@@ -352,6 +349,11 @@ private struct SuggestedEdits: View {
             }
         }
         .padding(.vertical, 2)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .contentShape(Rectangle())
+        // The list reports a click only when it changes the selection. A click on the row that is already chosen
+        // brings the waveform back to it.
+        .simultaneousGesture(TapGesture().onEnded { editor.choose(s.id) })
         .accessibilityElement(children: .combine)
         .accessibilityLabel("Suggestion \(i + 1), \(SuggestionStatus.title(cut: cut)). Takes out: \(s.removed)")
     }

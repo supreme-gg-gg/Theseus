@@ -524,6 +524,11 @@ final class EpisodeEditor: ObservableObject {
 
     /// Chooses a suggestion to look at (nil: none). The waveform zooms to it and the playhead goes to just before it,
     /// so that Play is also about this place.
+    /// A click on a suggestion's row: chooses it, or if it is the chosen one already, shows it on the waveform again.
+    func choose(_ id: String) {
+        if id == focused { showFocused() } else { focus(id) }
+    }
+
     func focus(_ id: String?) {
         guard id != focused else { return }
         halt()

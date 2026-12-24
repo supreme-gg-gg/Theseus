@@ -639,6 +639,17 @@ final class EpisodeEditsTests: XCTestCase {
         editor.showWholeEpisode()
         XCTAssertEqual(editor.visible, 0...60)
         XCTAssertFalse(editor.wordsFit)
+        editor.seek(40)
+        editor.choose("1")          // a click on the row that is already chosen
+        XCTAssertEqual(editor.focused, "1")
+        XCTAssertEqual(editor.visible.lowerBound, 6, accuracy: 0.001, "the waveform comes back to it")
+        XCTAssertEqual(editor.visible.upperBound, 15, accuracy: 0.001)
+        XCTAssertEqual(editor.position, 40, accuracy: 0.001, "and the playhead stays where it was put")
+        editor.choose("2")          // a click on another row chooses it
+        XCTAssertEqual(editor.focused, "2")
+        editor.choose("1")
+        XCTAssertEqual(editor.position, 7, accuracy: 0.001)
+        editor.showWholeEpisode()
 
         editor.seek(20.5)           // a click inside what is cut
         XCTAssertEqual(editor.position, 21.5, accuracy: 0.001, "goes to where the talk carries on")
