@@ -29,6 +29,7 @@ cp Resources/AppIcon.icns "$APP/Contents/Resources/AppIcon.icns"
 # Same layout as `make app`. FluidAudio's resource bundles (text-to-speech) aren't used by Theseus, so they stay out.
 plutil -replace CFBundleShortVersionString -string "$VERSION" "$APP/Contents/Info.plist"
 plutil -replace CFBundleVersion -string "$BUILD_NUMBER" "$APP/Contents/Info.plist"
+tools/build-label.sh stamp "$APP/Contents/Info.plist" --release
 
 if [ -n "${SIGN_IDENTITY:-}" ]; then
   echo "==> Signing with $SIGN_IDENTITY (hardened runtime)"

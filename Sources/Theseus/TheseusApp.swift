@@ -33,6 +33,9 @@ struct TheseusApp: App {
         }
         .windowToolbarStyle(.unified(showsTitle: true))
         .commands {
+            CommandGroup(replacing: .appInfo) {
+                Button("About \(BuildInfo.appName)") { BuildInfo.showAbout() }
+            }
             CommandGroup(after: .newItem) {
                 Button("New Session") { app.newSession() }
                     .keyboardShortcut("n", modifiers: [.command, .shift])
@@ -178,7 +181,7 @@ final class AppModel: ObservableObject {
         if let i = CommandLine.arguments.firstIndex(of: "--library"), i + 1 < CommandLine.arguments.count {
             Session.libraryOverride = URL(fileURLWithPath: CommandLine.arguments[i + 1]).standardizedFileURL
         }
-        // `--open <folder>` (e.g. open build/Theseus.app --args --open runs/x) shows a past run.
+        // `--open <folder>` (e.g. make open RUN=runs/x) shows a past run.
         let args = CommandLine.arguments
         if let i = args.firstIndex(of: "--open"), i + 1 < args.count,
            let s = Session.open(dir: URL(fileURLWithPath: args[i + 1]).standardizedFileURL, review: true) {

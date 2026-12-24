@@ -3,7 +3,7 @@
 #
 #   tools/live-test.sh <clip.wav> <out dir> [speed] [tail seconds]
 #
-# Needs: build/Theseus.app (make app), BlackHole 2ch, sox, ffmpeg, an API key in .env, and the
+# Needs: the app in build/ (make app), BlackHole 2ch, sox, ffmpeg, an API key in .env, and the
 # app's microphone permission granted once (the first run asks). The clip is sped up (default 1.5x:
 # recognition holds up at 1.5x and garbles at 2x), played into BlackHole, and the app listens to
 # BlackHole as if it were a mic. The window is saved as PNGs twice a second (no Screen Recording
@@ -14,7 +14,7 @@
 #   clip.wav             the sped-up audio;  REPORT.md  written by tools/test-report.py
 set -euo pipefail
 CLIP=${1:?clip.wav}; OUT=${2:?out dir}; SPEED=${3:-1.5}; TAIL=${4:-60}
-APP=build/Theseus.app
+APP=$(tools/build-label.sh path)
 DEVICE="BlackHole 2ch"
 
 for t in sox ffmpeg python3; do command -v $t >/dev/null || { echo "Needs $t (brew install $t)"; exit 2; }; done
@@ -22,7 +22,7 @@ for t in sox ffmpeg python3; do command -v $t >/dev/null || { echo "Needs $t (br
 [ -f .env ] || { echo "Needs .env with ANTHROPIC_API_KEY in the repo root"; exit 2; }
 system_profiler SPAudioDataType 2>/dev/null | grep -q "BlackHole 2ch" \
     || { echo "Needs the BlackHole 2ch loopback: brew install blackhole-2ch"; exit 2; }
-pgrep -f "Theseus.app/Contents/MacOS/Theseus" >/dev/null \
+pgrep -f 'Theseus( \([^/]*\))?\.app/Contents/MacOS/Theseus' >/dev/null \
     && { echo "Theseus is already running; quit it first so the test owns the mic and window"; exit 2; }
 
 rm -rf "$OUT"; mkdir -p "$OUT"
