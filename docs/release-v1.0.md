@@ -1,5 +1,19 @@
 # Theseus v1.0
 
+> Sing to me, Muse, of the talk that goes wandering, turn after turning,\
+> deep in the maze where a claim, half remembered, comes bellowing at us,\
+> bull-headed, sure of itself, and with nobody there who can check it.\
+> Many went in with a question, and few could say afterwards whither.\
+> Theseus sits at the table, and quietly pays out the thread there:\
+> topic by topic it winds, every fork of the argument charted.\
+> When the beast roars out a number, it asks where the number was born, and\
+> comes back with sources in hand; if it cannot be certain, it says so.\
+> Call it by name and it answers; stay silent, and still it will listen.\
+> So, when the evening is over, and someone asks, "How did we get here?"\
+> follow the thread to the door. You will find every turning is on it.
+
+---
+
 **An AI co-host that listens to your discussion, checks the facts, and maps the argument as you talk.**
 
 Good conversations lose the thread. Someone cites a number nobody can check, and an hour later no one remembers how you got here. Theseus listens along on your Mac or iPhone. It brings up short cards with sources when a claim is worth checking, and keeps track of the topics you've covered. On the Mac, it also draws a live map of the argument. If you want something answered, just say "Hey Theseus". And if you're recording a podcast, the Mac app can record and export the episode too.
