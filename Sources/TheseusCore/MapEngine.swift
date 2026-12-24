@@ -29,6 +29,36 @@ extension ArgumentMap {
         return nodes.filter { $0.parent == root && $0.type == .thread }
     }
 
+    /// Every topic (thread) under `id`, at any depth.
+    func nestedTopics(of id: String) -> [MapNode] {
+        let ids = subtree(id)
+        return nodes.filter { $0.id != id && $0.type == .thread && ids.contains($0.id) }
+    }
+
+    /// The points of a topic, without those of the topics nested in it. Includes the topic itself.
+    func ownPoints(of id: String) -> [String] {
+        let nested = nestedTopics(of: id).reduce(into: Set<String>()) { $0.formUnion(subtree($1.id)) }
+        let ids = subtree(id).subtracting(nested)
+        return nodes.map(\.id).filter { ids.contains($0) }
+    }
+
+    /// Where a topic was first taken up: its own first line, else the first of anything under it. nil when nobody did.
+    func firstDiscussed(_ id: String) -> Int? {
+        if let own = node(id)?.firstLine, own > 0 { return own }
+        return subtree(id).compactMap { node($0)?.firstLine }.filter { $0 > 0 }.min()
+    }
+
+    /// The labels for the session list: the topics that were discussed, the top level first, then those nested in them.
+    /// "Earlier topics" is a drawer, not a topic.
+    var discussedTopics: [MapNode] {
+        (topics + topics.flatMap { nestedTopics(of: $0.id) }).filter { $0.id != Self.earlierTopicsId && firstDiscussed($0.id) != nil }
+    }
+
+    /// Outline topics nobody took up, wherever the global pass has put them; not a heading over several of them.
+    var undiscussedTopics: [MapNode] {
+        nodes.filter { $0.type == .thread && firstDiscussed($0.id) == nil && nestedTopics(of: $0.id).isEmpty }
+    }
+
     /// Long-term memory: every topic in one or two lines, in the order they came up.
     var topicOutline: String {
         guard let root = rootId else { return "(no topics yet)" }

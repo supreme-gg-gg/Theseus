@@ -63,7 +63,7 @@ On the Mac, change it at any time in the menu beside **Cards**. On the iPhone, i
 ### Afterwards
 
 - **End (⇧⌘E):** Stops listening, tidies the map and shows the recap. Press it when you finish: quitting without it skips the final tidy. **Listen** continues the session later.
-- **Recap (⌘R):** One screen per session: the central question, each topic with what was agreed, contested and open, and every checked claim. **Copy as Markdown** for notes.
+- **Recap (⌘R):** One screen per session: the central question, each topic and the topics grouped under it with what was agreed, contested and open, and every checked claim. **Copy as Markdown** for notes.
 - **Past sessions:** The sidebar lists them by day. Search, click to reopen, right-click to rename or delete.
 - **Share:** In the recap, the Session menu, or by right-clicking a session: AirDrop the whole session to your iPhone or another Mac and continue it there.
 

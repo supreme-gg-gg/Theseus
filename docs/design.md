@@ -92,7 +92,7 @@ On the Mac, Settings → Microphones picks the input and the setup: **one shared
 
 Every session saves itself as it goes, including a small `summary.json` index entry (title, date, length, card count, central question, topic names, plus the estimated cost and median card latency for tuning) and `usage.json` (tokens and cost per model). The sidebar reads only the summaries, so it stays fast with many sessions; sessions with no lines and no recording aren't listed. Reopening a session restores it as it ended, with every card shown; pressing Listen continues it, and its cards fade as usual from then on. On launch the Mac carries on the newest session if its last line was under 30 minutes ago, and otherwise starts a new one.
 
-The recap is built from the map and cards with no model call: central question, each topic with its summary and its agreed / contested / unresolved / unexplored points, outline topics never discussed, and every checked claim with its verdict and source. `Recap.swift` is shared by both apps. On the iPhone the recap is the first tab of each chat, next to Map, Cards and Transcript.
+The recap is built from the map and cards with no model call: central question, each topic with its summary and its agreed / contested / unresolved / unexplored points, the topics grouped under it with theirs, outline topics never discussed, and every checked claim with its verdict and source. `Recap.swift` is shared by both apps. On the iPhone the recap is the first tab of each chat, next to Map, Cards and Transcript.
 
 ### Podcast mode (Mac)
 

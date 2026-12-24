@@ -45,7 +45,7 @@ struct SessionSummary: Codable, Identifiable, Hashable {
         var s = SessionSummary(id: meta.id, title: meta.title, createdAt: meta.createdAt,
                                updatedAt: lines.last?.at ?? meta.createdAt, minutes: Session.talkTime(lines) / 60,
                                lines: lines.count, cards: cards.count, centralQuestion: map.centralQuestion,
-                               topics: map.topics.filter { $0.firstLine > 0 }.map(\.label))
+                               topics: map.discussedTopics.map(\.label))
         s.path = canonicalPath(dir)
         let kept = notes.filter { !$0.dismissed }.count
         if kept > 0 { s.notes = kept }
@@ -103,6 +103,14 @@ struct Recap {
         var open: [String]      // unresolved claims and open questions
         var gaps: [String]      // sub-questions nobody explored
         var checked: Int        // cards linked to this topic
+        /// The topics grouped under this one, at any depth, in the order they came up. Each point is listed once, under
+        /// the topic it belongs to.
+        var subtopics: [Topic] = []
+
+        /// Only a heading the global pass put over other topics: nothing was said on it itself.
+        var isHeading: Bool {
+            !subtopics.isEmpty && summary.isEmpty && agreed.isEmpty && contested.isEmpty && open.isEmpty && gaps.isEmpty
+        }
     }
     struct Checked: Identifiable {
         var id: String
@@ -123,17 +131,20 @@ struct Recap {
     /// Reasoning notes nobody dismissed, in the order they came up.
     var notes: [ReasoningNote] = []
 
-    var unsettledCount: Int { topics.reduce(0) { $0 + $1.contested.count + $1.open.count } }
+    /// Every topic, nested ones too, without mere headings.
+    var allTopics: [Topic] { topics.flatMap { [$0] + $0.subtopics }.filter { !$0.isHeading } }
+
+    var unsettledCount: Int { allTopics.reduce(0) { $0 + $1.contested.count + $1.open.count } }
 
     /// The header line under the title on both apps: "12 min · 3 topics · 4 checked".
     var stats: String {
-        let n = topics.count
+        let n = allTopics.count
         return "\(max(1, Int(minutes.rounded()))) min · \(n) topic\(n == 1 ? "" : "s") · \(checked.count) checked"
     }
 
     /// What is left to pick up next time, or nil when everything was settled and explored.
     var followUp: String? {
-        let gaps = topics.reduce(0) { $0 + $1.gaps.count }
+        let gaps = allTopics.reduce(0) { $0 + $1.gaps.count }
         var parts: [String] = []
         if unsettledCount > 0 { parts.append(unsettledCount == 1 ? "1 point is still unsettled" : "\(unsettledCount) points are still unsettled") }
         if gaps > 0 { parts.append(gaps == 1 ? "1 question nobody explored" : "\(gaps) questions nobody explored") }
@@ -148,9 +159,10 @@ struct Recap {
         let lineOfCard: [String: Int] = Dictionary(cards.compactMap { c in
             lines.last(where: { $0.at <= c.createdAt }).map { (c.id, $0.n) } }, uniquingKeysWith: { a, _ in a })
         let cardsByNode = cards.byNode(map)
-        for t in map.topics.sorted(by: { rank($0) < rank($1) }) where t.firstLine > 0 {
+        /// A topic with the points that are its own, not those of the topics grouped under it.
+        func recap(_ t: MapNode, firstLine: Int) -> Topic {
             var agreed: [String] = [], contested: [String] = [], open: [String] = [], gaps: [String] = []
-            let ids = map.subtree(t.id)
+            let ids = map.ownPoints(of: t.id)
             for id in ids where id != t.id {
                 guard let n = map.node(id) else { continue }
                 switch n.type {
@@ -167,22 +179,29 @@ struct Recap {
                 }
             }
             let checked = ids.reduce(0) { $0 + (cardsByNode[$1]?.count ?? 0) }
-            topics.append(Topic(id: t.id, label: t.label, summary: t.summary, firstLine: t.firstLine, drift: t.drift,
-                                agreed: agreed, contested: contested, open: open, gaps: gaps, checked: checked))
+            return Topic(id: t.id, label: t.label, summary: t.summary, firstLine: firstLine, drift: t.drift,
+                         agreed: agreed, contested: contested, open: open, gaps: gaps, checked: checked)
         }
+        for t in map.topics {
+            // An outline topic nobody took up can still have ended up over topics that were discussed.
+            guard let first = map.firstDiscussed(t.id) else { continue }
+            var topic = recap(t, firstLine: first)
+            topic.subtopics = map.nestedTopics(of: t.id).compactMap { n in map.firstDiscussed(n.id).map { recap(n, firstLine: $0) } }
+                .sorted { $0.firstLine < $1.firstLine }
+            topics.append(topic)
+        }
+        topics.sort { $0.firstLine < $1.firstLine }
         let checked = cards.filter { $0.origin == .proactive || $0.kind == .factCheck }
             .sorted { $0.createdAt < $1.createdAt }
             .map { Checked(id: $0.id, about: $0.about, headline: $0.headline, verdict: $0.verdict,
                            line: $0.line ?? lineOfCard[$0.id], url: $0.sources.first?.url) }
         return Recap(title: summary.displayTitle, date: meta.createdAt, minutes: summary.minutes,
                      centralQuestion: map.centralQuestion, topics: topics,
-                     notDiscussed: map.topics.filter { $0.firstLine == 0 }.map(\.label), checked: checked,
+                     notDiscussed: map.undiscussedTopics.map(\.label), checked: checked,
                      notes: notes.filter { !$0.dismissed }.sorted { $0.line < $1.line })
     }
 
     static let notesTitle = "Reasoning to revisit"
-
-    private static func rank(_ n: MapNode) -> Int { n.firstLine > 0 ? n.firstLine : Int.max }
 
     /// Plain Markdown, for copying into notes or show notes.
     var markdown: String {
@@ -190,8 +209,8 @@ struct Recap {
         var md = "# \(title)\n\n\(df.string(from: date)) · \(Int(minutes.rounded())) min\n\n"
         if !centralQuestion.isEmpty && centralQuestion != title { md += "**Central question:** \(centralQuestion)\n\n" }
         md += "## Topics\n\n"
-        for t in topics {
-            md += "### \(t.label)\(t.drift == .onTrack ? "" : " (\(t.drift == .tangent ? "tangent" : "off track"))")\n\n"
+        for (t, mark) in topics.flatMap({ t in [(t, "###")] + t.subtopics.map { ($0, "####") } }) {
+            md += "\(mark) \(t.label)\(t.drift == .onTrack ? "" : " (\(t.drift == .tangent ? "tangent" : "off track"))")\n\n"
             if !t.summary.isEmpty { md += "\(t.summary)\n\n" }
             if !t.agreed.isEmpty { md += "- Agreed: " + t.agreed.joined(separator: "; ") + "\n" }
             if !t.contested.isEmpty { md += "- Contested: " + t.contested.joined(separator: "; ") + "\n" }

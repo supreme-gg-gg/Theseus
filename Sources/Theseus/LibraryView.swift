@@ -203,22 +203,31 @@ struct RecapView: View {
 
     private func topic(_ t: Recap.Topic) -> some View {
         VStack(alignment: .leading, spacing: Space.small) {
-            HStack(spacing: Space.small) {
-                Text(t.label).font(.title3.weight(.semibold))
-                DriftLabel(drift: t.drift)
-                Spacer()
-                Text("from L\(t.firstLine)").font(.caption).foregroundStyle(.secondary)
-                    .help("Where this topic started in the transcript")
+            topicText(t, title: .title3)
+            ForEach(t.subtopics) { sub in
+                Divider().padding(.vertical, Space.small)
+                topicText(sub, title: .headline)
             }
-            if !t.summary.isEmpty { Text(t.summary).foregroundStyle(.secondary) }
-            bullets(.agreed, t.agreed)
-            bullets(.contested, t.contested)
-            bullets(.unresolved, t.open)
-            bullets(.notExplored, t.gaps)
         }
         .padding(Space.large)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(.quinary, in: RoundedRectangle(cornerRadius: Corner.card, style: .continuous))
+    }
+
+    @ViewBuilder
+    private func topicText(_ t: Recap.Topic, title: Font) -> some View {
+        HStack(spacing: Space.small) {
+            Text(t.label).font(title.weight(.semibold))
+            DriftLabel(drift: t.drift)
+            Spacer()
+            Text("from L\(t.firstLine)").font(.caption).foregroundStyle(.secondary)
+                .help("Where this topic started in the transcript")
+        }
+        if !t.summary.isEmpty { Text(t.summary).foregroundStyle(.secondary) }
+        bullets(.agreed, t.agreed)
+        bullets(.contested, t.contested)
+        bullets(.unresolved, t.open)
+        bullets(.notExplored, t.gaps)
     }
 
     @ViewBuilder

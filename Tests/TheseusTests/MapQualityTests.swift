@@ -122,4 +122,27 @@ final class MapQualityTests: XCTestCase {
         XCTAssertEqual(m.node("p-garage")?.parent, "c-worth")
         XCTAssertEqual(m.node("p-garage")?.type, .pro)
     }
+
+    // MARK: Recap
+
+    func testTheRecapHasNestedTopicsWithoutRepeatingTheirPoints() {
+        var m = map
+        m.nodes[1].summary = "Whether the lanes paid off."
+        m.nodes += [node("t-winter", "t-lanes", .thread, "Winter upkeep", line: 9, summary: "Who clears the snow."),
+                    node("c-plough", "t-winter", .claim, "Small ploughs are enough", line: 9),
+                    node("t-money", "root", .thread, "Money", line: 0),
+                    node("t-tolls", "t-money", .thread, "Tolls", line: 12, summary: "Whether drivers should pay."),
+                    node("c-tolls", "t-tolls", .claim, "Tolls are fair", line: 12),
+                    node("t-later", "t-money", .thread, "Parking fines?", line: 0)]
+        let recap = Recap.make(meta: SessionMeta(id: "a", title: "Bikes", createdAt: Date(), outline: "", proactivity: .off), lines: [], cards: [], map: m)
+        XCTAssertEqual(recap.topics.map(\.label), ["Bike lanes", "Money"])
+        XCTAssertEqual(recap.topics.flatMap(\.subtopics).map(\.label), ["Winter upkeep", "Tolls"])
+        XCTAssertEqual(recap.topics.flatMap(\.subtopics).map(\.summary), ["Who clears the snow.", "Whether drivers should pay."])
+        XCTAssertEqual(recap.notDiscussed, ["Parking fines?"])
+        let open = recap.allTopics.flatMap(\.open)
+        XCTAssertEqual(Set(open).count, open.count, "each point once")
+        XCTAssertEqual(recap.allTopics.map(\.label), ["Bike lanes", "Winter upkeep", "Tolls"], "a bare heading isn't a topic")
+        XCTAssertTrue(recap.markdown.contains("#### Winter upkeep"))
+        XCTAssertEqual(m.discussedTopics.map(\.label), ["Bike lanes", "Money", "Winter upkeep", "Tolls"])
+    }
 }
