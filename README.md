@@ -90,16 +90,19 @@ Sessions are stored in `~/Documents/Theseus Sessions/`. Relaunching within 30 mi
 
 ## Podcast mode
 
-Podcast mode (Mac only) turns a session into an episode you can upload. Turn it on in Settings; until then nothing about recording shows.
+Podcast mode (Mac only, off until you turn it on in Settings) records a session and makes it an episode you can upload.
 
-- **Record.** **Listen** becomes **Record**. The microphone is saved to the session's folder as you talk, beside the cards and the map, and it keeps recording if transcription or Claude fails. Pausing or changing microphone starts a new take, and the takes are joined when you export. The app's own sounds stay silent while recording.
-- **Export Episode…** (Session menu, or right-click a session) opens the recording: listen back, trim the start and end, and save an M4A file. The waveform shows the episode as it will sound.
-- **Even out loudness** (on to begin with) turns loud moments down and sets the whole episode to −16 LUFS, the level podcast apps expect. Someone who sits far from the microphone is not turned up on their own.
-- **Suggest Edits** finds false starts: places where someone breaks off and starts the sentence again, or stumbles a sentence or two into a point and takes it again from the top. Each suggestion shows the words that would go and the words that follow. Press its play button to hear a few seconds around the join, and **Cut** to take it out; press Cut again to put it back. Nothing is cut until you press Cut. Suggested stretches are orange on the waveform and cut ones grey, and the episode length, playback and the exported file follow your cuts.
-- **What it leaves alone.** Filler words, pauses, repetition for emphasis, corrections and tangents are part of the talk and are never suggested. When it isn't sure, it suggests nothing, so it misses some false starts, and two runs on the same recording can differ by a few small ones.
-- **Listen before you cut.** A cut starts and ends in the quiet between words where there is any. Where people talk fast and the words run together, the edge comes from the speech recognizer's timing, which can be a syllable out.
-- **What leaves your Mac.** The recording is transcribed on your Mac when you press Suggest Edits, and only that transcript is sent to Claude, once. The audio never leaves the Mac. The suggestions and your choices are kept with the session, so opening the sheet again doesn't ask Claude again.
-- **The original is never changed.** Trimming, loudness and cuts apply to the exported copy. **Show Original in Finder** has the takes as recorded, for editing in another app.
+- **Record:** **Listen** becomes **Record**, and the audio is saved on your Mac beside the session's cards and map.
+- **Export Episode…:** listen back, trim the start and end, and save an M4A file at the loudness podcast apps expect.
+- **Suggest Edits:** finds false starts. Play each join, then press **Cut** to take it out, or leave it in.
+- **Private:** the audio never leaves your Mac. Suggest Edits sends only a transcript to Claude.
+- **Safe:** the original recording is never changed.
+
+![Export Episode: Suggest Edits finds six false starts, one join is played, three are cut and the episode is saved](docs/images/podcast-mode-demo.gif)
+
+*Suggest Edits on a made-up interview of three and a half minutes. It finds six false starts; one join is played, three are cut, and the episode is saved. The search and the join are shown faster than they ran.*
+
+The details are in the [user guide](docs/user-guide.md#podcast-mode).
 
 ## Using it on the iPhone
 

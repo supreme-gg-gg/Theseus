@@ -43,6 +43,8 @@ App launch flags (after `open build/Theseus.app --args`):
   ffmpeg -framerate 4 -start_number 4 -t 24 -i /tmp/frames/f%05d.png -vf "format=rgb24,scale=960:-1:flags=lanczos,split[a][b];[a]palettegen=max_colors=64:reserve_transparent=0:stats_mode=full[p];[b][p]paletteuse=dither=none:diff_mode=rectangle" -gifflags -offsetting-transdiff docs/images/mac-demo.gif
   ```
 
+  `docs/images/podcast-mode-demo.gif` shows the Export Episode sheet on the made-up interview that `tools/make-edit-test.sh` makes (as `audio/take-01.caf` in a session folder with a `meta.json`), worked with `--export-steps`. A test launch keeps only the sheet's latest picture (`panel-1.png`) and draws it as a background window, so that GIF was made with a local change that numbered the sheet's pictures four times a second and drew the window as it is in front. It keeps only the part of each frame that changed (`-gifflags +offsetting-transdiff`), which is why 19 seconds fit in 1.6 MB.
+
 **Live audio test.** With [BlackHole](https://github.com/ExistentialAudio/BlackHole) installed, audio played into it reaches the app's real microphone path, with no speakers or room noise. On-device recognition holds up at 1.5x speed but garbles words at 2x.
 
 ```bash
