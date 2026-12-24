@@ -18,7 +18,7 @@ SPEED="${3:-2}"
 BUNDLE=app.theseus.phone
 
 xcodebuild -project iOS/Theseus.xcodeproj -scheme Theseus -destination "platform=iOS Simulator,name=$DEVICE" \
-  -derivedDataPath "$DD" build -quiet
+  -derivedDataPath "$DD" $(tools/build-label.sh xcode) build -quiet
 APP="$DD/Build/Products/Debug-iphonesimulator/Theseus.app"
 UDID=$(xcrun simctl list devices available | grep -F "$DEVICE (" | head -1 | grep -oE '[0-9A-F-]{36}')
 xcrun simctl boot "$UDID" 2>/dev/null || true

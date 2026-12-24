@@ -46,5 +46,13 @@
 			</array>
 		</dict>
 	</array>
+	<key>TheseusBranch</key>
+	<string>$(THESEUS_BRANCH)</string>
+	<key>TheseusCommit</key>
+	<string>$(THESEUS_COMMIT)</string>
+	<key>TheseusUncommittedChanges</key>
+	<string>$(THESEUS_UNCOMMITTED_CHANGES)</string>
+	<key>TheseusBuildDate</key>
+	<string>$(THESEUS_BUILD_DATE)</string>
 </dict>
 </plist>

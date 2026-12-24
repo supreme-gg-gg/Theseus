@@ -134,12 +134,12 @@ class Copy:
         self.in_simulator = "/CoreSimulator/Devices/" in path
         self.installed = inside(path, "/Applications") or inside(path, HOME + "/Applications")
         self.folder = None if self.in_simulator or self.installed else Folder.of(path)
-        self.changed = bool(info.get("TheseusUncommittedChanges"))
+        self.changed = info.get("TheseusUncommittedChanges") in (True, "true")      # Xcode writes text
         self.branch, self.commit = info.get("TheseusBranch", ""), info.get("TheseusCommit", "")
         self.guessed = False
         exe = os.path.join(path, "" if self.platform != "mac" else "Contents/MacOS", info.get("CFBundleExecutable", ""))
         self.built = os.path.getmtime(exe if os.path.exists(exe) else path)
-        if "TheseusBuildDate" in info:
+        if info.get("TheseusBuildDate"):          # empty when Xcode itself built the iPhone app
             stamp = datetime.datetime.strptime(info["TheseusBuildDate"], "%Y-%m-%dT%H:%M:%SZ")
             self.built = stamp.replace(tzinfo=datetime.timezone.utc).timestamp()
         elif self.folder:

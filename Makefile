@@ -100,7 +100,7 @@ test-live-long: app ## Tier 3: 60-min clip at 1.5x through the mic path (~42 min
 	tools/live-test.sh samples/external/audio/shapiro-60min.wav runs/test-live-long-$(STAMP) $(SPEED) 90
 
 ios: ## Build the iPhone app for the Simulator (iOS/Theseus.xcodeproj)
-	xcodebuild -project iOS/Theseus.xcodeproj -scheme Theseus -destination "platform=iOS Simulator,name=$(IOS_DEVICE)" -derivedDataPath build/ios-dd build -quiet
+	xcodebuild -project iOS/Theseus.xcodeproj -scheme Theseus -destination "platform=iOS Simulator,name=$(IOS_DEVICE)" -derivedDataPath build/ios-dd $$(tools/build-label.sh xcode) build -quiet
 
 ios-device: ## Build, install and open the app on an iPhone connected by cable (IPHONE=<UDID> if several)
 	IPHONE="$(IPHONE)" DEVELOPMENT_TEAM="$(DEVELOPMENT_TEAM)" tools/ios-device.sh
