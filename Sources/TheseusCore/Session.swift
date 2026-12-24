@@ -1403,7 +1403,8 @@ final class Session: ObservableObject {
                         about: c.about ?? "", headline: headline, detail: c.detail ?? "",
                         verdict: verdict, confidence: confidence, sources: sources,
                         // The map's badges mean a point was researched.
-                        mapNodeId: nodeId.isEmpty || unsearched ? nil : nodeId, unsearched: unsearched ? true : nil)
+                        mapNodeId: nodeId.isEmpty || unsearched ? nil : nodeId, unsearched: unsearched ? true : nil,
+                        checksNode: c.checks_node == true && !nodeId.isEmpty && !unsearched ? true : nil)
         }
         return (cards, dropped)
     }
@@ -1416,19 +1417,7 @@ final class Session: ObservableObject {
         saveCards()
         onEvent?(.card(card, atLine: lines.count))
         // Link the evidence into the map right away; the next map refresh keeps it.
-        if let nodeId = card.mapNodeId, let i = map.nodes.firstIndex(where: { $0.id == nodeId }),
-           [.claim, .pro, .con, .question].contains(map.nodes[i].type) {
-            switch card.verdict {
-            case .supported: map.nodes[i].evidence = .supported
-            case .disputed: map.nodes[i].evidence = .disputed
-            case .mixed: map.nodes[i].evidence = .mixed
-            // Plain data and answers give no verdict, but the point is no longer "not checked yet".
-            case .na: if map.nodes[i].evidence == .unverified { map.nodes[i].evidence = .none }
-            case .unclear: break
-            }
-            map.nodes[i].cardId = card.id
-            saveMap()
-        }
+        if map.link(card) { saveMap() }
         mapDirty = true
     }
 

@@ -178,6 +178,54 @@ extension ArgumentMap {
         return (archive ?? []).filter { al[$0.id] == id }.sorted { $0.firstLine < $1.firstLine }
     }
 
+    /// Folds a node into another: its children move over, and it goes to the archive with an alias. Nothing if that
+    /// would fold a node into itself or into something under it.
+    mutating func fold(_ id: String, into target: String) {
+        guard id != target, node(target) != nil, !subtree(id).contains(target),
+              let i = nodes.firstIndex(where: { $0.id == id }) else { return }
+        let gone = nodes.remove(at: i)
+        for j in nodes.indices where nodes[j].parent == id {
+            nodes[j].parent = target
+            // What answered an objection backs the point the objection was to.
+            if gone.type == .con, gone.parent == target { nodes[j].type = nodes[j].type.otherSide }
+        }
+        if let t = nodes.firstIndex(where: { $0.id == target }) {
+            // The card comes along (`byNode`), its verdict doesn't: the target may say something else, or more.
+            if nodes[t].cardId.isEmpty { nodes[t].cardId = gone.cardId }
+            if nodes[t].firstLine == 0 || (gone.firstLine > 0 && gone.firstLine < nodes[t].firstLine) { nodes[t].firstLine = gone.firstLine }
+        }
+        archive = (archive ?? []) + [gone]
+        var al = aliases ?? [:]
+        al[id] = target
+        for (k, v) in al where v == id { al[k] = target }
+        aliases = al
+        if currentNodeId == id { currentNodeId = target }
+    }
+
+    /// "for" or "against": which side of its direct parent a reason is on. Anything else, or a node that isn't a reason: no change.
+    private mutating func setSide(of id: String, _ side: String) {
+        guard let i = nodes.firstIndex(where: { $0.id == id }), [.pro, .con].contains(nodes[i].type) else { return }
+        if side == "for" { nodes[i].type = .pro } else if side == "against" { nodes[i].type = .con }
+    }
+
+    /// Links a card to the point it names. Its verdict becomes the point's badge only when the card checked that very
+    /// claim: a true fact mentioned beside an opinion says nothing about the opinion. A card that is only about the
+    /// point leaves an earned badge, and the card behind it, alone. Returns whether the map changed.
+    mutating func link(_ card: Card) -> Bool {
+        guard let id = card.mapNodeId, let i = nodes.firstIndex(where: { $0.id == id }),
+              [.claim, .pro, .con, .question].contains(nodes[i].type) else { return false }
+        let before = nodes[i]
+        if card.checksNode == true, card.confidence != .low, nodes[i].type != .question, let badge = EvidenceStatus(card.verdict) {
+            nodes[i].evidence = badge
+            nodes[i].cardId = card.id
+        } else if !nodes[i].evidence.isVerdict {
+            // Plain data and answers give no verdict, but the point is no longer "not checked yet".
+            if card.verdict == .na { nodes[i].evidence = .none }
+            nodes[i].cardId = card.id
+        }
+        return nodes[i] != before
+    }
+
     /// Apply the per-topic merger, only inside `topic`.
     /// - saidFrom: the first line the merger was shown, when the topic's earlier lines were left out: it can't
     ///   check a point from before that, so it doesn't correct one.
@@ -193,32 +241,24 @@ extension ArgumentMap {
             let target = resolve(clean(op.target))
             switch clean(op.op) {
             case "merge":
-                // Fold a duplicate into the node it repeats: its children move over, the node goes to the archive.
-                guard id != topic, id != target, scope.contains(id), scope.contains(target),
-                      !m.subtree(id).contains(target), let i = m.nodes.firstIndex(where: { $0.id == id }) else { continue }
-                let gone = m.nodes.remove(at: i)
-                for j in m.nodes.indices where m.nodes[j].parent == id { m.nodes[j].parent = target }
-                if let t = m.nodes.firstIndex(where: { $0.id == target }) {
-                    if m.nodes[t].cardId.isEmpty && !gone.cardId.isEmpty { m.nodes[t].cardId = gone.cardId; m.nodes[t].evidence = gone.evidence }
-                    if m.nodes[t].firstLine == 0 || (gone.firstLine > 0 && gone.firstLine < m.nodes[t].firstLine) { m.nodes[t].firstLine = gone.firstLine }
-                }
-                m.archive = (m.archive ?? []) + [gone]
-                var al = m.aliases ?? [:]
-                al[id] = target
-                for (k, v) in al where v == id { al[k] = target }
-                m.aliases = al
-                if m.currentNodeId == id { m.currentNodeId = target }
+                guard id != topic, scope.contains(id), scope.contains(target) else { continue }
+                m.fold(id, into: target)
             case "move":
                 guard id != topic, scope.contains(id), scope.contains(target), !m.subtree(id).contains(target),
                       let i = m.nodes.firstIndex(where: { $0.id == id }) else { continue }
                 m.nodes[i].parent = target
+                // Under another parent a reason can change sides.
+                m.setSide(of: id, clean(op.side))
+            case "side":
+                guard scope.contains(id) else { continue }
+                m.setSide(of: id, clean(op.side))
             case "relabel":
                 guard scope.contains(id), Self.readable(op.label).count >= 3, let i = m.nodes.firstIndex(where: { $0.id == id }) else { continue }
                 m.nodes[i].label = Self.readable(op.label)
             case "correct":
                 guard id != topic, scope.contains(id), let i = m.nodes.firstIndex(where: { $0.id == id }) else { continue }
                 // A card's verdict is on the point as it stood, and a point from before the lines shown can't be checked.
-                guard m.nodes[i].cardId.isEmpty, saidFrom == 0 || m.nodes[i].firstLine >= saidFrom else { continue }
+                guard !m.nodes[i].evidence.isVerdict, saidFrom == 0 || m.nodes[i].firstLine >= saidFrom else { continue }
                 let label = Self.readable(op.label), summary = Self.readable(op.summary)
                 if label.count >= 3 { m.nodes[i].label = label }
                 if !summary.isEmpty { m.nodes[i].summary = summary }

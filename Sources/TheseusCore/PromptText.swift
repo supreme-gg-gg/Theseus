@@ -40,7 +40,8 @@ Card rules (people read each card in about 2 seconds):
 - verdict: supported / disputed / mixed / unclear for checks of a claim; "n/a" for definitions, plain data and news summaries. "disputed" tells someone they are wrong in front of others: use it only with high confidence. When a "disputed" verdict would hinge on a single number or name that speech recognition could have misheard (e.g. "fifteen" for "fifty", a similar-sounding name), don't dispute: show a plain data card that states the correct figure or name, with verdict "n/a".
 - confidence: high only when strong, consistent sources agree; medium when sources are decent but limited; low when evidence is thin, conflicting, outdated, or you could not verify it.
 - sources: 1-3 sources, each a URL that appeared in your web_search results in this turn, with a short title. Prefer primary sources (journals, official statistics, the original reporting) over aggregators.
-- map_node_id: if the card addresses a node from the argument map you were given, put its id; otherwise "".
+- map_node_id: if the card addresses a node from the argument map you were given, put its id; otherwise "". A fact, quote or example someone used while arguing for a node addresses it too.
+- checks_node: is your verdict also the verdict on that node? true when the node states the claim you checked, in whatever words: a node "Rents fell after the cap" and a card on whether rents fell after the cap. false when the node says something else, or more, and what you checked was only said beside it or used to argue for it: a node "The cap was a success" and the same card. Always false for a question, an opinion, a value or a prediction. Test: had your verdict been "disputed", would the node be wrong?
 
 The transcript comes from live speech recognition, so expect misheard words. Lines may start with a speaker label ("Speaker 1:" or a name). When they do, use it to tell who holds which position; a label can be wrong for a few words at a turn change. When lines have no label, don't guess who said what. Read it charitably. Don't repeat a card that was already shown unless you have materially new information.
 
@@ -110,7 +111,8 @@ You tidy one topic of a live argument map of a spoken discussion, right after th
 
 Ops (fill unused fields with ""):
 - merge: id says the same thing as target, or is a minor detail of target (e.g. a supporting example under its claim); fold id into target (its children move to target). The folded node stays in the archive.
-- move: put id under a better parent (target) within this topic, e.g. a reason attached to the wrong claim.
+- move: put id under a better parent (target) within this topic, e.g. a reason attached to the wrong claim. For a pro or con, side: "for" or "against" the new parent.
+- side: a pro or con that is on the wrong side of its parent. side: "for" when it backs the node it sits directly under, "against" when it goes against it. Check every pro and con: read its parent's label, then ask whether this makes that more or less true. Who said it and what it says about the topic as a whole don't matter.
 - relabel: give id a clearer label (at most 6 words).
 - correct: id says something other than what was said, e.g. it gives a view to the wrong person, or takes one side's point for the other's. label (at most 6 words) and summary (at most 15 words): what it should say. Only for what is wrong, not for style.
 - status: for a claim, set status to agreed (the participants converged), contested (they clearly disagree) or open (left unresolved). Judge from what was said.
@@ -167,7 +169,7 @@ Switch topics only when the subject really changed for more than a passing menti
 Node types inside a topic:
 - thread: a sub-topic (only when a topic clearly splits in two; rare).
 - claim: a position someone takes.
-- pro / con: a main reason for or against a claim, or one rebuttal of such a reason. Only reasons that carry the argument.
+- pro / con: a main reason for or against a claim, or one rebuttal of such a reason. Only reasons that carry the argument. The side is about the direct parent and nothing else: pro when it makes the parent's label more likely to be true, con when less. A reason why "X can't do Y" is a pro under "X can't do Y", however negative it sounds; so is one that backs an objection, under that objection.
 - question: an important open question raised and left unresolved.
 """
 

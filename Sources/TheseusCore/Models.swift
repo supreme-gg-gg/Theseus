@@ -93,6 +93,8 @@ struct Card: Codable, Identifiable, Hashable {
     var line: Int? = nil
     /// An answer Claude was sure of without searching the web, so it has no sources. nil on every other card.
     var unsearched: Bool? = nil
+    /// What it checked is the claim of its map node, so its verdict is the node's badge. nil or false: it is only about the node.
+    var checksNode: Bool? = nil
 
     /// The card's header word on both apps: "You asked" for an answer, otherwise its kind.
     var originLabel: String { origin == .direct ? "You asked" : kind.title }
@@ -119,9 +121,28 @@ extension Array where Element == Card {
 
 /// `evidence` nodes are no longer made (evidence is a badge on the claim), but maps saved by earlier versions can
 /// contain them, so the case stays for decoding.
-enum NodeType: String, Codable, CaseIterable { case root, thread, claim, pro, con, evidence, question, gap }
+enum NodeType: String, Codable, CaseIterable {
+    case root, thread, claim, pro, con, evidence, question, gap
+
+    /// For becomes against and the reverse; anything else stays what it is.
+    var otherSide: NodeType { self == .pro ? .con : self == .con ? .pro : self }
+}
 enum Drift: String, Codable, CaseIterable { case onTrack = "on_track", tangent, offTrack = "off_track" }
-enum EvidenceStatus: String, Codable, CaseIterable { case none, unverified, supported, disputed, mixed }
+enum EvidenceStatus: String, Codable, CaseIterable {
+    case none, unverified, supported, disputed, mixed
+
+    /// The badge a card's verdict gives; nil when it gives none.
+    init?(_ verdict: Verdict) {
+        switch verdict {
+        case .supported: self = .supported
+        case .disputed: self = .disputed
+        case .mixed: self = .mixed
+        case .unclear, .na: return nil
+        }
+    }
+    /// A card's verdict, rather than the map's own "none" or "not checked yet".
+    var isVerdict: Bool { self != .none && self != .unverified }
+}
 
 struct MapNode: Codable, Identifiable, Hashable {
     var id: String
@@ -131,7 +152,7 @@ struct MapNode: Codable, Identifiable, Hashable {
     var summary: String
     var drift: Drift
     var evidence: EvidenceStatus
-    var cardId: String        // "" if none
+    var cardId: String        // the card behind the evidence badge, else the latest one about the node; "" if none
     var branchedFrom: String  // "" if none
     var firstLine: Int
     /// Claims: "agreed", "contested" or "open" (nil = not judged yet).
@@ -225,6 +246,7 @@ struct CardsDTO: Decodable {
         var verdict: String?
         var confidence: String?
         var map_node_id: String?
+        var checks_node: Bool?   // the verdict is also the verdict on that node
         var sources: [SourceDTO]?
     }
     var cards: [CardDTO]?
@@ -261,12 +283,13 @@ struct MapEditDTO: Decodable {
 /// The per-topic merger: tidies one topic's subtree when the talk leaves it (or every ~10 minutes).
 struct MapMergeDTO: Decodable {
     struct OpDTO: Decodable {
-        var op: String?          // merge | move | relabel | correct | status | gap | split
+        var op: String?          // merge | move | side | relabel | correct | status | gap | split
         var id: String?          // the node (gap: a new id)
         var target: String?      // merge: absorb into; move: new parent; gap: parent
         var summary: String?     // correct
         var label: String?       // relabel / correct / gap
         var status: String?      // status: agreed | contested | open
+        var side: String?        // side / move: for | against its (new) direct parent
     }
     var topic_summary: String?
     var ops: [OpDTO]?
@@ -662,12 +685,15 @@ extension ArgumentMap {
         // Reasons hang off positions, one level deep: a pro/con under another pro/con moves up to its claim.
         // (One rebuttal level is allowed: a con answering a pro, or the reverse.)
         for i in nodes.indices where [.pro, .con].contains(nodes[i].type) {
-            var p = nodes[i].parent
+            var p = nodes[i].parent, type = nodes[i].type
             var hops = 0
             while let pn = node(p), [.pro, .con].contains(pn.type), let gp = node(pn.parent), [.pro, .con].contains(gp.type), hops < 10 {
+                // Whoever answers an objection to a point is on that point's side.
+                if pn.type == .con { type = type.otherSide }
                 p = pn.parent; hops += 1
             }
             nodes[i].parent = p
+            nodes[i].type = type
         }
 
         // Too many topics: tuck the least recently active ones under "Earlier topics".
