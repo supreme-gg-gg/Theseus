@@ -298,9 +298,9 @@ struct MapMergeDTO: Decodable {
 /// The periodic tidy-up: regroup topics, move misplaced nodes, fix labels. Never deletes.
 struct MapTidyDTO: Decodable {
     struct OpDTO: Decodable {
-        var op: String?          // "group" | "move" | "relabel"
-        var id: String?          // group: the new thread's id; move/relabel: the node
-        var parent: String?      // group/move: the new parent ("" = root for group)
+        var op: String?          // "group" | "move" | "covered" | "relabel"
+        var id: String?          // group: the new thread's id; move/covered/relabel: the node
+        var parent: String?      // group/move: the new parent ("" = root for group); covered: the topic that covered it
         var label: String?       // group: the new thread's label; relabel: the new label
         var members: [String]?   // group: the nodes to move under the new thread
     }
@@ -631,6 +631,12 @@ extension ArgumentMap {
                 guard id != rootId, !frozen.contains(id), m.node(id)?.type == .thread, m.node(parent) != nil, parent != id, !m.subtree(id).contains(parent),
                       let i = m.nodes.firstIndex(where: { $0.id == id }) else { continue }
                 m.nodes[i].parent = parent
+            case "covered":
+                // An outline topic the talk took up under another name: it isn't waiting to be discussed any more.
+                // Only an untouched one, into a topic that was discussed.
+                guard id != rootId, m.node(id)?.type == .thread, m.firstDiscussed(id) == nil, m.children(of: id).isEmpty,
+                      m.node(parent)?.type == .thread, m.firstDiscussed(parent) != nil, parent != Self.earlierTopicsId else { continue }
+                m.fold(id, into: parent)
             case "relabel":
                 guard Self.readable(op.label).count >= 3, let i = m.nodes.firstIndex(where: { $0.id == id }) else { continue }
                 m.nodes[i].label = Self.readable(op.label)

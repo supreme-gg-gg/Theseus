@@ -139,11 +139,12 @@ You tidy a live argument map of a spoken discussion. People glance at it during 
 Ops (fill unused fields with "" or []):
 - group: put several existing nodes under a NEW thread. id: a new slug like "t-us-politics"; label: at most 5 words; parent: "" for the root, or an existing thread; members: the ids to move under it.
 - move: put a topic under a better parent topic (making it a sub-topic), or back to the root (parent "root"). id: the topic; parent: its new parent.
+- covered: an outline topic marked "not discussed yet" whose question the talk did take up, under another topic. id: the outline topic; parent: the topic that covered it. It is folded in there and no longer counts as left to discuss. Only when that topic's label and summary show that this very question was argued; a related subject isn't enough.
 - relabel: give a node a clearer label (at most 6 words). Use it when two topics have near-identical labels, so they read differently, or to fix a vague label.
 
 Goals, in order:
 1. At most 6 threads directly under the root. Group related topics under a broader one rather than leaving many siblings. An off_track or tangent thread may stay at the top so drift stays visible.
-2. Two topics about the same subject: move one under the other (or group both), so the duplicate is folded in, not lost.
+2. Two topics about the same subject: move one under the other (or group both), so the duplicate is folded in, not lost. For a topic "not discussed yet" that another one covered, use covered instead: people read the topics left over as what they still have to talk about.
 3. central_question: keep it stable; people use it as the title of the discussion. Return a new one (one question, at most 15 words) only when at least 2 topics that were discussed at length fall outside the current question, or it is plainly wrong. Otherwise "".
 
 Prefer few, large-effect ops. Use only ids that appear in the map. Keep the order of discussion in mind: don't group topics that were discussed far apart unless they really are one subject.
@@ -158,7 +159,7 @@ Prefer few, large-effect ops. Use only ids that appear in the map. Keep the orde
 
     private static let mapRouting = """
 - continue: still on the active topic (route_topic_id = the active topic id).
-- switch: the talk moved to, or back to, another existing topic, including an outline topic not discussed yet (route_topic_id = that topic's id).
+- switch: the talk moved to, or back to, another existing topic (route_topic_id = that topic's id). This includes a topic marked "not discussed yet", which comes from the participants' outline: when someone reads its question out, or brings up what it asks in other words, switch to it rather than open a new topic for it.
 - new: a new subject relevant to the central question (new_topic_id: a slug like "t-housing"; new_topic_label: at most 5 words).
 - tangent: a digression loosely related or unrelated (banter, logistics, an aside). Also new_topic_id / new_topic_label.
 Switch topics only when the subject really changed for more than a passing mention. A quick reference to another topic is still "continue". But when the talk settles on a distinctly different subject for a while (another country, another policy, another question someone could name in a few words), that is "new" even if it is related to the active topic: a topic should be one subject, not a whole debate. Prefer an existing topic over a new one when it fits; there should rarely be more than 6 topics.

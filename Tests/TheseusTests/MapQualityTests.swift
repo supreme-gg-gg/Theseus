@@ -123,6 +123,38 @@ final class MapQualityTests: XCTestCase {
         XCTAssertEqual(m.node("p-garage")?.type, .pro)
     }
 
+    // MARK: Outline topics
+
+    func testAnOutlineTopicCoveredElsewhereIsNoLongerLeftToDiscuss() {
+        var m = map
+        m.nodes.append(node("t-outline-1", "root", .thread, "Do bike lanes make streets safer?", line: 0))
+        m.nodes.append(node("t-outline-2", "root", .thread, "Who pays for them?", line: 0))
+        m.nodes.append(node("t-buses", "root", .thread, "Bus lanes", line: 6))
+        func tidy(_ id: String, _ parent: String) -> ArgumentMap {
+            m.applying(decode(MapTidyDTO.self, """
+            {"central_question": "", "ops": [{"op": "covered", "id": "\(id)", "label": "", "parent": "\(parent)", "members": []}]}
+            """))
+        }
+        let out = tidy("t-outline-1", "t-lanes")
+        XCTAssertNil(out.node("t-outline-1"))
+        XCTAssertEqual(out.aliases?["t-outline-1"], "t-lanes")
+        XCTAssertEqual(out.undiscussedTopics.map(\.id), ["t-outline-2"])
+        XCTAssertNotNil(tidy("t-buses", "t-lanes").node("t-buses"), "a topic that was discussed is never dropped this way")
+        XCTAssertNotNil(tidy("t-outline-1", "t-outline-2").node("t-outline-1"), "nor into one nobody took up")
+    }
+
+    func testAnOutlineTopicFiledUnderAnotherGetsItsOwnPlaceWhenTheTalkReachesIt() {
+        var m = map
+        m.nodes.append(node("t-outline-1", "t-lanes", .thread, "Who pays for them?", line: 0))
+        for route in [#""route": "switch", "route_topic_id": "t-outline-1""#, #""route": "new", "new_topic_id": "t-x", "new_topic_label": "Who pays for them?""#] {
+            let out = m.applyingStep(decode(MapEditDTO.self, "{\(route), \"from_line\": 8, \"ops\": []}"), upTo: 9)
+            XCTAssertEqual(out.activeTopic, "t-outline-1")
+            XCTAssertEqual(out.node("t-outline-1")?.parent, "root")
+            XCTAssertEqual(out.node("t-outline-1")?.firstLine, 8)
+            XCTAssertEqual(out.undiscussedTopics.count, 0)
+        }
+    }
+
     // MARK: Recap
 
     func testTheRecapHasNestedTopicsWithoutRepeatingTheirPoints() {
@@ -144,5 +176,26 @@ final class MapQualityTests: XCTestCase {
         XCTAssertEqual(recap.allTopics.map(\.label), ["Bike lanes", "Winter upkeep", "Tolls"], "a bare heading isn't a topic")
         XCTAssertTrue(recap.markdown.contains("#### Winter upkeep"))
         XCTAssertEqual(m.discussedTopics.map(\.label), ["Bike lanes", "Money", "Winter upkeep", "Tolls"])
+    }
+}
+
+/// What is read from the outline in code.
+final class OutlineTests: XCTestCase {
+    func testShortLinesAreTopicsAsWritten() {
+        XCTAssertEqual(Outline.topics("# Bike lanes\n- Who pays?\n  - a detail\n2. Winter upkeep\n\nab"), ["Bike lanes", "Who pays?", "Winter upkeep"])
+    }
+
+    func testALongLineIsATopicOnlyForItsQuestion() {
+        XCTAssertEqual(Outline.topics("Budget: the city can only do one of these this year. Should the money for the new road go to buses instead?"),
+                       ["Should the money for the new road go to buses instead?"])
+        XCTAssertEqual(Outline.topics("Big question: should the money for the new ring road go to buses and trams instead of cars?"),
+                       ["Should the money for the new ring road go to buses and trams instead of cars?"])
+        XCTAssertEqual(Outline.topics("Note: buses share the road with cars, so a wider road helps them too, and drivers paid for it already."), [])
+    }
+
+    func testAVeryLongQuestionIsCutBetweenWords() throws {
+        let q = try XCTUnwrap(Outline.topics("If a city could pay for only one thing in the next ten years, should it be trams, schools or a hospital?").first)
+        XCTAssertLessThanOrEqual(q.count, Outline.maxLabel)
+        XCTAssertEqual(q, "If a city could pay for only one thing in the next ten years, should it be…")
     }
 }

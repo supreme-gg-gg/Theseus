@@ -78,7 +78,7 @@ extension ArgumentMap {
             if !t.summary.isEmpty { out += " — \(t.summary)" }
             out += "\n"
             for sub in children(of: t.id) where sub.type == .thread {
-                out += "  - \(sub.id) [sub-topic] \(sub.label)\n"
+                out += "  - \(sub.id) [sub-topic\(firstDiscussed(sub.id) == nil ? ", not discussed yet" : "")] \(sub.label)\n"
             }
         }
         return out
@@ -123,16 +123,12 @@ extension ArgumentMap {
         let firstNew = dto.from_line ?? max(1, lastLine)
         switch decision {
         case "switch", "continue":
-            if let t = m.reopenTopic(of: target) {
-                m.activeTopic = t
-                // An outline topic reached for the first time.
-                if let i = m.nodes.firstIndex(where: { $0.id == target }), m.nodes[i].firstLine == 0 { m.nodes[i].firstLine = firstNew }
-            }
+            if let t = m.takeUp(target, from: firstNew) { m.activeTopic = t }
         case "new", "tangent":
             let label = Self.readable(dto.new_topic_label)
             var id = clean(dto.new_topic_id)
             if label.count >= 3 {
-                if let dup = m.duplicate(of: label, type: .thread), let t = m.reopenTopic(of: dup) {
+                if let dup = m.duplicate(of: label, type: .thread), let t = m.takeUp(dup, from: firstNew) {
                     m.activeTopic = t   // a "new" topic that already exists is a return to it
                 } else {
                     if id.isEmpty || m.node(id) != nil { id = "t-" + String(label.lowercased().filter { $0.isLetter || $0 == " " }
@@ -166,6 +162,17 @@ extension ArgumentMap {
         var m = applying(dto, upTo: lastLine, scope: subtree(topic), home: topic, maxNew: maxNew, onDrop: onDrop)
         m.setSummary(of: topic, dto.topic_summary)
         return m
+    }
+
+    /// The talk is on this topic: returns the top-level topic its points go to. An outline topic reached for the first
+    /// time is discussed from `line` on, and gets a place of its own: the global pass may have put it under another
+    /// topic before anyone spoke about it, and everything said on it would be filed there.
+    private mutating func takeUp(_ id: String, from line: Int) -> String? {
+        if let i = nodes.firstIndex(where: { $0.id == id }), nodes[i].type == .thread, nodes[i].firstLine == 0 {
+            if id != Self.earlierTopicsId, firstDiscussed(id) == nil, let rootId { nodes[i].parent = rootId }
+            nodes[i].firstLine = line
+        }
+        return reopenTopic(of: id)
     }
 
     private mutating func setSummary(of topic: String, _ raw: String?) {

@@ -1192,16 +1192,7 @@ final class Session: ObservableObject {
     /// With an outline and no topics yet, its top-level items become topics "not discussed yet".
     private func seedOutlineTopics() {
         guard map.topics.isEmpty, !meta.outline.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
-        var items: [String] = []
-        for raw in meta.outline.split(separator: "\n") {
-            let line = String(raw)
-            guard !line.hasPrefix(" "), !line.hasPrefix("\t") else { continue }   // top level only
-            var t = line.trimmingCharacters(in: .whitespaces)
-            for prefix in ["### ", "## ", "# ", "- ", "* ", "• "] where t.hasPrefix(prefix) { t = String(t.dropFirst(prefix.count)) }
-            if let r = t.range(of: #"^\d+[.)]\s+"#, options: .regularExpression) { t = String(t[r.upperBound...]) }
-            t = t.trimmingCharacters(in: .whitespaces)
-            if t.count >= 3, t.count <= 80 { items.append(t) }
-        }
+        let items = Outline.topics(meta.outline)
         guard !items.isEmpty else { return }
         var m = map
         if m.rootId == nil {

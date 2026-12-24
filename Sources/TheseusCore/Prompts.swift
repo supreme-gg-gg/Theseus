@@ -190,7 +190,7 @@ extension Prompts {
                     "additionalProperties": false,
                     "required": ["op", "id", "parent", "label", "members"],
                     "properties": [
-                        "op": ["type": "string", "enum": ["group", "move", "relabel"]] as [String: Any],
+                        "op": ["type": "string", "enum": ["group", "move", "covered", "relabel"]] as [String: Any],
                         "id": ["type": "string"],
                         "parent": ["type": "string"],
                         "label": ["type": "string"],

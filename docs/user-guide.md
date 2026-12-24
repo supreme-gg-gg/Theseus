@@ -19,7 +19,7 @@ You need macOS 27 on Apple silicon and a Claude API key.
 1. **Install it.** Download `Theseus-<version>-mac.dmg` from the [Releases page](https://github.com/supreme-gg-gg/Theseus/releases/latest), open it and drag Theseus to Applications. If macOS says it can't check the app, see the release notes for the one-time step. To build it from source instead, install Xcode 27 or its Command Line Tools (`xcode-select --install`) and run `make run`.
 2. **Add your API key.** Open **Theseus → Settings… (⌘,)**, paste the key and click **Save and Test**. An `ant auth login` sign-in or `ANTHROPIC_API_KEY` in the environment also work.
 3. **Press Listen.** macOS asks for Microphone access the first time. Speech-to-text runs on your Mac, and the first run downloads Apple's English speech model.
-4. **Optionally paste an outline** with the **Outline** button. It sets the central question and makes the off-track judgement sharper.
+4. **Optionally paste an outline** with the **Outline** button. It sets the central question and makes the off-track judgement sharper. Each line at the left edge becomes a topic to discuss, up to 8; from a line over 80 characters only its question is used, and a long note without one is left to Claude to read.
 
 To try it without talking, turn on **Show developer tools** in Settings, then open **Developer → Replay Transcript File…** and pick `samples/sample-discussion.txt` from this repository.
 
