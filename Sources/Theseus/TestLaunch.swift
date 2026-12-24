@@ -11,6 +11,28 @@ enum TestLaunch {
         return URL(fileURLWithPath: args[i + 1])
     }()
     static var isOn: Bool { framesDir != nil }
+    /// `--film-sheet 5` (with `--record-frames`): five pictures a second of the open sheet, for the demo GIF.
+    static var filmRate: Double? {
+        let args = CommandLine.arguments
+        guard isOn, let i = args.firstIndex(of: "--film-sheet"), i + 1 < args.count, let rate = Double(args[i + 1]), rate > 0 else { return nil }
+        return min(rate, 30)
+    }
+
+    /// Controls in this window look as they do in the front window, though the app stays in the background and never
+    /// takes the focus. Only once the window is on screen: before that AppKit relies on the real answers.
+    @MainActor static func drawInFront(_ window: NSWindow) {
+        guard !drawnInFront.contains(window.windowNumber) else { return }
+        drawnInFront.insert(window.windowNumber)
+        let own: AnyClass = type(of: window)
+        for name in ["isKeyWindow", "isMainWindow", "hasKeyAppearance", "hasMainAppearance", "_hasActiveAppearance", "_hasActiveControls"] {
+            let selector = NSSelectorFromString(name)
+            guard let method = class_getInstanceMethod(own, selector) else { continue }
+            let yes: @convention(block) (AnyObject) -> Bool = { _ in true }
+            class_replaceMethod(own, selector, imp_implementationWithBlock(yes), method_getTypeEncoding(method))
+        }
+        for note in [NSWindow.didBecomeKeyNotification, NSWindow.didBecomeMainNotification] { NotificationCenter.default.post(name: note, object: window) }
+    }
+    @MainActor private static var drawnInFront = Set<Int>()
 
     nonisolated(unsafe) private static var crashFile: Int32 = 2
     nonisolated(unsafe) private static var terminate: DispatchSourceSignal?
