@@ -348,6 +348,7 @@ extension Prompts {
 
         A colleague flagged this from \(fromLine.map { "around line L\($0)" } ?? "the latest part") of the conversation as worth checking:
         "\(claim)"
+        That is the colleague's wording. For what was said, and by whom, go by the transcript.
 
         \(research)
         """
