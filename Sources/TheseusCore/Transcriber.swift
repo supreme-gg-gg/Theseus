@@ -20,6 +20,8 @@ struct TimedWord: Sendable, Codable, Equatable {
     var text: String    // with its punctuation
     var start: Double   // seconds into the recording
     var end: Double
+    /// How sure the recognizer was of the word, 0...1, when it says (a transcribed recording; not live).
+    var confidence: Double? = nil
 }
 
 /// Tells a microphone that hears talk but gets no words out of it from one that is simply in a quiet room.
@@ -98,7 +100,7 @@ final class Transcriber: ObservableObject {
         }
         let module = SpeechTranscriber(locale: locale, transcriptionOptions: [],
                                        reportingOptions: live ? [.volatileResults, .fastResults] : [],
-                                       attributeOptions: [.audioTimeRange])
+                                       attributeOptions: live ? [.audioTimeRange] : [.audioTimeRange, .transcriptionConfidence])
         if let request = try await AssetInventory.assetInstallationRequest(supporting: [module]) {
             try await request.downloadAndInstall()   // first run only: downloads the English model
         }
@@ -715,8 +717,9 @@ final class Transcriber: ObservableObject {
                 if i == 0, joined, part.first?.isWhitespace == false, !out.isEmpty {
                     out[out.count - 1].text += piece
                     out[out.count - 1].end = max(out[out.count - 1].end, until)
+                    if let c = run.transcriptionConfidence { out[out.count - 1].confidence = min(out[out.count - 1].confidence ?? 1, c) }
                 } else {
-                    out.append(TimedWord(text: String(piece), start: t, end: until))
+                    out.append(TimedWord(text: String(piece), start: t, end: until, confidence: run.transcriptionConfidence))
                 }
                 t = until
             }
