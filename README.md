@@ -40,19 +40,19 @@ You choose how much Theseus does on its own. The map runs on every level, and yo
 
 ## Podcast mode
 
-Podcast mode (Mac only, off until you turn it on in Settings) records a session and makes it an episode you can upload.
+Podcast mode records a session on the Mac and turns it into an episode you can upload. It is off until you turn it on in Settings.
 
-- **Record:** **Listen** becomes **Record**, and the audio is saved on your Mac beside the session's cards and map.
-- **Export Episode…:** listen back, trim the start and end, and save an M4A file at the loudness podcast apps expect.
-- **Suggest Edits:** finds false starts. See each one in its sentence, hear it as recorded and with the cut, then press **Cut** or leave it in.
-- **Private:** the audio never leaves your Mac. Suggest Edits sends only a transcript to Claude.
-- **Safe:** the original recording is never changed.
+- Press **Record** to start a session. Theseus listens as usual and saves the audio on your Mac, alongside the session's cards and map.
+- After the session, **Export Episode…** lets you listen back, trim the start and end, and save an M4A file at the loudness podcast apps expect.
+- **Suggest Edits** finds false starts. You can read each one in its sentence, hear it with and without the cut, and then cut it or leave it in.
+- The audio never leaves your Mac. Suggest Edits sends only a transcript to Claude.
+- The original recording is never changed.
 
-![Export Episode: Suggest Edits finds six false starts; one is chosen, heard as recorded and then with the cut, its end is moved a word and back, it is cut, and the episode is played across the cut and saved](docs/images/podcast-mode-demo.gif)
+![The Export Episode sheet on a made-up interview. Suggest Edits finds six false starts. One is played as recorded and with the cut, adjusted and cut, and the episode is saved.](docs/images/podcast-mode-demo.gif)
 
-*Suggest Edits on a made-up interview of three and a half minutes. It finds six false starts. The fourth is chosen and played as recorded, then with the cut. Its end is moved a word earlier and back, it is cut, and the episode is played across the cut and saved. The search and the listening are shown faster than they ran.*
+*Suggest Edits on a made-up interview: one false start is played as recorded and with the cut, adjusted, cut, and the episode is saved. The search and the playback are shown faster than they ran.*
 
-The details are in the [user guide](docs/user-guide.md#podcast-mode).
+The [user guide](docs/user-guide.md#podcast-mode) has the details.
 
 ## Get started
 

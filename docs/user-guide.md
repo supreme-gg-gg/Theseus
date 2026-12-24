@@ -75,7 +75,7 @@ Podcast mode records a session on the Mac while Theseus listens, and afterwards 
 
 Theseus is not an audio editor. It gets a recording ready to upload and leaves real editing to other apps, which can open the untouched original.
 
-![Export Episode: Suggest Edits finds six false starts; one is chosen, heard as recorded and then with the cut, its end is moved a word and back, it is cut, and the episode is played across the cut and saved](images/podcast-mode-demo.gif)
+![The Export Episode sheet on a made-up interview. Suggest Edits finds six false starts. One is played as recorded and with the cut, adjusted and cut, and the episode is saved.](images/podcast-mode-demo.gif)
 
 *Suggest Edits on a made-up interview of three and a half minutes. It finds six false starts. The fourth is chosen and played as recorded, then with the cut. Its end is moved a word earlier and back, it is cut, and the episode is played across the cut and saved. The search and the listening are shown faster than they ran.*
 
@@ -87,7 +87,7 @@ A recording takes about 0.5 GB of disk space per hour for each microphone.
 
 ### Record
 
-With podcast mode on, **Listen** is called **Record**. Press it and talk: cards, the map and the transcript work as usual, and the microphone is saved as well.
+While podcast mode is on, the toolbar button reads **Record**. Press it and talk. Cards, the map and the transcript work as usual, and the microphone is saved as well.
 
 | What you see under the cards | What it means |
 |---|---|
@@ -137,7 +137,7 @@ Suggest Edits finds false starts: places where someone breaks off and starts the
 
 1. Press **Suggest Edits**. The recording is transcribed on your Mac, then the transcript is sent to Claude. Three and a half minutes took 14 seconds and 25 minutes took about 45 seconds in our tests.
 2. The suggestions are listed on the left. Each is a line of talk with the words that would go struck through, so you can read what stays around them. Under it are its number, whether it is **Suggested** or **Cut from the episode**, where it is and how long it is. On the waveform a suggested stretch is orange, and one that is cut is grey and hatched.
-3. **Choose a suggestion**: click it, or use the up and down arrow keys. The waveform zooms to it, and the panel on the right shows it in full.
+3. Choose a suggestion by clicking it, or with the up and down arrow keys. The waveform zooms to it, and the panel on the right shows it in full.
 4. **Listen to it both ways.** **Original** plays that place as it was recorded, with the struck-through words. **With Cut** plays the same seconds without them. **Both** plays one and then the other. The line under the buttons and the line beside the play button say which you are hearing, and the playhead runs through the shaded stretch or jumps it. **Either side** sets how much talk plays before and after: 3, 6 or 10 seconds. The O, W and B keys press the three buttons.
 5. Press **Cut** (or the C key) to take the stretch out. The row and the panel now say **Cut from the episode**, the stretch turns grey and hatched, and the episode gets shorter. **Put Back** puts the words back. To keep a suggestion's words, leave it as it is.
 
