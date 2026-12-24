@@ -23,8 +23,21 @@ struct EditSuggestion: Codable, Identifiable, Equatable, Sendable {
     /// The words just before the cut, so that a row can show the cut in its sentence. Not in suggestions saved
     /// before this was added.
     var before: String? = nil
+    /// Where its edges were moved to by hand. nil while they are as suggested; `start` and `end` stay what was
+    /// suggested, so that it can be put back.
+    var adjusted: Edges? = nil
+
+    struct Edges: Codable, Equatable, Sendable {
+        var start: Double
+        var end: Double
+    }
 
     var seconds: Double { end - start }
+    /// The stretch it takes out of the recording: as suggested, or as adjusted.
+    var range: ClosedRange<Double> {
+        let from = adjusted?.start ?? start
+        return from...max(from, adjusted?.end ?? end)
+    }
 }
 
 /// What Suggest Edits found for a session and which of it was accepted, kept beside the takes so that opening the
@@ -492,6 +505,24 @@ struct EpisodeQuiet: Sendable {
             let at = i == 0 ? words[0].start : edge(between: words[i - 1], and: words[i], keeping: .first)
             out.append(max(at, out.last ?? 0))
         }
+        return out
+    }
+
+    /// The middle of every quiet moment in `range`, in seconds: places where a cut can start or end without
+    /// touching a sound. For moving an edge by hand when there are no words to go by.
+    func moments(in range: ClosedRange<Double>) -> [Double] {
+        guard !level.isEmpty else { return [] }
+        var out: [Double] = []
+        var from: Int?
+        for i in index(range.lowerBound)...index(range.upperBound) {
+            if isQuiet(i) {
+                if from == nil { from = i }
+            } else if let a = from {
+                if i - a >= 3 { out.append(Double(a + i) / 2 * Self.step) }
+                from = nil
+            }
+        }
+        if let a = from { out.append((Double(a + index(range.upperBound)) / 2 + 0.5) * Self.step) }
         return out
     }
     private func index(_ seconds: Double) -> Int { max(0, min(level.count - 1, Int(seconds / Self.step))) }

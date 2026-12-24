@@ -153,7 +153,9 @@ A suggestion does nothing until you press Cut on it. **Play Episode** always pla
 
 **Listen before you cut.** A cut starts and ends in the quiet between words where there is any, and each join gets a short fade. Where people talk fast and the words run together, the edge comes from the speech recognizer's timing, which can be a syllable out. **Original** and **With Cut** let you hear that before you decide.
 
-**You can't move an edge or add a cut of your own.** For that, use **Show Original in Finder** and an audio editor.
+**Move an edge that is nearly right.** With a suggestion chosen, drag either edge of its shaded stretch on the waveform, or use the **Starts** and **Ends** arrows in the panel, which move the edge a word at a time. A dragged edge settles in the quiet before a word when it comes close to one; zoom in to place it more finely. The struck-through words and the length follow, the suggestion is marked **Adjusted**, and the edges are saved with your choice and used in the export. **Reset to Suggested** puts them back. Without the recording's words (see **Show Words** above), the arrows move from one pause to the next and the struck-through text stays as it was suggested.
+
+**You can't add a cut of your own.** For that, use **Show Original in Finder** and an audio editor.
 
 **The messages you may see:**
 
@@ -188,7 +190,7 @@ Each session is a folder in `~/Documents/Theseus Sessions/`. Its recording is in
 | File | What it is |
 |---|---|
 | `take-01.caf`, `take-02.caf`, … | The recording as it came from the microphone (24-bit, 48 kHz), one file per take. |
-| `suggested-edits.json` | The suggestions and which ones you cut. |
+| `suggested-edits.json` | The suggestions, which ones you cut, and any edges you moved. |
 | `words.json` | The recording's words and when each is said, for showing them under the waveform. Made on your Mac. |
 
 **The original is never changed.** Trimming, loudness and cuts apply only to the exported copy. **Show Original in Finder** opens this folder, so you can edit the takes in another app such as Audacity.

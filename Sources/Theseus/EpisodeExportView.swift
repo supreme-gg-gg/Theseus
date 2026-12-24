@@ -42,7 +42,7 @@ private struct EpisodeSheet: View {
             Divider()
             buttons.padding(Space.large)
         }
-        .frame(minWidth: 880, idealWidth: 980, maxWidth: 1600, minHeight: 680, idealHeight: 800, maxHeight: 1400)
+        .frame(minWidth: 880, idealWidth: 980, maxWidth: 1600, minHeight: 720, idealHeight: 840, maxHeight: 1400)
         .task {
             await editor.load()
             await TestLaunch.runExportSteps(editor)
@@ -274,7 +274,7 @@ private struct SuggestedEdits: View {
                     list.frame(width: listWidth)
                     BeforeAndAfter(editor: editor)
                 }
-                .frame(minHeight: 236, maxHeight: .infinity)
+                .frame(minHeight: 276, maxHeight: .infinity)
             }
         }
     }
@@ -347,7 +347,7 @@ private struct SuggestedEdits: View {
             SuggestionStatus.symbol(cut: cut)
             VStack(alignment: .leading, spacing: 2) {
                 Text(Removal.text(editor.talk(around: s), cut: cut, short: true)).lineLimit(2)
-                Text("\(i + 1) · \(SuggestionStatus.title(cut: cut)) · \(EpisodeEditor.time(s.start)) · \(String(format: "%.1f", editor.range(of: s).upperBound - editor.range(of: s).lowerBound)) s")
+                Text("\(i + 1) · \(SuggestionStatus.title(cut: cut)) · \(EpisodeEditor.time(s.range.lowerBound)) · \(String(format: "%.1f", s.range.upperBound - s.range.lowerBound)) s\(s.adjusted == nil ? "" : " · Adjusted")")
                     .font(.caption).monospacedDigit().foregroundStyle(.secondary)
             }
         }
@@ -378,7 +378,7 @@ enum Removal {
             if words.count > 14 { removed = words.prefix(7).joined(separator: " ") + " … " + words.suffix(4).joined(separator: " ") }
         }
         var out = AttributedString(before.isEmpty ? "… " : "…\(before) ")
-        var gone = AttributedString(removed)
+        var gone = AttributedString(removed.isEmpty ? "less than a word" : removed)
         gone.strikethroughStyle = Text.LineStyle.single
         gone.foregroundColor = Color.secondary
         gone.backgroundColor = (cut ? Color.gray : Color.orange).opacity(0.2)
@@ -434,8 +434,9 @@ private struct BeforeAndAfter: View {
                     .textSelection(.enabled)
             }
             .frame(minHeight: 44)
-            Text("At \(EpisodeEditor.time(range.lowerBound)) · \(cut ? "Removed" : "Would remove") \(String(format: "%.1f", range.upperBound - range.lowerBound)) s · The words are heard by machine and can be wrong, so listen.")
+            Text("At \(EpisodeEditor.time(range.lowerBound)) · \(cut ? "Removed" : "Would remove") \(String(format: "%.1f", range.upperBound - range.lowerBound)) s\(s.adjusted == nil ? "" : " · Adjusted by you") · The words are heard by machine and can be wrong, so listen.")
                 .font(.caption).monospacedDigit().foregroundStyle(.secondary).lineLimit(2).fixedSize(horizontal: false, vertical: true)
+            edges(s)
             HStack(spacing: Space.small) {
                 listen(s, .original, "Original", key: "o", help: "Plays this place as recorded, with the struck-through words (O)")
                 listen(s, .withCut, "With Cut", key: "w", help: "Plays the same seconds with the struck-through words left out (W)")
@@ -458,6 +459,33 @@ private struct BeforeAndAfter: View {
                 .help("How much talk plays before and after the struck-through words")
             }
         }
+    }
+
+    /// Where the cut starts and ends, a word at a time. Dragging an edge on the waveform does the same more freely.
+    private func edges(_ s: EditSuggestion) -> some View {
+        HStack(spacing: Space.small) {
+            Text("Starts")
+            ControlGroup {
+                Button { editor.stepEdge(.start, by: -1) } label: { Label("Start Earlier", systemImage: "chevron.backward") }
+                    .help("Start the cut a word earlier")
+                Button { editor.stepEdge(.start, by: 1) } label: { Label("Start Later", systemImage: "chevron.forward") }
+                    .help("Start the cut a word later")
+            }
+            .fixedSize()
+            Text("Ends").padding(.leading, Space.small)
+            ControlGroup {
+                Button { editor.stepEdge(.end, by: -1) } label: { Label("End Earlier", systemImage: "chevron.backward") }
+                    .help("End the cut a word earlier")
+                Button { editor.stepEdge(.end, by: 1) } label: { Label("End Later", systemImage: "chevron.forward") }
+                    .help("End the cut a word later")
+            }
+            .fixedSize()
+            Spacer(minLength: Space.medium)
+            Button("Reset to Suggested") { editor.resetEdges() }
+                .disabled(s.adjusted == nil)
+                .help("Put the edges back where they were suggested")
+        }
+        .help("Move where the cut starts and ends. You can also drag its edges on the waveform; they settle in the quiet before a word.")
     }
 
     private func listen(_ s: EditSuggestion, _ what: EpisodeEditor.Listen, _ title: String, key: KeyEquivalent, help: String) -> some View {
@@ -509,8 +537,9 @@ private struct Waveform: View {
     @State private var dragging: Grab?
     @State private var pinched: Double?
     @StateObject private var pointer = Pointer()
-    private enum Grab { case start, end, playhead }
+    private enum Grab { case start, end, cutStart, cutEnd, playhead }
     @ScaledMetric private var handle: CGFloat = 4
+    @ScaledMetric private var grip: CGFloat = 22
     @ScaledMetric private var mark: CGFloat = 3
     @ScaledMetric private var ruler: CGFloat = 16
     @ScaledMetric private var wordRow: CGFloat = 15
@@ -520,6 +549,19 @@ private struct Waveform: View {
         var x: CGFloat?
         var width: CGFloat = 1
         var monitor: Any?
+        var overEdge = false
+    }
+
+    /// What a press at `at` takes hold of: an end of the episode, or an edge of the chosen suggestion when it is
+    /// wide enough on screen to have two.
+    private func grab(at: CGFloat, _ width: CGFloat) -> Grab? {
+        var near: [(Grab, CGFloat)] = [(.start, abs(at - x(editor.start, width))), (.end, abs(at - x(editor.end, width)))]
+        if let s = editor.focusedSuggestion, x(s.range.upperBound, width) - x(s.range.lowerBound, width) >= mark * 4 {
+            // An edge of the cut wins over an end of the episode that happens to be at the same place.
+            near.insert((.cutStart, abs(at - x(s.range.lowerBound, width)) - 1), at: 0)
+            near.insert((.cutEnd, abs(at - x(s.range.upperBound, width)) - 1), at: 1)
+        }
+        return near.filter { $0.1 <= 7 }.min { $0.1 < $1.1 }?.0
     }
 
     var body: some View {
@@ -531,19 +573,24 @@ private struct Waveform: View {
                 .contentShape(Rectangle())
                 .gesture(DragGesture(minimumDistance: 0)
                     .onChanged { drag in
-                        if dragging == nil {
-                            let at = drag.startLocation.x
-                            let toStart = abs(at - x(editor.start, width)), toEnd = abs(at - x(editor.end, width))
-                            dragging = min(toStart, toEnd) > 8 ? .playhead : toStart <= toEnd ? .start : .end
-                        }
+                        if dragging == nil { dragging = grab(at: drag.startLocation.x, width) ?? .playhead }
+                        let to = time(drag.location.x, width)
+                        // An edge settles on the quiet before a word when it comes within a few points of one.
+                        let snap = Double(8 / max(width, 1)) * (editor.visible.upperBound - editor.visible.lowerBound)
                         switch dragging {
-                        case .start: editor.setStart(time(drag.location.x, width))
-                        case .end: editor.setEnd(time(drag.location.x, width))
+                        case .start: editor.setStart(to)
+                        case .end: editor.setEnd(to)
+                        case .cutStart: editor.moveEdge(.start, to: to, snap: snap)
+                        case .cutEnd: editor.moveEdge(.end, to: to, snap: snap)
                         default: break
                         }
                     }
                     .onEnded { drag in
-                        if dragging == .playhead { editor.seek(time(drag.location.x, width)) }
+                        switch dragging {
+                        case .playhead: editor.seek(time(drag.location.x, width))
+                        case .cutStart, .cutEnd: editor.edgesMoved()
+                        default: break
+                        }
                         dragging = nil
                     })
                 .simultaneousGesture(MagnifyGesture()
@@ -557,18 +604,26 @@ private struct Waveform: View {
                 .onContinuousHover { phase in
                     pointer.width = width
                     if case .active(let at) = phase { pointer.x = at.x } else { pointer.x = nil }
+                    // The pointer shows what can be dragged sideways.
+                    let over = pointer.x.flatMap { grab(at: $0, width) } != nil
+                    if over != pointer.overEdge {
+                        pointer.overEdge = over
+                        if over { NSCursor.resizeLeftRight.push() } else { NSCursor.pop() }
+                    }
                 }
         }
         .onAppear(perform: watchScrolling)
         .onDisappear {
             if let monitor = pointer.monitor { NSEvent.removeMonitor(monitor) }
             pointer.monitor = nil
+            if pointer.overEdge { NSCursor.pop() }
+            pointer.overEdge = false
         }
         .accessibilityElement()
         .accessibilityLabel("Waveform")
         .accessibilityValue("Playhead at \(EpisodeEditor.time(editor.position)). Showing \(EpisodeEditor.time(editor.visible.lowerBound, tenths: false)) to \(EpisodeEditor.time(editor.visible.upperBound, tenths: false)).")
         .accessibilityAdjustableAction { editor.nudge(by: $0 == .increment ? 1 : -1) }
-        .help("Click to put the playhead there, then Space to play. Drag the dark bars to trim. Pinch or scroll to zoom and move.")
+        .help("Click to put the playhead there, then Space to play. Drag the dark bars to trim, or the edges of the chosen suggestion to move them. Pinch or scroll to zoom and move.")
     }
 
     /// A scroll over the waveform: sideways moves along the recording, up and down zooms around the pointer.
@@ -639,9 +694,17 @@ private struct Waveform: View {
             } else {
                 let rect = CGRect(x: from, y: wave.minY, width: to - from, height: wave.height)
                 Self.band(ctx, rect, cut: isCut, strong: focused)
+                if focused, to - from >= mark * 4 {
+                    // Its edges can be dragged: a grip on each says so.
+                    for x in [from, to] {
+                        let pill = CGRect(x: x - 3, y: wave.midY - grip / 2, width: 6, height: grip)
+                        ctx.fill(Path(roundedRect: pill, cornerRadius: 3), with: .color(isCut ? .gray : .orange))
+                        ctx.stroke(Path(roundedRect: pill, cornerRadius: 3), with: .color(Color(nsColor: .windowBackgroundColor)), lineWidth: 1)
+                    }
+                }
             }
             if focused, to - from >= mark * 2 {
-                let label = ctx.resolve(Text("\(isCut ? "Cut" : "Suggested") · \(String(format: "%.1f", r.upperBound - r.lowerBound)) s").font(.caption.weight(.medium)).foregroundStyle(.primary))
+                let label = ctx.resolve(Text("\(isCut ? "Cut" : "Suggested") · \(String(format: "%.1f", r.upperBound - r.lowerBound)) s\(s.adjusted == nil ? "" : " · Adjusted")").font(.caption.weight(.medium)).foregroundStyle(.primary))
                 let box = label.measure(in: size)
                 let centre = min(max(box.width / 2 + Space.small, (from + to) / 2), size.width - box.width / 2 - Space.small)
                 let plate = CGRect(x: centre - box.width / 2 - 5, y: wave.minY + 3, width: box.width + 10, height: box.height + 4)

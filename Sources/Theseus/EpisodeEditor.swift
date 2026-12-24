@@ -159,8 +159,8 @@ final class EpisodeEditor: ObservableObject {
     var length: Double { source?.seconds ?? 0 }
     var canEdit: Bool { switch phase { case .ready, .saved: return true; default: return false } }
 
-    /// The stretch of the recording a suggestion takes out.
-    func range(of s: EditSuggestion) -> ClosedRange<Double> { s.start...max(s.start, s.end) }
+    /// The stretch of the recording a suggestion takes out: as suggested, or as its edges were moved.
+    func range(of s: EditSuggestion) -> ClosedRange<Double> { s.range }
 
     /// The stretches that are cut from the episode, in order.
     var removed: [ClosedRange<Double>] { suggestions.filter { accepted.contains($0.id) }.map(range) }
@@ -432,8 +432,81 @@ final class EpisodeEditor: ObservableObject {
 
     private func persist() {
         guard var saved = SavedEdits.load(in: target.dir) else { return }
+        saved.suggestions = suggestions
         saved.accepted = suggestions.map(\.id).filter(accepted.contains)
         saved.save(in: target.dir)
+    }
+
+    // MARK: Moving a suggestion's edges
+
+    enum Edge { case start, end }
+    /// A cut is never shorter than this, and two never closer.
+    static let shortestCut = 0.1, apart = 0.05
+
+    /// The places near `t` where this edge of a cut sits well: the quiet before each word, where the finder would
+    /// have put it, or without the words any quiet moment.
+    private func restingPlaces(for edge: Edge, near t: Double, within: Double) -> [Double] {
+        guard let quiet else { return [] }
+        if words.isEmpty { return quiet.moments(in: max(0, t - within)...min(length, t + within)) }
+        let first = max(1, words.partitioningIndex { $0.start >= t - within - 1 })
+        var out: [Double] = []
+        for i in first..<words.count {
+            if words[i].start > t + within + 1 { break }
+            let at = quiet.edge(between: words[i - 1], and: words[i], keeping: edge == .start ? .first : .second)
+            if abs(at - t) <= within { out.append(at) }
+        }
+        return out
+    }
+
+    /// Moves an edge of the chosen suggestion to `t`, or to a resting place within `snap` seconds of it. It stays
+    /// inside the recording, clear of its neighbours and on its own side of the other edge. Call `edgesMoved` when
+    /// the drag is over.
+    func moveEdge(_ edge: Edge, to t: Double, snap: Double = 0) {
+        guard canEdit, let i = suggestions.firstIndex(where: { $0.id == focused }) else { return }
+        let s = suggestions[i], now = s.range
+        var to = t
+        if snap > 0, let near = restingPlaces(for: edge, near: t, within: snap).min(by: { abs($0 - t) < abs($1 - t) }) { to = near }
+        let others = suggestions.filter { $0.id != s.id }.map(\.range)
+        var moved = EditSuggestion.Edges(start: now.lowerBound, end: now.upperBound)
+        switch edge {
+        case .start:
+            let floor = others.filter { $0.upperBound <= now.lowerBound + 0.001 }.map(\.upperBound).max().map { $0 + Self.apart } ?? 0
+            moved.start = max(floor, min(to, now.upperBound - Self.shortestCut))
+        case .end:
+            let ceiling = others.filter { $0.lowerBound >= now.upperBound - 0.001 }.map(\.lowerBound).min().map { $0 - Self.apart } ?? length
+            moved.end = min(ceiling, max(to, now.lowerBound + Self.shortestCut))
+        }
+        let asSuggested = abs(moved.start - s.start) < 0.001 && abs(moved.end - s.end) < 0.001
+        let adjusted = asSuggested ? nil : moved
+        guard adjusted != s.adjusted else { return }
+        suggestions[i].adjusted = adjusted
+        // What is cut has changed only if this one is cut; otherwise the episode plays on as it was.
+        if accepted.contains(s.id) { changed() } else { halt() }
+    }
+
+    /// A drag of an edge is over: the edges are saved with the choice.
+    func edgesMoved() { persist() }
+
+    /// Moves an edge to the next resting place (`by` 1) or the one before (−1): a word at a time where the words
+    /// are known.
+    func stepEdge(_ edge: Edge, by direction: Int) {
+        guard let s = focusedSuggestion else { return }
+        let at = edge == .start ? s.range.lowerBound : s.range.upperBound
+        let places = restingPlaces(for: edge, near: at, within: 3).filter { direction > 0 ? $0 > at + 0.02 : $0 < at - 0.02 }
+        let to = (direction > 0 ? places.min() : places.max()) ?? at + Double(direction) * 0.05
+        // A step that would leave nothing between the edges is not taken.
+        let other = edge == .start ? s.range.upperBound : s.range.lowerBound
+        guard abs(other - to) >= Self.shortestCut * 2, edge == .start ? to < other : to > other else { return }
+        moveEdge(edge, to: to)
+        persist()
+    }
+
+    /// Puts the chosen suggestion's edges back where they were suggested.
+    func resetEdges() {
+        guard canEdit, let i = suggestions.firstIndex(where: { $0.id == focused }), suggestions[i].adjusted != nil else { return }
+        suggestions[i].adjusted = nil
+        persist()
+        if accepted.contains(suggestions[i].id) { changed() } else { halt() }
     }
 
     // MARK: Looking at one suggestion
@@ -461,6 +534,14 @@ final class EpisodeEditor: ObservableObject {
 
     /// A suggestion as a line of talk: the words before it, the words it takes out, and the words after.
     func talk(around s: EditSuggestion) -> (before: String, removed: String, after: String) {
+        if s.adjusted != nil, !words.isEmpty {
+            // Its edges were moved: the words that go are the ones between them now.
+            let r = s.range
+            let from = Array(words.indices).partitioningIndex { middle(ofWord: $0) >= r.lowerBound }
+            let to = Array(words.indices).partitioningIndex { middle(ofWord: $0) > r.upperBound }
+            func text(_ part: ArraySlice<TimedWord>) -> String { part.map(\.text).joined(separator: " ") }
+            return (text(words[max(0, from - 8)..<from]), text(words[from..<max(from, to)]), text(words[max(from, to)...].prefix(8)))
+        }
         var before = s.before ?? ""
         if before.isEmpty, !words.isEmpty {
             // Saved before the words before a cut were kept: found again by their times.

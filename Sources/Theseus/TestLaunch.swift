@@ -69,6 +69,8 @@ extension TestLaunch {
     ///   before or after. `context:S`: the seconds played either side.
     /// - `play:N`: its Original and With Cut buttons. Nothing is heard: the sound goes to `original-N.wav` and
     ///   `with-cut-N.wav` in the frames folder.
+    /// - `edge-start:S`, `edge-end:S`: drags an edge of the chosen suggestion to S, snapping as a drag does.
+    ///   `step-start:±1`, `step-end:±1`: its word buttons. `edge-reset`: Reset to Suggested.
     /// - `zoom:in|out|all|focus` or `zoom:FACTOR`, `scroll:S`, `nudge:S` (the arrow keys), `words` (Show Words, and
     ///   waits for them), `sheet` (the sheet's size, and whether it can be resized).
     /// - `loudness:on|off`, `wait:SECONDS`, `save:PATH` (Export, without the save panel).
@@ -135,6 +137,16 @@ extension TestLaunch {
                 default: editor.zoom(by: Double(value) ?? 1)
                 }
                 log.append("\(step): \(where_(editor))")
+            case "edge-start", "edge-end":
+                editor.moveEdge(parts[0] == "edge-start" ? .start : .end, to: Double(value) ?? 0, snap: 0.08)
+                editor.edgesMoved()
+                log.append("\(step): \(edges(editor))")
+            case "step-start", "step-end":
+                editor.stepEdge(parts[0] == "step-start" ? .start : .end, by: Int(value) ?? 1)
+                log.append("\(step): \(edges(editor))")
+            case "edge-reset":
+                editor.resetEdges()
+                log.append("\(step): \(edges(editor))")
             case "scroll":
                 editor.scroll(by: Double(value) ?? 0)
                 log.append("\(step): \(where_(editor))")
@@ -238,6 +250,14 @@ extension TestLaunch {
         case .withCut(let id): return "Stop: With Cut of suggestion \(id)" + (editor.listening == .both ? " (Both, 2 of 2)" : "")
         case nil: return "nothing playing"
         }
+    }
+
+    /// The chosen suggestion's edges and the words between them.
+    @MainActor
+    private static func edges(_ editor: EpisodeEditor) -> String {
+        guard let s = editor.focusedSuggestion else { return "none chosen" }
+        return String(format: "%.2f-%.2f%@, takes out “%@”, episode %.2f s", s.range.lowerBound, s.range.upperBound, s.adjusted == nil ? " as suggested" : " (suggested \(String(format: "%.2f-%.2f", s.start, s.end)))",
+                      editor.talk(around: s).removed, editor.episodeLength)
     }
 
     /// Where the playhead is, what the waveform shows and which suggestion is chosen.

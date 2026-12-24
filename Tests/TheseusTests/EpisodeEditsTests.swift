@@ -663,6 +663,105 @@ final class EpisodeEditsTests: XCTestCase {
         XCTAssertNil(editor.focused)
     }
 
+    /// Either edge of the chosen suggestion can be moved, a word at a time or freely, and put back. What is cut,
+    /// what the words show and what is saved all follow.
+    @MainActor
+    func testACutsEdgesCanBeMovedAndPutBack() async throws {
+        let source = try await talk()
+        let quiet = EpisodeQuiet(source.levels)
+        let suggested = try XCTUnwrap(EditFinder.suggestion(id: "1", 1...3, words: words, quiet: quiet, length: 4))
+        let later = EditSuggestion(id: "2", start: 3.3, end: 3.6, removed: "should.", then: "")
+        SavedEdits(takes: SavedEdits.takes(in: dir), suggestions: [suggested, later], accepted: ["1"], model: "claude-opus-5-5", cost: 0).save(in: dir)
+        SavedWords.save(words, in: dir)
+        let editor = EpisodeEditor(EpisodeTarget(dir: dir, title: "T"))
+        await editor.load()
+        editor.stepEdge(.end, by: 1)
+        XCTAssertNil(editor.suggestions[0].adjusted, "nothing moves until a suggestion is chosen")
+        editor.focus("1")
+        XCTAssertEqual(editor.talk(around: editor.suggestions[0]).removed, "what I think")
+        let length = editor.episodeLength
+
+        editor.stepEdge(.end, by: 1)        // a word more
+        var s = editor.suggestions[0]
+        XCTAssertEqual(s.range.upperBound, quiet.edge(between: words[4], and: words[5], keeping: .second), accuracy: 0.001, "to the quiet before the next word")
+        XCTAssertEqual(s.range.lowerBound, suggested.start, accuracy: 0.001)
+        XCTAssertEqual(s.start, suggested.start, "what was suggested is kept")
+        XCTAssertEqual(s.end, suggested.end)
+        XCTAssertEqual(editor.talk(around: s).removed, "what I think what", "the words follow the edges")
+        XCTAssertEqual(editor.talk(around: s).before, "So")
+        XCTAssertEqual(editor.talk(around: s).after, "I think we should.")
+        XCTAssertEqual(editor.episodeLength, length - (s.range.upperBound - suggested.end), accuracy: 0.001, "it is cut, so the episode is shorter")
+        XCTAssertEqual(editor.removed, [s.range, later.range].filter { $0 == s.range }, "and the export leaves out the stretch as it is now")
+        XCTAssertEqual(SavedEdits.load(in: dir)?.suggestions.first?.adjusted, s.adjusted, "saved with the choice")
+
+        // The sheet opened again: the moved edges are still there.
+        let again = EpisodeEditor(EpisodeTarget(dir: dir, title: "T"))
+        await again.load()
+        XCTAssertEqual(again.suggestions[0].range, s.range)
+        XCTAssertEqual(again.episodeLength, editor.episodeLength, accuracy: 0.001)
+        let cut = source.cut(from: 0, to: 4, removing: again.removed, evenLoudness: false)
+        XCTAssertEqual(Double(cut.count) / 48_000, again.episodeLength, accuracy: 0.001, "what is saved is as long as the sheet says")
+
+        editor.stepEdge(.start, by: 1)      // and a word less at the front
+        s = editor.suggestions[0]
+        XCTAssertEqual(s.range.lowerBound, quiet.edge(between: words[1], and: words[2], keeping: .first), accuracy: 0.001)
+        XCTAssertEqual(editor.talk(around: s).removed, "I think what")
+        editor.stepEdge(.start, by: -1)
+        editor.stepEdge(.end, by: -1)
+        XCTAssertNil(editor.suggestions[0].adjusted, "back where it was suggested is not adjusted")
+        for _ in 0..<6 { editor.stepEdge(.start, by: 1) }
+        XCTAssertEqual(editor.talk(around: editor.suggestions[0]).removed, "think", "the steps stop while a word is still left between the edges")
+        editor.resetEdges()
+        XCTAssertEqual(editor.episodeLength, length, accuracy: 0.001)
+
+        editor.moveEdge(.end, to: 2.52, snap: 0.08)     // a drag that ends near a word's start settles before it
+        XCTAssertEqual(editor.suggestions[0].range.upperBound, quiet.edge(between: words[4], and: words[5], keeping: .second), accuracy: 0.001)
+        editor.moveEdge(.end, to: 2.80, snap: 0.02)     // and away from one it stays where it was put
+        XCTAssertEqual(editor.suggestions[0].range.upperBound, 2.80, accuracy: 0.001)
+        editor.moveEdge(.end, to: 0.2)                  // never past the other edge
+        XCTAssertEqual(editor.suggestions[0].range.upperBound, suggested.start + EpisodeEditor.shortestCut, accuracy: 0.001)
+        editor.moveEdge(.end, to: 3.9)                  // nor into the next suggestion
+        XCTAssertEqual(editor.suggestions[0].range.upperBound, 3.3 - EpisodeEditor.apart, accuracy: 0.001)
+        editor.moveEdge(.start, to: -1)
+        XCTAssertEqual(editor.suggestions[0].range.lowerBound, 0, accuracy: 0.001)
+        editor.edgesMoved()
+        XCTAssertEqual(SavedEdits.load(in: dir)?.suggestions.first?.range, 0...(3.3 - EpisodeEditor.apart))
+
+        editor.resetEdges()
+        XCTAssertNil(editor.suggestions[0].adjusted)
+        XCTAssertEqual(editor.suggestions[0].range, suggested.start...suggested.end)
+        XCTAssertEqual(editor.talk(around: editor.suggestions[0]).removed, "what I think")
+        XCTAssertEqual(editor.episodeLength, length, accuracy: 0.001)
+        XCTAssertNil(SavedEdits.load(in: dir)?.suggestions.first?.adjusted)
+
+        // One that is only suggested: moving its edges changes nothing in the episode until it is cut.
+        editor.focus("2")
+        editor.moveEdge(.start, to: 3.2)
+        XCTAssertEqual(editor.episodeLength, length, accuracy: 0.001)
+        editor.setCut(editor.suggestions[1], true)
+        XCTAssertEqual(editor.episodeLength, length - 0.4, accuracy: 0.001)
+
+        // A file from before edges could be moved opens as it was suggested.
+        let old = #"{"id": "1", "start": 2, "end": 3.5, "removed": "what I think", "then": "what I think we"}"#
+        XCTAssertEqual(try JSONDecoder().decode(EditSuggestion.self, from: Data(old.utf8)).range, 2...3.5)
+    }
+
+    /// Without the recording's words, an edge steps from one pause to the next.
+    @MainActor
+    func testWithoutWordsAnEdgeGoesFromPauseToPause() async throws {
+        _ = try await talk()
+        SavedEdits(takes: SavedEdits.takes(in: dir), suggestions: [EditSuggestion(id: "1", start: 0.72, end: 2.1, removed: "what I think", then: "what I think we")],
+                   model: "claude-opus-5-5", cost: 0).save(in: dir)
+        let editor = EpisodeEditor(EpisodeTarget(dir: dir, title: "T"))
+        await editor.load()
+        editor.focus("1")
+        editor.stepEdge(.end, by: 1)
+        XCTAssertEqual(editor.suggestions[0].range.upperBound, 3.75, accuracy: 0.05, "the silence after the last word")
+        editor.stepEdge(.end, by: -1)
+        XCTAssertEqual(editor.suggestions[0].range.upperBound, 1.85, accuracy: 0.05, "the pause where the speaker broke off")
+        XCTAssertEqual(editor.talk(around: editor.suggestions[0]).removed, "what I think", "with no words to go by, the text stays as suggested")
+    }
+
     // MARK: What is kept beside the session
 
     func testSuggestionsAreKeptUntilTheTakesChange() async throws {
