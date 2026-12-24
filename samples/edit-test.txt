@@ -1,0 +1,39 @@
+# A made-up interview for testing Suggest Edits (podcast mode): six false starts that should be offered as cuts, and a
+# dozen things that must be left alone. The answer key is samples/reference/edit-test.md.
+# tools/make-edit-test.sh reads it aloud with two of the Mac's voices. [[slnc 500]] is half a second of silence.
+
+A: Welcome back. Today we are talking about bike lanes, and whether the city got its money's worth.
+B: Thanks for having me. I have been looking at this for a couple of years now.
+A: So let's start with why. The main reason that the, [[slnc 500]] the main reason that the city built them was safety, right?
+B: Safety was the headline, yes. But they also wanted to reduce con, [[slnc 350]] they also wanted to reduce congestion in the centre.
+A: And did it work?
+B: It was very, very expensive. And I mean really, really expensive. But yes, it mostly worked.
+A: Before we go on, tell people how you actually count riders. I think most of us picture someone on a corner with a clipboard.
+B: That is how it started. These days there are small sensors in the road, and they count the wheels going over them. We still send people out twice a year to check that the sensors are not lying.
+A: And are they?
+B: A little. They miss children's bikes, and they sometimes count a pram as a bicycle. So we correct for that.
+A: When you look at the, um, [[slnc 400]] I mean, when you look at the numbers, cycling doubled in two years.
+B: It did. We counted riders in the north. We counted riders in the south. We counted riders downtown. Everywhere it went up.
+A: That first count was in twenty eighteen, sorry, twenty nineteen.
+B: Twenty nineteen, that's right. By the way, that reminds me, my neighbour once rode a unicycle to work for a whole month. Nobody knows why. Anyway.
+A: What about the shops? The owners were worried about losing their parking.
+B: They were. And in the first year we saw. [[slnc 900]] Sorry. [[slnc 600]] And in the first year the shops on that street actually did better, not worse.
+A: Why do you think that is?
+B: Let me think about that. [[slnc 3500]] I think people on bikes stop more often. They see a window and they just stop.
+A: So it comes down to foot traffic.
+B: It comes down to foot traffic. Exactly.
+A: Some people say the lanes are empty all winter.
+B: No, no, no. That is not what the counts say. Winter riding is down, but it is not zero.
+A: Let's talk about money for a minute. What did the whole network cost?
+B: About forty million over six years. That sounds like a lot, and it is a lot. But one new road junction costs about the same.
+A: Forty million. Okay.
+A: So the second thing I wanted to bring up is the cost of, of the whole, hmm. [[slnc 800]] Let me start that again. [[slnc 700]] So the second thing I wanted to bring up is the cost of maintenance, which nobody budgets for.
+B: That is the real problem. Paint fades, and posts get knocked over. And the other thing is, [[slnc 800]] well, never mind. What did the council say about it?
+A: They said it is, um, you know, kind of a big deal, but there is no money this year.
+B: Who pays for it? Who actually pays for it? That is what I keep asking.
+A: I was going to ask whether, [[slnc 400]] I was going to ask how the drivers reacted to all this.
+B: Some people walk, some people drive, some people take the bus. Drivers were the angriest at first, and then most of them got used to it.
+A: Would you do it again?
+B: I would. I would do it again tomorrow. It is the best thing the city has done in ten years.
+A: On that note, thank you for coming in.
+B: Thank you. It was a pleasure.

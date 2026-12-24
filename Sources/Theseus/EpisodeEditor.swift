@@ -8,7 +8,8 @@ struct EpisodeTarget: Identifiable, Equatable {
     var id: String { dir.path }
 }
 
-/// What the Export Episode sheet works on: the joined takes, the trimmed ends, and playing or saving the result.
+/// What the Export Episode sheet works on: the joined takes, the trimmed ends, the suggested cuts, and playing or
+/// saving the result.
 @MainActor
 final class EpisodeEditor: ObservableObject {
     enum Phase: Equatable {
@@ -17,9 +18,24 @@ final class EpisodeEditor: ObservableObject {
         case unusable(String)
     }
 
+    /// Where Suggest Edits has got to. Nothing is transcribed or sent until it is asked for.
+    enum Finding: Equatable {
+        case notAsked
+        /// Transcribing on this Mac, 0...1.
+        case listening(Double)
+        case asking
+        /// Done; `suggestions` may be empty.
+        case found
+        case needsKey
+        case failed(String)
+
+        var isBusy: Bool { switch self { case .listening, .asking: return true; default: return false } }
+    }
+
     @Published private(set) var phase: Phase = .preparing(0)
     @Published private(set) var source: EpisodeSource?
-    /// The waveform: the average level in each of many equal stretches, 0...1.
+    /// The waveform as the episode will sound: the level in each of many equal stretches, 0...1 on a scale that
+    /// doesn't change, so evening out the loudness shows.
     @Published private(set) var bars: [Float] = []
     /// The trimmed ends and where playing starts, in seconds.
     @Published private(set) var start = 0.0
@@ -29,16 +45,31 @@ final class EpisodeEditor: ObservableObject {
     /// Saving failed: shown in the sheet, which stays open.
     @Published private(set) var problem: String?
 
+    @Published private(set) var finding: Finding = .notAsked
+    @Published private(set) var suggestions: [EditSuggestion] = []
+    /// The suggestions that Cut was pressed on. Only these are left out of the episode.
+    @Published private(set) var accepted: Set<String> = []
+    /// The suggestion being played to hear its join.
+    @Published private(set) var previewing: String?
+
     let target: EpisodeTarget
     let player: EpisodePlayer
     static let shortest = 1.0
+    nonisolated static let barCount = 150
+    /// How much is played on each side of a cut to judge it.
+    static let previewSeconds = 3.0
     private var work: Task<Void, Never>?
+    private var finder: Task<Void, Never>?
+    private var redraw: Task<Void, Never>?
     private var cut: EpisodeSource.Cut?
+    /// Goes up with every change to what is kept, so work on an older state is thrown away.
+    private var revision = 0
 
     init(_ target: EpisodeTarget) {
         self.target = target
         player = EpisodePlayer()
         player.onPosition = { [weak self] in self?.position = $0 }
+        player.onStop = { [weak self] in self?.previewing = nil }
     }
 
     func load() async {
@@ -49,9 +80,14 @@ final class EpisodeEditor: ObservableObject {
                     if case .preparing(let before) = self?.phase, done - before >= 0.01 { self?.phase = .preparing(done) }
                 }
             }
-            bars = Self.bars(s.levels.peak, count: 150)
             end = s.seconds
             source = s
+            if let saved = SavedEdits.load(in: target.dir) {
+                suggestions = saved.suggestions
+                accepted = Set(saved.accepted).intersection(saved.suggestions.map(\.id))
+                finding = .found
+            }
+            _ = await currentCut()   // the waveform is drawn from it
             if !s.unreadable.isEmpty { problem = "Left out because it can’t be read: \(s.unreadable.joined(separator: ", "))" }
             phase = .ready
         } catch is CancellationError {
@@ -60,6 +96,14 @@ final class EpisodeEditor: ObservableObject {
 
     var length: Double { source?.seconds ?? 0 }
     var canEdit: Bool { switch phase { case .ready, .saved: return true; default: return false } }
+
+    /// The accepted cuts, as stretches of the recording.
+    var removed: [ClosedRange<Double>] { suggestions.filter { accepted.contains($0.id) }.map { $0.start...$0.end } }
+
+    /// How long the saved episode will be: between the trimmed ends, less the accepted cuts.
+    var episodeLength: Double {
+        removed.reduce(end - start) { $0 - max(0, min($1.upperBound, end) - max($1.lowerBound, start)) }
+    }
 
     // MARK: Trim
 
@@ -78,7 +122,7 @@ final class EpisodeEditor: ObservableObject {
     }
 
     func seek(_ s: Double) {
-        let playing = player.isPlaying
+        let playing = player.isPlaying && previewing == nil
         player.stop()
         position = max(start, min(s, end))
         if playing { play() }
@@ -87,19 +131,101 @@ final class EpisodeEditor: ObservableObject {
     private func changed() {
         player.stop()
         cut = nil
+        revision += 1
         problem = nil
         if case .saved = phase { phase = .ready }
+        // The waveform follows, once a drag has stopped changing it many times a second.
+        redraw?.cancel()
+        redraw = Task {
+            try? await Task.sleep(for: .milliseconds(150))
+            if !Task.isCancelled { _ = await currentCut() }
+        }
     }
 
-    /// The stretch to play or save. Working out an hour's gain curve takes a moment, so it happens off the main thread.
-    private func currentCut() async -> EpisodeSource.Cut? {
-        if let cut { return cut }
+    /// The stretch to play or save, with `also` cut as well (to hear a suggestion before accepting it). Working out an
+    /// hour's gain curve takes a moment, so it happens off the main thread.
+    private func currentCut(also extra: EditSuggestion? = nil) async -> EpisodeSource.Cut? {
+        let extra = extra.flatMap { accepted.contains($0.id) ? nil : $0 }
+        if extra == nil, let cut { return cut }
         guard let source else { return nil }
-        let (a, b, even) = (start, end, evenLoudness)
-        let made = await Task.detached(priority: .userInitiated) { source.cut(from: a, to: b, evenLoudness: even) }.value
-        guard a == start, b == end, even == evenLoudness else { return nil }   // changed meanwhile
-        cut = made
+        let (a, b, even, mine) = (start, end, evenLoudness, revision)
+        let out = removed + (extra.map { [$0.start...$0.end] } ?? [])
+        let (made, bars) = await Task.detached(priority: .userInitiated) {
+            let made = source.cut(from: a, to: b, removing: out, evenLoudness: even)
+            return (made, EpisodeEditor.bars(source.levels.peak, gains: made.blockGains(count: source.levels.peak.count), count: EpisodeEditor.barCount))
+        }.value
+        guard mine == revision else { return nil }   // changed meanwhile
+        if extra == nil {
+            cut = made
+            self.bars = bars
+        }
         return made
+    }
+
+    // MARK: Suggested edits
+
+    /// Transcribes the episode on this Mac and asks Claude where a speaker broke off and started again.
+    func suggestEdits() {
+        guard let source, canEdit, !finding.isBusy else { return }
+        finding = .listening(0)
+        let dir = target.dir
+        let heard: @Sendable (Double) -> Void = { [weak self] done in
+            Task { @MainActor [weak self] in
+                if case .listening(let before) = self?.finding, done - before >= 0.01 { self?.finding = .listening(done) }
+            }
+        }
+        let asking: @Sendable () -> Void = { [weak self] in
+            Task { @MainActor [weak self] in if self?.finding.isBusy == true { self?.finding = .asking } }
+        }
+        finder = Task {
+            // Asked first: without a key there is no point in transcribing for a minute.
+            guard await Credentials.shared.current() != nil else { finding = .needsKey; return }
+            do {
+                let found = try await EditFinder.find(in: source, heard: heard, asking: asking)
+                guard !Task.isCancelled else { return }
+                suggestions = found.suggestions
+                accepted = []
+                finding = .found
+                SavedEdits(takes: SavedEdits.takes(in: dir), suggestions: found.suggestions, model: found.model, cost: found.usage.cost).save(in: dir)
+                changed()
+            } catch is CancellationError {
+                finding = .notAsked
+            } catch let e as LLMError where e.kind == .noCredentials {
+                finding = .needsKey
+            } catch {
+                finding = Task.isCancelled ? .notAsked : .failed(error.localizedDescription)
+            }
+        }
+    }
+
+    func isCut(_ s: EditSuggestion) -> Bool { accepted.contains(s.id) }
+
+    /// Cut, or put back. The choice is saved with the suggestions.
+    func setCut(_ s: EditSuggestion, _ on: Bool) {
+        guard canEdit, on != accepted.contains(s.id) else { return }
+        if on { accepted.insert(s.id) } else { accepted.remove(s.id) }
+        if var saved = SavedEdits.load(in: target.dir) {
+            saved.accepted = suggestions.map(\.id).filter(accepted.contains)
+            saved.save(in: target.dir)
+        }
+        changed()
+    }
+
+    /// Plays a few seconds up to the cut, steps over it, and plays a few seconds more: how the join will sound,
+    /// whether or not it is accepted yet. Pressed again, it stops.
+    func togglePreview(_ s: EditSuggestion) {
+        if previewing == s.id { player.stop(); return }
+        player.stop()
+        work?.cancel()
+        work = Task {
+            guard let source, let cut = await currentCut(also: s), !Task.isCancelled else { return }
+            let from = max(start, s.start - Self.previewSeconds), to = min(end, s.end + Self.previewSeconds)
+            guard to > from else { return }
+            do {
+                try player.play(source, cut, from: from, to: to)
+                previewing = s.id
+            } catch { problem = "Couldn’t play: \(error.localizedDescription)" }
+        }
     }
 
     // MARK: Play
@@ -143,19 +269,29 @@ final class EpisodeEditor: ObservableObject {
 
     func close() {
         work?.cancel()
+        finder?.cancel()
+        redraw?.cancel()
         player.stop()
     }
 
-    nonisolated static func bars(_ peaks: [Float], count: Int) -> [Float] {
+    /// The waveform's bars: the average level of each of `count` equal stretches with `gains` applied (one per level;
+    /// nil for the recording as it is), in dB on a fixed scale from −48 (0) to full level (1). The scale never follows
+    /// the recording, so turning Even Out Loudness on shows both the loud moments coming down and the whole episode
+    /// getting louder or quieter.
+    nonisolated static func bars(_ peaks: [Float], gains: [Float]? = nil, count: Int) -> [Float] {
         guard !peaks.isEmpty, count > 0 else { return [] }
         // The average, not the highest: in a long episode every stretch has a high peak, and pauses would not show.
-        let levels: [Float] = (0..<count).map { i in
+        return (0..<count).map { i in
             let a = i * peaks.count / count, b = min(max(a + 1, (i + 1) * peaks.count / count), peaks.count)
-            return peaks[a..<b].reduce(0, +) / Float(b - a)
+            var sum: Float = 0
+            if let gains { for j in a..<b { sum += peaks[j] * gains[j] } } else { for j in a..<b { sum += peaks[j] } }
+            let dB = 20 * log10(max(sum / Float(b - a), 1e-6))
+            return max(0, min(1, 1 + dB / barFloor))
         }
-        let top = max(levels.max() ?? 0, 0.0001)
-        return levels.map { sqrt($0 / top) }   // the square root keeps ordinary talk visible beside one loud laugh
     }
+
+    /// The level, in dB under full, at which a bar has no height.
+    nonisolated static let barFloor: Float = 48
 
     /// 1:02:03.5, or 2:03.5 under an hour.
     nonisolated static func time(_ seconds: Double, tenths: Bool = true) -> String {
@@ -172,6 +308,7 @@ final class EpisodePlayer: ObservableObject {
     @Published private(set) var isPlaying = false
     /// Where playing has got to, in seconds of the whole recording.
     var onPosition: ((Double) -> Void)?
+    var onStop: (() -> Void)?
 
     let engine = AVAudioEngine()
     private var node: AVAudioPlayerNode?
@@ -180,15 +317,18 @@ final class EpisodePlayer: ObservableObject {
     private var generation = 0
     private var next = 0
     private var first = 0
+    private var last = 0
     private static let chunk = 24_000, ahead = 4
 
-    func play(_ source: EpisodeSource, _ cut: EpisodeSource.Cut, from seconds: Double) throws {
+    /// Plays `cut` from `seconds` of the recording to its end, or to `end`. What is cut out is stepped over.
+    func play(_ source: EpisodeSource, _ cut: EpisodeSource.Cut, from seconds: Double, to end: Double? = nil) throws {
         stop()
         let node = AVAudioPlayerNode()
         engine.attach(node)
         self.node = node
         try engine.connectNode(node, to: engine.mainMixerNode, format: EpisodeSource.format)
-        first = max(cut.frames.lowerBound, Int(seconds * EpisodeLevels.sampleRate))
+        first = cut.advanced(max(cut.frames.lowerBound, Int(seconds * EpisodeLevels.sampleRate)), by: 0)
+        last = min(cut.frames.upperBound, end.map { Int($0 * EpisodeLevels.sampleRate) } ?? cut.frames.upperBound)
         next = first
         let mine = generation
         for _ in 0..<Self.ahead { schedule(source, cut, mine) }
@@ -202,23 +342,25 @@ final class EpisodePlayer: ObservableObject {
             Task { @MainActor [weak self] in if self?.engine.isRunning == false { self?.stop() } }
         }
         timer = Timer.scheduledTimer(withTimeInterval: 0.1, repeats: true) { [weak self] _ in
-            MainActor.assumeIsolated { self?.report(until: cut.frames.upperBound) }
+            MainActor.assumeIsolated { self?.report(cut) }
         }
     }
 
     private func schedule(_ source: EpisodeSource, _ cut: EpisodeSource.Cut, _ mine: Int) {
-        guard mine == generation, let node, let b = try? source.read(cut, at: next, count: Self.chunk) else { return }
-        next += Int(b.frameLength)
+        guard mine == generation, let node, next < last,
+              let b = try? source.read(cut, at: next, count: min(Self.chunk, cut.played(from: next, to: last))) else { return }
+        next = cut.advanced(next, by: Int(b.frameLength))
         node.scheduleBuffer(b, completionCallbackType: .dataConsumed) { [weak self] _ in
             Task { @MainActor [weak self] in self?.schedule(source, cut, mine) }
         }
     }
 
-    private func report(until last: Int) {
+    private func report(_ cut: EpisodeSource.Cut) {
         guard let node, let t = node.lastRenderTime, t.isSampleTimeValid, let p = node.playerTime(forNodeTime: t) else { return }
-        let at = first + Int(Double(p.sampleTime) / p.sampleRate * EpisodeLevels.sampleRate)
+        let played = max(0, Int(Double(p.sampleTime) / p.sampleRate * EpisodeLevels.sampleRate))
+        let at = cut.advanced(first, by: played)
         onPosition?(Double(max(first, min(at, last))) / EpisodeLevels.sampleRate)
-        if at >= last { stop() }
+        if at >= last || played >= cut.played(from: first, to: last) { stop() }
     }
 
     func stop() {
@@ -233,6 +375,9 @@ final class EpisodePlayer: ObservableObject {
             engine.detach(node)
         }
         node = nil
-        if isPlaying { isPlaying = false }
+        if isPlaying {
+            isPlaying = false
+            onStop?()
+        }
     }
 }

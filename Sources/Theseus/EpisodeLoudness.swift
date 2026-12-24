@@ -133,6 +133,16 @@ struct EpisodeLevels {
         }
     }
 
+    /// The levels of some stretches of blocks, one after another: what is left of an episode once parts are cut out.
+    func joined(_ ranges: [Range<Int>]) -> EpisodeLevels {
+        var out = EpisodeLevels()
+        for r in ranges {
+            out.peak += peak[r]
+            out.weighted += weighted[r]
+        }
+        return out
+    }
+
     /// Loudness of a mean square, for one voice on both the left and the right channel, which is how episodes are saved.
     static func lufs(_ meanSquare: Double) -> Double { -0.691 + 10 * log10(max(2 * meanSquare, 1e-20)) }
 

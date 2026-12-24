@@ -101,6 +101,16 @@ A switch in Settings, off by default; until it is on, nothing about recording sh
 - **Recording comes first.** The recorder shares nothing with speech recognition, so it goes on if transcription or Claude fails. It writes as it goes, so a crash or force quit keeps what was said. If the microphone changes, it carries on in a new take; if audio stops being saved, the status line says so in red and it keeps trying.
 - **The original is never changed.** The export works on a copy: the takes joined, the ends trimmed, loud moments turned down and the whole set to −16 LUFS. Someone who sits far from the microphone is not turned up on their own.
 - **The app's ask sounds are silent while recording**, so they don't end up in the episode.
+- **The waveform shows what you will hear.** Its bars are drawn with the loudness change applied when that is on, on one fixed scale (48 dB), so switching it shows what it does. Drawn against the loudest moment instead, both settings looked the same.
+
+**Suggest Edits** finds false starts and offers to cut them. It is the one piece of editing the app does, because it needs the transcript the app can already make.
+
+- **Only obvious restarts.** A speaker breaks off and at once starts the same thing again, or stumbles into a point and takes it again from the top. Cutting something good is much worse than leaving a mistake in, so filler, pauses, emphasis, corrections of a fact or a word, tangents and someone cutting in are never suggested, and when the model is unsure it is told to suggest nothing.
+- **The model proposes, the code checks.** The recording is transcribed on the Mac with a time for each word. Opus (the card model) reads the transcript and quotes the words to remove and the words that follow. A proposal is dropped unless the quoted words are in the transcript at that place, the restart comes straight after them, and the talk after the cut says again two words in a row of what is cut (four for a cut of more than 12 words). Cuts are at least 2 words and at most 60 words or 30 seconds. A long transcript goes in overlapping parts, a few at a time.
+- **Edges come from the sound, not the transcript.** The recognizer's word times are only good to about 0.2 s and put a pause inside either neighbouring word. Each edge is moved to the quiet just before the next word is heard, so a cut runs from the start of one word to the start of another and keeps the pause the speaker made. Where words run together the edge stays within about 30 ms of the recognizer's time on the side of the word that is kept: leaving a trace of a cut word is better than clipping a kept one.
+- **Nothing is cut until Cut is pressed**, one suggestion at a time, after hearing the join. There is no "accept all" and no timeline editor.
+- **Every join gets the 10 ms fade** the trimmed ends have, and the loudness is worked out on what is left.
+- **Suggestions are saved with the recording** (`audio/suggested-edits.json`, with which ones are cut), so reopening the sheet costs nothing. They are thrown away if the takes change.
 
 ### Moving a session between devices
 
@@ -118,3 +128,4 @@ After a break, speaker detection can't know the voices it heard before, so new v
 6. **English only.** The Mac app has one window; the iPhone app is portrait only.
 7. **iPhone needs iOS 27** (the speech framework it uses), and live listening can only be tested on a real phone: the Simulator has no speech recognition.
 8. **Cards and the map stop while the iPhone is locked.** The API key is stored so it can be read only while the phone is unlocked, so model calls fail until it is unlocked again; transcription carries on.
+9. **Suggest Edits misses some false starts, and its edges are approximate in fast talk.** It finds the long retakes reliably and most short false starts, but two runs on one recording can differ by a few small ones, and the rule that the restart must repeat two words drops some real ones. Where words run together, an edge can be a syllable out, or a short word next to the join ("and", "well") can end up on the other side of the cut from where the list shows it. The play button on each suggestion is there to check.

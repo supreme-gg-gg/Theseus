@@ -175,7 +175,9 @@ final class EpisodeTests: XCTestCase {
         XCTAssertEqual(EpisodeEditor.time(3723.46), "1:02:03.5")
         XCTAssertEqual(EpisodeEditor.time(59.96), "1:00.0")
         XCTAssertEqual(EpisodeEditor.time(59.96, tenths: false), "0:59")
-        XCTAssertEqual(EpisodeEditor.bars([0, 0.25, 1, 0], count: 2), [0.5, 1])  // averages 0.125 and 0.5
+        let bars = EpisodeEditor.bars([0, 0.25, 1, 0], count: 2)   // averages 0.125 and 0.5: 18 dB and 6 dB under full level
+        XCTAssertEqual(bars[0], 1 - 18.06 / 48, accuracy: 0.001)
+        XCTAssertEqual(bars[1], 1 - 6.02 / 48, accuracy: 0.001)
         XCTAssertEqual(RecordingStatus.recording(754).title, "Recording 12:34")
     }
 

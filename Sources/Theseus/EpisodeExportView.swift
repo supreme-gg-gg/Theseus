@@ -2,7 +2,8 @@ import AppKit
 import SwiftUI
 import UniformTypeIdentifiers
 
-/// Export Episode: listen back, trim the ends, even out the loudness, and save one file to upload.
+/// Export Episode: listen back, trim the ends, even out the loudness, cut the false starts Suggest Edits finds, and save
+/// one file to upload.
 struct EpisodeExportView: View {
     @StateObject private var editor: EpisodeEditor
 
@@ -39,7 +40,10 @@ private struct EpisodeSheet: View {
             buttons.padding(Space.large)
         }
         .frame(width: 640)
-        .task { await editor.load() }
+        .task {
+            await editor.load()
+            await TestLaunch.runExportSteps(editor)
+        }
         .defaultFocus($playFocused, true)
         .onDisappear { editor.close() }
     }
@@ -59,13 +63,14 @@ private struct EpisodeSheet: View {
                 .keyboardShortcut(.space, modifiers: [])
                 .focused($playFocused)
                 .help(player.isPlaying ? "Pause (Space)" : "Play it as it will be saved (Space)")
+                .disabled(editor.previewing != nil)
                 WaveformTrimmer(editor: editor).frame(height: 72)
             }
             HStack(spacing: Space.large) {
                 TrimField(title: "Start", seconds: editor.start, set: editor.setStart)
                 TrimField(title: "End", seconds: editor.end, set: editor.setEnd)
                 Spacer()
-                Text("\(EpisodeEditor.time(editor.position, tenths: false)) · Episode length \(EpisodeEditor.time(editor.end - editor.start, tenths: false))")
+                Text("\(EpisodeEditor.time(editor.position, tenths: false)) · Episode length \(EpisodeEditor.time(editor.episodeLength, tenths: false))")
                     .monospacedDigit().foregroundStyle(.secondary)
             }
             Toggle(isOn: $editor.evenLoudness) {
@@ -76,6 +81,7 @@ private struct EpisodeSheet: View {
                 .frame(maxWidth: .infinity, alignment: .leading)   // the switch at the right edge, as in Settings
             }
             .toggleStyle(.switch)
+            SuggestedEdits(editor: editor, player: player)
             message.frame(minHeight: 20)
         }
         .disabled(!editor.canEdit)
@@ -128,6 +134,102 @@ private struct EpisodeSheet: View {
     }
 }
 
+/// Suggest Edits: a button that looks for false starts, and then the list of them, each to hear and to cut or leave.
+private struct SuggestedEdits: View {
+    @ObservedObject var editor: EpisodeEditor
+    @ObservedObject var player: EpisodePlayer
+    /// About four suggestions show at once; more scroll.
+    @ScaledMetric private var listHeight: CGFloat = 212
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: Space.medium) {
+            HStack(spacing: Space.medium) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Suggested edits")
+                    status.font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                action
+            }
+            if !editor.suggestions.isEmpty {
+                ViewThatFits(in: .vertical) {
+                    rows
+                    ScrollView { rows }.frame(height: listHeight)
+                }
+                .frame(maxHeight: listHeight)
+                .background(.quinary, in: RoundedRectangle(cornerRadius: Corner.node, style: .continuous))
+            }
+        }
+    }
+
+    @ViewBuilder private var status: some View {
+        switch editor.finding {
+        case .notAsked:
+            Text("Finds where someone breaks off and starts again. Only the transcript is sent to Claude. The audio stays on this Mac.")
+        case .listening: Text("Transcribing on this Mac…")
+        case .asking: Text("Asking Claude…")
+        case .needsKey: Text("Add a Claude API key in Settings (⌘,) to use this.")
+        case .failed(let why):
+            Label { Text("Couldn’t suggest edits: \(why)").lineLimit(2) } icon: { Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.red) }
+                .labelStyle(.symbolAndText)
+        case .found:
+            if editor.suggestions.isEmpty {
+                Text("No false starts found.")
+            } else if editor.accepted.isEmpty {
+                Text("\(editor.suggestions.count) found. Nothing is cut until you press Cut.")
+            } else {
+                Text("\(editor.accepted.count) of \(editor.suggestions.count) cut, \(String(format: "%.1f", editor.removed.reduce(0) { $0 + $1.upperBound - $1.lowerBound })) s in all.")
+            }
+        }
+    }
+
+    @ViewBuilder private var action: some View {
+        switch editor.finding {
+        case .notAsked, .needsKey: Button("Suggest Edits") { editor.suggestEdits() }
+        case .failed: Button("Try Again") { editor.suggestEdits() }
+        case .listening(let done): ProgressView(value: done).frame(width: 120).accessibilityLabel("Transcribing")
+        case .asking: ProgressView().controlSize(.small).accessibilityLabel("Asking Claude")
+        case .found: EmptyView()
+        }
+    }
+
+    private var rows: some View {
+        VStack(spacing: 0) {
+            ForEach(Array(editor.suggestions.enumerated()), id: \.element.id) { i, s in
+                if i > 0 { Divider().padding(.leading, Space.medium) }
+                row(s)
+            }
+        }
+    }
+
+    private func row(_ s: EditSuggestion) -> some View {
+        let playing = editor.previewing == s.id && player.isPlaying
+        let cut = editor.isCut(s)
+        return HStack(spacing: Space.medium) {
+            Button { editor.togglePreview(s) } label: {
+                Label(playing ? "Stop" : "Play the Join", systemImage: playing ? "stop.fill" : "play.fill")
+                    .labelStyle(.iconOnly).frame(width: 14, height: 14)
+            }
+            .buttonStyle(.bordered).buttonBorderShape(.circle)
+            .help(playing ? "Stop" : "Hear a few seconds around it with the cut made")
+            VStack(alignment: .leading, spacing: 2) {
+                Text(s.removed).strikethrough(cut).foregroundStyle(cut ? .secondary : .primary).lineLimit(6).help(s.removed)
+                Text("Then: \(s.then)…").font(.callout).foregroundStyle(.secondary).lineLimit(1)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .accessibilityElement(children: .combine)
+            .accessibilityLabel("\(cut ? "Cut" : "Suggested cut"): \(s.removed). Then: \(s.then)")
+            Text("\(EpisodeEditor.time(s.start)) · \(String(format: "%.1f", s.seconds)) s")
+                .font(.callout).monospacedDigit().foregroundStyle(.secondary)
+            Toggle("Cut", isOn: Binding(get: { editor.isCut(s) }, set: { editor.setCut(s, $0) }))
+                .toggleStyle(.button)
+                .help(cut ? "Put it back" : "Leave this out of the episode")
+        }
+        .padding(.horizontal, Space.medium)
+        .padding(.vertical, Space.small)
+    }
+}
+
 /// "Start 0:12.5" with arrows, for the last half second a drag on the waveform is too coarse for.
 private struct TrimField: View {
     let title: String
@@ -152,6 +254,7 @@ private struct WaveformTrimmer: View {
     @State private var dragging: Edge?
     private enum Edge { case start, end, playhead }
     @ScaledMetric private var handle: CGFloat = 4
+    @ScaledMetric private var mark: CGFloat = 3
 
     var body: some View {
         GeometryReader { g in
@@ -166,6 +269,14 @@ private struct WaveformTrimmer: View {
                     let h = max(2, CGFloat(v) * (size.height - Space.medium))
                     let bar = Path(roundedRect: CGRect(x: mid - step * 0.3, y: (size.height - h) / 2, width: step * 0.6, height: h), cornerRadius: step * 0.3)
                     ctx.fill(bar, with: mid >= a && mid <= b ? .color(.accentColor) : .style(.quaternary))
+                }
+                // Suggested cuts: orange until one is accepted, then grey. Wide enough to see in a long episode.
+                for s in editor.suggestions {
+                    let from = x(s.start, size.width), to = x(s.end, size.width)
+                    let w = max(mark, to - from)
+                    let left = min(max(0, (from + to - w) / 2), size.width - w)
+                    ctx.fill(Path(roundedRect: CGRect(x: left, y: 0, width: w, height: size.height), cornerRadius: 1),
+                             with: .color(editor.isCut(s) ? .gray : .orange))
                 }
                 for edge in [a, b] {
                     let left = min(max(0, edge - handle / 2), size.width - handle)
@@ -197,7 +308,7 @@ private struct WaveformTrimmer: View {
         }
         .accessibilityElement()
         .accessibilityLabel("Waveform")
-        .accessibilityValue("Playing starts at \(EpisodeEditor.time(editor.position))")
+        .accessibilityValue("Playing starts at \(EpisodeEditor.time(editor.position))" + (editor.suggestions.isEmpty ? "" : ". \(editor.accepted.count) of \(editor.suggestions.count) suggested cuts made"))
         .accessibilityAdjustableAction { editor.seek(editor.position + ($0 == .increment ? 5 : -5)) }
         .help("Drag the ends to trim. Click to play from there.")
     }

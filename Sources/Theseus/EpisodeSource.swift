@@ -1,7 +1,7 @@
 import AVFoundation
 import Foundation
 
-/// A session's takes joined into one piece of audio, ready to listen to, trim and export. It works on a copy in a
+/// A session's takes joined into one piece of audio, ready to listen to, trim, cut and export. It works on a copy in a
 /// temporary file (mono, 48 kHz); the takes themselves are only read.
 final class EpisodeSource: @unchecked Sendable {
     static let format = AVAudioFormat(standardFormatWithSampleRate: EpisodeLevels.sampleRate, channels: 1)!
@@ -26,8 +26,18 @@ final class EpisodeSource: @unchecked Sendable {
 
     /// Joins the takes and measures them. Runs off the main thread; `progress` goes from 0 to 1.
     static func load(session: URL, progress: @escaping @Sendable (Double) -> Void = { _ in }) async throws -> EpisodeSource {
-        let work = Task.detached(priority: .userInitiated) { try join(EpisodeAudio.takes(in: session), progress: progress) }
+        try await load(takes: EpisodeAudio.takes(in: session), progress: progress)
+    }
+
+    /// The same for any audio files, in the order given.
+    static func load(takes: [URL], progress: @escaping @Sendable (Double) -> Void = { _ in }) async throws -> EpisodeSource {
+        let work = Task.detached(priority: .userInitiated) { try join(takes, progress: progress) }
         return try await withTaskCancellationHandler { try await work.value } onCancel: { work.cancel() }
+    }
+
+    /// The words of the joined recording, heard on this Mac, so that their times are places in it.
+    func words(progress: @escaping @Sendable (Double) -> Void = { _ in }) async throws -> [TimedWord] {
+        try await Transcriber.transcribeWords(copy, progress: progress)
     }
 
     private static func join(_ takes: [URL], progress: (Double) -> Void) throws -> EpisodeSource {
@@ -112,45 +122,136 @@ final class EpisodeSource: @unchecked Sendable {
 
     // MARK: The part that is kept
 
-    /// What is played and exported: a stretch of the episode and the gain curve for it.
+    /// What is played and exported: the episode between its trimmed ends, less the stretches cut out of it, and the
+    /// gain curve for what is left.
     struct Cut: Sendable {
+        /// From the trimmed start to the trimmed end.
         var frames: Range<Int>
-        /// From `EpisodeLoudness`, starting at `firstBlock`; nil leaves the audio as it is.
+        /// What is left of `frames` once the cuts are out, in order. One piece when nothing is cut.
+        var kept: [Range<Int>]
+        /// From `EpisodeLoudness`, a value per block of the kept pieces one after another; nil leaves the audio as it is.
         var gains: [Float]?
+        /// The block of the recording that the first gain belongs to.
         var firstBlock = 0
+        /// For each kept piece: add it to a block's number to get that block's place in `gains`.
+        fileprivate var gainOffsets: [Int] = []
+
+        init(frames: Range<Int>, removed: [Range<Int>] = []) {
+            self.frames = frames
+            kept = Self.pieces(of: frames, without: removed)
+        }
+
+        /// How many frames are played.
+        var count: Int { kept.reduce(0) { $0 + $1.count } }
+
+        /// `frames` without `removed`, which may come in any order, overlap or reach outside.
+        static func pieces(of frames: Range<Int>, without removed: [Range<Int>]) -> [Range<Int>] {
+            guard !frames.isEmpty else { return [] }
+            var out: [Range<Int>] = []
+            var at = frames.lowerBound
+            for r in removed.sorted(by: { $0.lowerBound < $1.lowerBound }) where r.upperBound > at && r.lowerBound < frames.upperBound {
+                if r.lowerBound > at { out.append(at..<r.lowerBound) }
+                at = min(frames.upperBound, r.upperBound)
+            }
+            if at < frames.upperBound { out.append(at..<frames.upperBound) }
+            return out
+        }
+
+        /// Where playing is `n` played frames after `position`: cut stretches are stepped over. The end when there are fewer.
+        func advanced(_ position: Int, by n: Int) -> Int {
+            var left = n
+            for piece in kept where position < piece.upperBound {
+                let at = max(position, piece.lowerBound)
+                if left < piece.upperBound - at { return at + left }
+                left -= piece.upperBound - at
+            }
+            return frames.upperBound
+        }
+
+        /// How many frames are played between two places in the recording.
+        func played(from: Int, to: Int) -> Int {
+            kept.reduce(0) { $0 + max(0, min($1.upperBound, to) - max($1.lowerBound, from)) }
+        }
+
+        /// What each of the recording's first `count` blocks is multiplied by: 1 where it is cut out or trimmed away, and
+        /// everywhere when the audio is left as it is. For drawing the waveform as it will sound.
+        func blockGains(count: Int) -> [Float] {
+            var out = [Float](repeating: 1, count: count)
+            guard let gains else { return out }
+            let size = EpisodeLevels.blockFrames
+            for (i, piece) in kept.enumerated() {
+                for block in (piece.lowerBound / size)..<min(count, (piece.upperBound + size - 1) / size) {
+                    let at = block + gainOffsets[i]
+                    if at >= 0, at + 1 < gains.count { out[block] = (gains[at] + gains[at + 1]) / 2 }
+                }
+            }
+            return out
+        }
     }
 
-    func cut(from start: Double, to end: Double, evenLoudness: Bool) -> Cut {
+    /// `removing`: stretches to cut out between `start` and `end`, in seconds. The loudness is worked out on what is left.
+    func cut(from start: Double, to end: Double, removing: [ClosedRange<Double>] = [], evenLoudness: Bool) -> Cut {
+        func frame(_ seconds: Double) -> Int { max(0, min(frames, Int((seconds * EpisodeLevels.sampleRate).rounded()))) }
         let lower = max(0, min(frames, Int(start * EpisodeLevels.sampleRate)))
         let upper = max(lower, min(frames, Int((end * EpisodeLevels.sampleRate).rounded())))
-        guard evenLoudness, upper > lower else { return Cut(frames: lower..<upper) }
+        var cut = Cut(frames: lower..<upper, removed: removing.map { frame($0.lowerBound)..<frame($0.upperBound) })
+        guard evenLoudness, !cut.kept.isEmpty else { return cut }
         let size = EpisodeLevels.blockFrames
-        let blocks = (lower / size)..<min(levels.peak.count, (upper + size - 1) / size)
-        return Cut(frames: lower..<upper, gains: EpisodeLoudness.gains(for: levels, in: blocks), firstBlock: blocks.lowerBound)
+        let blocks = cut.kept.map { ($0.lowerBound / size)..<min(levels.peak.count, ($0.upperBound + size - 1) / size) }
+        cut.firstBlock = blocks[0].lowerBound
+        if blocks.count == 1 {
+            cut.gains = EpisodeLoudness.gains(for: levels, in: blocks[0])
+            cut.gainOffsets = [-blocks[0].lowerBound]
+        } else {
+            // As if the kept pieces had been recorded one after another.
+            let left = levels.joined(blocks)
+            cut.gains = EpisodeLoudness.gains(for: left, in: 0..<left.peak.count)
+            var before = 0
+            for b in blocks {
+                cut.gainOffsets.append(before - b.lowerBound)
+                before += b.count
+            }
+        }
+        return cut
     }
 
-    /// The finished sound of `cut` from `position` on; nil at its end. Playing and exporting both use this.
+    /// The finished sound of `cut`: up to `count` frames from `position` on, stepping over what is cut out; nil at its
+    /// end. Playing and exporting both use this, and move on with `cut.advanced(position, by:)`.
     func read(_ cut: Cut, at position: Int, count: Int) throws -> AVAudioPCMBuffer? {
-        let n = min(count, cut.frames.upperBound - position)
-        guard n > 0, let b = AVAudioPCMBuffer(pcmFormat: Self.format, frameCapacity: AVAudioFrameCount(n)) else { return nil }
-        try lock.withLock {
-            file.framePosition = AVAudioFramePosition(position)
-            try file.read(into: b, frameCount: AVAudioFrameCount(n))
-        }
-        guard b.frameLength > 0, let x = b.floatChannelData?[0] else { return nil }
+        let total = min(count, cut.played(from: position, to: cut.frames.upperBound))
+        guard total > 0, let out = AVAudioPCMBuffer(pcmFormat: Self.format, frameCapacity: AVAudioFrameCount(total)) else { return nil }
         let size = EpisodeLevels.blockFrames
-        let fade = min(Self.fadeFrames, cut.frames.count / 2)
-        for i in 0..<Int(b.frameLength) {
-            let at = position + i
-            if let gains = cut.gains {
-                let block = at / size - cut.firstBlock
-                let along = Float(at % size) / Float(size)
-                x[i] *= gains[block] + (gains[block + 1] - gains[block]) * along
+        var filled = 0
+        for (i, piece) in cut.kept.enumerated() where position < piece.upperBound && filled < total {
+            let from = max(position, piece.lowerBound)
+            let n = min(total - filled, piece.upperBound - from)
+            // A stretch that lies in one piece (all of them, when nothing is cut) is read straight into the buffer that
+            // is returned, as it was before there were cuts; only one that crosses a join is put together from two reads.
+            guard let b = n == total ? out : AVAudioPCMBuffer(pcmFormat: Self.format, frameCapacity: AVAudioFrameCount(n)) else { break }
+            try lock.withLock {
+                file.framePosition = AVAudioFramePosition(from)
+                try file.read(into: b, frameCount: AVAudioFrameCount(n))
             }
-            let edge = min(at - cut.frames.lowerBound, cut.frames.upperBound - 1 - at)
-            if edge < fade { x[i] *= Float(edge) / Float(fade) }
+            guard b.frameLength > 0, let x = b.floatChannelData?[0] else { break }
+            // Every piece fades in and out, so neither a trimmed end nor a join clicks.
+            let fade = min(Self.fadeFrames, piece.count / 2)
+            for j in 0..<Int(b.frameLength) {
+                let at = from + j
+                if let gains = cut.gains {
+                    let block = at / size + cut.gainOffsets[i]
+                    let along = Float(at % size) / Float(size)
+                    x[j] *= gains[block] + (gains[block + 1] - gains[block]) * along
+                }
+                let edge = min(at - piece.lowerBound, piece.upperBound - 1 - at)
+                if edge < fade { x[j] *= Float(edge) / Float(fade) }
+            }
+            if b !== out { out.floatChannelData![0].advanced(by: filled).update(from: x, count: Int(b.frameLength)) }
+            filled += Int(b.frameLength)
+            if Int(b.frameLength) < n { break }
         }
-        return b
+        guard filled > 0 else { return nil }
+        out.frameLength = AVAudioFrameCount(filled)
+        return out
     }
 
     // MARK: Export
@@ -174,8 +275,8 @@ final class EpisodeSource: @unchecked Sendable {
                 both.frameLength = mono.frameLength
                 for c in 0..<2 { both.floatChannelData![c].update(from: mono.floatChannelData![0], count: Int(mono.frameLength)) }
                 try out.write(from: both)
-                at += Int(mono.frameLength)
-                progress(Double(at - cut.frames.lowerBound) / Double(cut.frames.count))
+                at = cut.advanced(at, by: Int(mono.frameLength))
+                progress(Double(cut.played(from: cut.frames.lowerBound, to: at)) / Double(max(1, cut.count)))
             }
             out.close()
             if FileManager.default.fileExists(atPath: url.path) {

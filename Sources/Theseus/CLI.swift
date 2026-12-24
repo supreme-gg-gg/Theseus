@@ -6,6 +6,8 @@ import Foundation
 ///
 ///   theseus replay <transcript.txt | recording.m4a> [options]   run the engine on a transcript or recording
 ///   theseus transcribe <recording> [-o out.txt] [--speakers]     audio file -> text replay file (one utterance per line; --speakers adds "Speaker n:" labels)
+///   theseus episode <session folder> [-o episode.m4a]             a podcast-mode recording -> the episode, as Export Episode saves it
+///   theseus suggest-edits <session folder | recording>           the false starts Suggest Edits would offer to cut
 ///
 /// Replay writes to --out (default: ./runs/<name>-<time>/):
 ///   events.jsonl   one JSON object per line, call, card and map update, in order
@@ -45,13 +47,23 @@ enum CLI {
       theseus episode <session-dir> [-o episode.m4a] [--start S] [--end S] [--as-recorded]
           Exports a podcast-mode recording as the app does: takes joined, trimmed to S seconds, loudness evened out
           (--as-recorded leaves the loudness alone). No model calls.
+
+      theseus suggest-edits <session-dir | audio file> [-o edited.m4a] [--as-recorded] [--json FILE]
+          Finds the places where a speaker breaks off and starts again, as Suggest Edits does in the Export Episode
+          sheet: transcribes on-device, sends the text (never the audio) to Claude and checks the answers. Prints each
+          suggestion (time, length, the words cut, the words after) and the cost. -o writes the episode with all of
+          them cut. Nothing in the session folder is changed.
+          --words FILE          use a timed transcript saved earlier instead of transcribing
+          --save-words FILE     save the timed transcript; --transcript FILE saves the text as Claude sees it
+          --no-call             stop before calling Claude (free)
+          --env-file FILE       read the API key from FILE (default: ./.env if present)
     """
 
     /// Returns true if the arguments asked for a CLI command (and it ran); false to start the app.
     static func runIfRequested() -> Bool {
         let args = Array(CommandLine.arguments.dropFirst())
-        guard let cmd = args.first, ["replay", "transcribe", "score", "episode", "help", "--help", "-h"].contains(cmd) else { return false }
-        if !["replay", "transcribe", "score", "episode"].contains(cmd) { print(usage); exit(0) }
+        guard let cmd = args.first, ["replay", "transcribe", "score", "episode", "suggest-edits", "help", "--help", "-h"].contains(cmd) else { return false }
+        if !["replay", "transcribe", "score", "episode", "suggest-edits"].contains(cmd) { print(usage); exit(0) }
 
         NSApplication.shared.setActivationPolicy(.prohibited)
         Credentials.useKeychain = false   // key comes from .env / the environment; never prompt for Keychain access
@@ -62,6 +74,7 @@ enum CLI {
                 case "replay": code = try await replay(Array(args.dropFirst()))
                 case "score": APIKeys.loadDotEnv(URL(fileURLWithPath: FileManager.default.currentDirectoryPath).appendingPathComponent(".env")); code = try await score(Array(args.dropFirst()))
                 case "episode": code = try await episode(Array(args.dropFirst()))
+                case "suggest-edits": code = try await suggestEdits(Array(args.dropFirst()))
                 default: code = try await transcribe(Array(args.dropFirst()))
                 }
             } catch {
@@ -130,7 +143,68 @@ enum CLI {
         let before = source.levels.loudness(in: (cut.frames.lowerBound / size)..<(cut.frames.upperBound / size)) ?? -.infinity
         for name in source.unreadable { print("Skipped \(name): it can't be read.") }
         print(String(format: "%@: %d takes, %.1f s recorded, %.1f s exported, %.1f LUFS as recorded, made in %.1f s", out.path,
-                     EpisodeAudio.takes(in: dir).count, source.seconds, Double(cut.frames.count) / EpisodeLevels.sampleRate, before, Date().timeIntervalSince(began)))
+                     EpisodeAudio.takes(in: dir).count, source.seconds, Double(cut.count) / EpisodeLevels.sampleRate, before, Date().timeIntervalSince(began)))
+        return 0
+    }
+
+    // MARK: suggest-edits
+
+    @MainActor
+    static func suggestEdits(_ args: [String]) async throws -> Int32 {
+        let o = try parse(args, switches: ["as-recorded", "no-call"])
+        guard let path = o.positional.first else { print(usage); return 2 }
+        loadEnv(o)
+        let input = URL(fileURLWithPath: path)
+        var isFolder: ObjCBool = false
+        guard FileManager.default.fileExists(atPath: input.path, isDirectory: &isFolder) else { print("No such file or folder: \(input.path)"); return 2 }
+        let began = Date()
+        let source = try await (isFolder.boolValue ? EpisodeSource.load(session: input) : EpisodeSource.load(takes: [input]))
+        for name in source.unreadable { print("Skipped \(name): it can't be read.") }
+
+        var words: [TimedWord]
+        if let f = o.value("words") {
+            words = try JSONDecoder().decode([TimedWord].self, from: Data(contentsOf: URL(fileURLWithPath: f)))
+        } else {
+            print("Transcribing \(fmtTime(source.seconds)) of audio on-device…")
+            words = try await source.words()
+            print(String(format: "  %d words in %.0f s", words.count, Date().timeIntervalSince(began)))
+        }
+        if let f = o.value("save-words") { try JSONEncoder().encode(words).write(to: URL(fileURLWithPath: f)) }
+        if o.switches.contains("no-call") {
+            // The same transcript, without the call.
+            let tidy = EditRules.tidied(words), quiet = EpisodeQuiet(source.levels)
+            let text = EditRules.lines(tidy, pauseBefore: { $0 > 0 ? quiet.pause(between: tidy[$0 - 1], and: tidy[$0]) : 0 }).text
+            if let f = o.value("transcript") { try text.write(toFile: f, atomically: true, encoding: .utf8) } else { print(text) }
+            return 0
+        }
+
+        let asked = Date()
+        let found = try await EditFinder.find(in: source, words: words)
+        if let f = o.value("transcript") { try found.transcript.write(toFile: f, atomically: true, encoding: .utf8) }
+        print("\n\(found.suggestions.count) suggested \(found.suggestions.count == 1 ? "edit" : "edits") in \(fmtTime(source.seconds)) of audio:")
+        for (n, s) in found.suggestions.enumerated() {
+            print(String(format: "%2d. %@  %.1f s  cut: “%@”\n      then: “%@”", n + 1, EpisodeEditor.time(s.start), s.seconds, s.removed, s.then))
+        }
+        if !found.dropped.isEmpty {
+            print("\nDropped by the rules (\(found.dropped.count)):")
+            for d in found.dropped {
+                print("  - line \(d.proposal.line ?? 0): “\(d.proposal.remove ?? "")” then “\(d.proposal.then ?? "")”: \(d.why.rawValue)")
+            }
+        }
+        let u = found.usage
+        print(String(format: "\nCost: $%.3f (%@: %d input, %d output tokens, %.0f s)", u.cost, found.model, u.input + u.cacheRead + u.cacheWrite, u.output,
+                     Date().timeIntervalSince(asked)))
+        if let f = o.value("json") {
+            let enc = JSONEncoder()
+            enc.outputFormatting = [.prettyPrinted, .sortedKeys]
+            try enc.encode(found.suggestions).write(to: URL(fileURLWithPath: f))
+        }
+        if let f = o.value("o") ?? o.value("out") {
+            let cut = source.cut(from: 0, to: source.seconds, removing: found.suggestions.map { $0.start...$0.end }, evenLoudness: !o.switches.contains("as-recorded"))
+            try await source.export(cut, to: URL(fileURLWithPath: f))
+            print(String(format: "%@: %.2f s recorded, %.2f s cut, %.2f s exported", f, source.seconds,
+                         found.suggestions.reduce(0) { $0 + $1.seconds }, Double(cut.count) / EpisodeLevels.sampleRate))
+        }
         return 0
     }
 
