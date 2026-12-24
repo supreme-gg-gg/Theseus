@@ -108,7 +108,9 @@ enum ReasoningRules {
     }
 
     /// The model's answer as a note, or why it isn't shown. Pure, so the rules can be unit tested.
-    static func note(from dto: ReasoningNoteDTO, lines: [TranscriptLine], existing: [ReasoningNote], at now: Date) -> Outcome {
+    /// `names` are the names people gave detected speakers ("Speaker 1" -> "Ben").
+    static func note(from dto: ReasoningNoteDTO, lines: [TranscriptLine], names: [String: String] = [:],
+                     existing: [ReasoningNote], at now: Date) -> Outcome {
         func clean(_ s: String?) -> String { (s ?? "").trimmingCharacters(in: .whitespacesAndNewlines) }
         guard dto.show == true else { return .dropped("the reviewer said no") }
         let headline = clean(dto.headline), detail = clean(dto.detail)
@@ -130,11 +132,14 @@ enum ReasoningRules {
         var quotes = [note.quote]
         if kind == .contradiction {
             // Only against yourself: both quotes real, on different lines, from the same labelled speaker.
+            // Two labels given the same name are one person (a continued session numbers its voices on).
             let other = unquoted(clean(dto.other_quote))
             guard let otherLine = find(other, near: dto.other_line, in: lines), otherLine != found else {
                 return .dropped("a contradiction needs two quotes from different lines of the transcript; the other was “\(other)”")
             }
-            guard let speaker, lines.first(where: { $0.n == otherLine })?.speaker == speaker else {
+            func shown(_ label: String) -> String { (names[label] ?? label).lowercased() }
+            guard let speaker, let otherSpeaker = lines.first(where: { $0.n == otherLine })?.speaker,
+                  shown(otherSpeaker) == shown(speaker) else {
                 return .dropped("the two quotes aren't from the same labelled speaker")
             }
             note.otherQuote = other
