@@ -215,16 +215,16 @@ final class EpisodeSource: @unchecked Sendable {
         return cut
     }
 
-    /// A few seconds of `cut` with one more stretch left out, as they will sound once that stretch is cut: for hearing
-    /// a join before deciding on it. What the episode's loudness settled on is kept and only the curve for these seconds
-    /// is worked out, so it is ready at once. (Working the whole episode out again for every press took seconds, and
-    /// a few seconds less changes what it settles on by a few hundredths of a dB.)
-    func join(in cut: Cut, without stretch: Range<Int>, from: Int, to: Int) -> Cut {
+    /// A few seconds of the episode with `removed` left out, whatever `cut` leaves out: for hearing a stretch as it
+    /// was recorded, or as it will sound without it, before deciding. What the episode's loudness settled on is kept
+    /// and only the curve for these seconds is worked out, so it is ready at once. (Working the whole episode out
+    /// again for every press took seconds, and a few seconds less changes what it settles on by a few hundredths of
+    /// a dB.)
+    func part(of cut: Cut, removing removed: [Range<Int>], from: Int, to: Int) -> Cut {
         // The curve follows the sound of the last second or so, so it starts well before what is played.
         let lower = max(cut.frames.lowerBound, from - Int(5 * EpisodeLevels.sampleRate))
         let upper = max(lower, min(cut.frames.upperBound, to))
-        var out = Cut(frames: lower..<upper)
-        out.kept = cut.kept.flatMap { Cut.pieces(of: $0.clamped(to: lower..<upper), without: [stretch]) }
+        var out = Cut(frames: lower..<upper, removed: removed)
         guard let setting = cut.setting, !out.kept.isEmpty else { return out }
         level(&out, as: setting)
         return out

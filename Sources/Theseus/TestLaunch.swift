@@ -65,14 +65,21 @@ extension TestLaunch {
     ///
     /// - `suggest`: Suggest Edits, and waits for the answer.
     /// - `cut:N`, `uncut:N`, `cut:all`: the Cut button of suggestion N (from 1).
-    /// - `play:N`: its play button. Nothing is heard: the sound goes to `join-N.wav` in the frames folder.
+    /// - `focus:N` (`focus:none`): chooses suggestion N, as a click on its row does. `key:up`, `key:down`: the one
+    ///   before or after. `context:S`: the seconds played either side.
+    /// - `play:N`: its Original and With Cut buttons. Nothing is heard: the sound goes to `original-N.wav` and
+    ///   `with-cut-N.wav` in the frames folder.
+    /// - `zoom:in|out|all|focus` or `zoom:FACTOR`, `scroll:S`, `nudge:S` (the arrow keys), `words` (Show Words, and
+    ///   waits for them), `sheet` (the sheet's size, and whether it can be resized).
     /// - `loudness:on|off`, `wait:SECONDS`, `save:PATH` (Export, without the save panel).
     /// - `shot:NAME`: keeps the sheet as it looks now as `shot-NAME.png` in the frames folder.
     /// - `mute`: from here on the play buttons use the real output, turned down by 80 dB so that nobody hears it.
-    /// - `press:play`, `press:N`: the play button, or suggestion N's, as a click presses it.
+    /// - `press:play` (or `key:space`): the play button, as a click presses it. `original:N`, `with-cut:N`, `both:N`:
+    ///   suggestion N's three listen buttons.
     /// - `sound`: waits for sound to reach the output and says how long after the last press that was.
-    ///   `ended`: waits for it to stop by itself. Both take a limit in seconds (30).
-    /// - `seek:S`, `trim-start:S`, `trim-end:S`, `suggest-start` (Suggest Edits, without waiting),
+    ///   `second`: after `both:N`, waits for With Cut to follow Original and says when its sound came.
+    ///   `ended`: waits for it to stop by itself. All take a limit in seconds (30).
+    /// - `seek:S` (a click on the waveform at S), `trim-start:S`, `trim-end:S`, `suggest-start` (Suggest Edits, without waiting),
     ///   `save-start:PATH` (Export, without waiting), `close` (as when the sheet closes), `state`.
     ///
     /// When all are done, `steps.txt` in the frames folder says what happened, and the longest the main thread made
@@ -106,17 +113,80 @@ extension TestLaunch {
                 log.append("\(step)")
             case "play":
                 for s in pick(value) {
-                    do {
-                        let url = dir.appendingPathComponent("join-\(s.id).wav")
-                        log.append("play \(s.id): \(String(format: "%.2f", try await record(editor, s, to: url))) s to \(url.lastPathComponent)")
-                    } catch { log.append("play \(s.id): \(error.localizedDescription)") }
+                    for (what, name) in [(EpisodeEditor.Listen.original, "original"), (.withCut, "with-cut")] {
+                        do {
+                            let url = dir.appendingPathComponent("\(name)-\(s.id).wav")
+                            log.append("play \(s.id) \(name): \(String(format: "%.2f", try await record(editor, s, what, to: url))) s to \(url.lastPathComponent)")
+                        } catch { log.append("play \(s.id) \(name): \(error.localizedDescription)") }
+                    }
+                }
+            case "focus":
+                editor.focus(pick(value).first?.id)
+                log.append("\(step): \(where_(editor))")
+            case "context":
+                editor.context = Double(value) ?? 3
+                log.append("\(step): \(where_(editor))")
+            case "zoom":
+                switch value {
+                case "in": editor.zoom(by: 2)
+                case "out": editor.zoom(by: 0.5)
+                case "all": editor.showWholeEpisode()
+                case "focus": editor.showFocused()
+                default: editor.zoom(by: Double(value) ?? 1)
+                }
+                log.append("\(step): \(where_(editor))")
+            case "scroll":
+                editor.scroll(by: Double(value) ?? 0)
+                log.append("\(step): \(where_(editor))")
+            case "nudge":
+                editor.nudge(by: Double(value) ?? 0.1)
+                log.append("\(step): \(where_(editor))")
+            case "key":
+                pressed = Date()
+                switch value {
+                case "space": editor.togglePlay()
+                case "up": editor.focusNext(by: -1)
+                case "down": editor.focusNext(by: 1)
+                case "left": editor.nudge(by: -0.1)
+                case "right": editor.nudge(by: 0.1)
+                default: log.append("unknown key: \(value)")
+                }
+                log.append("\(step): \(shown(editor)), \(where_(editor))")
+            case "words":
+                let began = Date()
+                editor.showWords()
+                while editor.hearingWords != nil { try? await Task.sleep(for: .milliseconds(200)) }
+                log.append(String(format: "words: %d in %.0f s", editor.words.count, Date().timeIntervalSince(began)))
+            case "sheet":
+                for w in NSApp.windows where w.isSheet {
+                    log.append(String(format: "sheet: %.0f x %.0f, %@", w.frame.width, w.frame.height, w.styleMask.contains(.resizable) ? "can be resized" : "fixed size"))
+                }
+            case "original", "with-cut", "both":
+                pressed = Date()
+                let what: EpisodeEditor.Listen = parts[0] == "original" ? .original : parts[0] == "both" ? .both : .withCut
+                for s in pick(value) { editor.listen(to: s, what) }
+                log.append("\(step): \(shown(editor))")
+            case "second":
+                // After Both: Original has played and With Cut follows it.
+                let limit = Double(value) ?? 30
+                var turned: Date?
+                while Date().timeIntervalSince(pressed) < limit, turned == nil {
+                    if case .withCut = editor.playing { turned = Date() } else if editor.playing == nil { break }
+                    try? await Task.sleep(for: .milliseconds(5))
+                }
+                if let turned {
+                    while Date().timeIntervalSince(turned) < 10, heard.first(after: turned) == nil { try? await Task.sleep(for: .milliseconds(5)) }
+                    let gap = heard.first(after: turned).map { String(format: "its sound %.2f s later", $0.timeIntervalSince(turned)) } ?? "NO SOUND"
+                    log.append(String(format: "second: With Cut followed %.2f s after the press, %@ (%@)", turned.timeIntervalSince(pressed), gap, shown(editor)))
+                } else {
+                    log.append("second: With Cut NEVER FOLLOWED (\(shown(editor)))")
                 }
             case "mute":
                 heard.listen(to: editor.player.engine)
                 log.append("mute: real output, turned down 80 dB")
             case "press":
                 pressed = Date()
-                if value == "play" { editor.togglePlay() } else { for s in pick(value) { editor.togglePreview(s) } }
+                editor.togglePlay()
                 log.append("\(step): the buttons show \(shown(editor))")
             case "sound":
                 // Waits until sound reaches the output, and says how long after the last press that was.
@@ -164,21 +234,28 @@ extension TestLaunch {
     private static func shown(_ editor: EpisodeEditor) -> String {
         switch editor.playing {
         case .episode: return "Pause on the play button"
-        case .join(let id): return "Stop on suggestion \(id)"
+        case .original(let id): return "Stop: Original of suggestion \(id)" + (editor.listening == .both ? " (Both, 1 of 2)" : "")
+        case .withCut(let id): return "Stop: With Cut of suggestion \(id)" + (editor.listening == .both ? " (Both, 2 of 2)" : "")
         case nil: return "nothing playing"
         }
     }
 
-    /// Presses a suggestion's play button with the player's output going to a file instead of the speakers.
+    /// Where the playhead is, what the waveform shows and which suggestion is chosen.
+    @MainActor
+    private static func where_(_ editor: EpisodeEditor) -> String {
+        String(format: "playhead %.2f s, showing %.2f-%.2f s, chosen %@", editor.position, editor.visible.lowerBound, editor.visible.upperBound, editor.focused ?? "none")
+    }
+
+    /// Presses one of a suggestion's listen buttons with the player's output going to a file instead of the speakers.
     /// Returns the seconds written.
     @MainActor
-    private static func record(_ editor: EpisodeEditor, _ s: EditSuggestion, to url: URL) async throws -> Double {
+    private static func record(_ editor: EpisodeEditor, _ s: EditSuggestion, _ what: EpisodeEditor.Listen, to url: URL) async throws -> Double {
         let engine = editor.player.engine
         editor.halt()
         if !engine.isInManualRenderingMode {
             try engine.enableManualRenderingMode(.offline, format: AVAudioFormat(standardFormatWithSampleRate: EpisodeLevels.sampleRate, channels: 2)!, maximumFrameCount: 4800)
         }
-        editor.togglePreview(s)
+        editor.listen(to: s, what)
         for _ in 0..<100 where !editor.player.isPlaying { try await Task.sleep(for: .milliseconds(50)) }
         let format = engine.manualRenderingFormat
         let file = try AVAudioFile(forWriting: url, settings: [

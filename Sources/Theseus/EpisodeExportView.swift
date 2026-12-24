@@ -2,20 +2,24 @@ import AppKit
 import SwiftUI
 import UniformTypeIdentifiers
 
-/// Export Episode: listen back, trim the ends, even out the loudness, cut the false starts Suggest Edits finds, and save
-/// one file to upload.
+/// Export Episode: listen back, trim the ends, even out the loudness, review the false starts Suggest Edits finds
+/// before and after, and save one file to upload.
+///
+/// It is a tool for reviewing, not an editor: every suggestion can be seen and heard with and without its words,
+/// and nothing else about the recording can be changed here.
 struct EpisodeExportView: View {
     @StateObject private var editor: EpisodeEditor
 
     init(target: EpisodeTarget) { _editor = StateObject(wrappedValue: EpisodeEditor(target)) }
 
-    var body: some View { EpisodeSheet(editor: editor) }
+    var body: some View { EpisodeSheet(editor: editor).presentationSizing(.fitted) }
 }
 
 private struct EpisodeSheet: View {
     @ObservedObject var editor: EpisodeEditor
     @Environment(\.dismiss) private var dismiss
     @FocusState private var playFocused: Bool
+    @ScaledMetric private var waveHeight: CGFloat = 148
 
     var body: some View {
         VStack(spacing: 0) {
@@ -33,12 +37,12 @@ private struct EpisodeSheet: View {
                 default: controls
                 }
             }
-            .frame(maxWidth: .infinity, minHeight: 190)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
             .padding(Space.large)
             Divider()
             buttons.padding(Space.large)
         }
-        .frame(width: 640)
+        .frame(minWidth: 880, idealWidth: 980, maxWidth: 1600, minHeight: 680, idealHeight: 800, maxHeight: 1400)
         .task {
             await editor.load()
             await TestLaunch.runExportSteps(editor)
@@ -52,38 +56,21 @@ private struct EpisodeSheet: View {
     }
 
     private var controls: some View {
-        VStack(alignment: .leading, spacing: Space.large) {
-            HStack(spacing: Space.medium) {
-                // It shows Pause from the press on, also for the moment before the sound is ready.
-                let playing = editor.playing == .episode
-                Button { editor.togglePlay() } label: {
-                    Label(playing ? "Pause" : "Play", systemImage: playing ? "pause.fill" : "play.fill")
-                        .labelStyle(.iconOnly).frame(width: 20, height: 20)
-                }
-                .buttonStyle(.bordered).buttonBorderShape(.circle).controlSize(.large)
-                .keyboardShortcut(.space, modifiers: [])
-                .focused($playFocused)
-                .help(playing ? "Pause (Space)" : "Play it as it will be saved (Space)")
-                .disabled(editor.previewing != nil)
-                WaveformTrimmer(editor: editor).frame(height: 72)
-            }
+        VStack(alignment: .leading, spacing: Space.medium) {
+            PlayerBar(editor: editor, playFocused: $playFocused)
+            Waveform(editor: editor).frame(height: waveHeight)
+            WaveformKey(editor: editor)
             HStack(spacing: Space.large) {
                 TrimField(title: "Start", seconds: editor.start, set: editor.setStart)
                 TrimField(title: "End", seconds: editor.end, set: editor.setEnd)
                 Spacer()
-                Text("\(EpisodeEditor.time(editor.position, tenths: false)) · Episode length \(EpisodeEditor.time(editor.episodeLength, tenths: false))")
-                    .monospacedDigit().foregroundStyle(.secondary)
+                Toggle("Even out loudness", isOn: $editor.evenLoudness)
+                    .toggleStyle(.switch)
+                    .help("Turns loud moments down and sets the volume podcast apps expect")
             }
-            Toggle(isOn: $editor.evenLoudness) {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("Even out loudness")
-                    Text("Turns loud moments down and sets the volume podcast apps expect.").font(.caption).foregroundStyle(.secondary)
-                }
-                .frame(maxWidth: .infinity, alignment: .leading)   // the switch at the right edge, as in Settings
-            }
-            .toggleStyle(.switch)
+            Divider()
             SuggestedEdits(editor: editor)
-            message.frame(minHeight: 20)
+            message.frame(height: 20)
         }
         .disabled(!editor.canEdit)
     }
@@ -101,8 +88,8 @@ private struct EpisodeSheet: View {
                 Button("Show in Finder") { NSWorkspace.shared.activateFileViewerSelecting([url]) }.buttonStyle(.link)
             }
         } else if let problem = editor.problem {
-            Label { Text(problem).lineLimit(2) } icon: { Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.red) }
-                .labelStyle(.symbolAndText)
+            Label { Text(problem).lineLimit(1) } icon: { Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.red) }
+                .labelStyle(.symbolAndText).help(problem)
         } else {
             Color.clear
         }
@@ -135,98 +122,360 @@ private struct EpisodeSheet: View {
     }
 }
 
-/// Suggest Edits: a button that looks for false starts, and then the list of them, each to hear and to cut or leave.
+// MARK: - The player
+
+/// The play button, the playhead's time, what is playing in words, and the zoom.
+private struct PlayerBar: View {
+    @ObservedObject var editor: EpisodeEditor
+    var playFocused: FocusState<Bool>.Binding
+    @ScaledMetric private var playWidth: CGFloat = 104
+
+    var body: some View {
+        HStack(spacing: Space.medium) {
+            // It shows Pause from the press on, also for the moment before the sound is ready.
+            Button { editor.togglePlay() } label: {
+                Label(playTitle, systemImage: editor.playing == nil ? "play.fill" : editor.playing == .episode ? "pause.fill" : "stop.fill")
+                    .frame(width: playWidth)
+            }
+            .controlSize(.large)
+            .keyboardShortcut(.space, modifiers: [])
+            .focused(playFocused)
+            .help(editor.playing == nil ? "Play the episode as it will be saved, from the playhead (Space)" : "Stop (Space)")
+            ControlGroup {
+                Button { editor.nudge(by: -0.1) } label: { Label("Playhead Back", systemImage: "chevron.backward") }
+                    .keyboardShortcut(.leftArrow, modifiers: [])
+                    .help("Move the playhead back a tenth of a second (←), or a second with Shift")
+                Button { editor.nudge(by: 0.1) } label: { Label("Playhead Forward", systemImage: "chevron.forward") }
+                    .keyboardShortcut(.rightArrow, modifiers: [])
+                    .help("Move the playhead on a tenth of a second (→), or a second with Shift")
+            }
+            .fixedSize()
+            .background {
+                // The same with Shift: a second at a time.
+                Group {
+                    Button("Playhead Back a Second") { editor.nudge(by: -1) }.keyboardShortcut(.leftArrow, modifiers: .shift)
+                    Button("Playhead Forward a Second") { editor.nudge(by: 1) }.keyboardShortcut(.rightArrow, modifiers: .shift)
+                }
+                .opacity(0).accessibilityHidden(true).allowsHitTesting(false)
+            }
+            Text(EpisodeEditor.time(editor.position)).font(.title3).monospacedDigit()
+                .accessibilityLabel("Playhead at \(EpisodeEditor.time(editor.position))")
+            VStack(alignment: .leading, spacing: 2) {
+                Text(what).lineLimit(1)
+                Text(detail).font(.caption).foregroundStyle(.secondary).monospacedDigit().lineLimit(1)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            ControlGroup {
+                Button { editor.zoom(by: 0.5) } label: { Label("Zoom Out", systemImage: "minus.magnifyingglass") }
+                    .help("Zoom out. You can also pinch or scroll on the waveform.")
+                Button { editor.zoom(by: 2) } label: { Label("Zoom In", systemImage: "plus.magnifyingglass") }
+                    .help("Zoom in around the playhead. You can also pinch or scroll on the waveform.")
+            }
+            .fixedSize()
+            Button("Whole Episode") { editor.showWholeEpisode() }
+                .disabled(!editor.isZoomed)
+                .help("Show the whole recording")
+            Button("Suggestion") { editor.showFocused() }
+                .disabled(editor.focused == nil)
+                .help("Zoom to the chosen suggestion")
+        }
+    }
+
+    private var playTitle: String {
+        switch editor.playing {
+        case nil: return "Play Episode"
+        case .episode: return "Pause"
+        default: return "Stop"
+        }
+    }
+
+    /// What is playing, or what Play will play.
+    private var what: String {
+        switch editor.playing {
+        case .original(let id): return "Playing suggestion \(number(id)): Original, as recorded"
+        case .withCut(let id): return "Playing suggestion \(number(id)): With Cut, its words left out"
+        case .episode: return "Playing the episode as it will be saved"
+        case nil: return "Plays the episode as it will be saved"
+        }
+    }
+
+    private var detail: String {
+        let cut = editor.accepted.count
+        let length = "\(EpisodeEditor.time(editor.episodeLength, tenths: false)) long"
+        if cut == 0 { return editor.suggestions.isEmpty ? length : "Nothing is cut · \(length)" }
+        return "\(cut) \(cut == 1 ? "section" : "sections") cut and skipped · \(length)"
+    }
+
+    private func number(_ id: String) -> Int { (editor.suggestions.firstIndex { $0.id == id } ?? 0) + 1 }
+}
+
+/// What the waveform's colours mean, and whether its words can be shown.
+private struct WaveformKey: View {
+    @ObservedObject var editor: EpisodeEditor
+
+    var body: some View {
+        HStack(spacing: Space.large) {
+            if !editor.suggestions.isEmpty {
+                key("Suggested") { ctx, size in Waveform.band(ctx, CGRect(origin: .zero, size: size), cut: false) }
+                key("Cut from the episode") { ctx, size in Waveform.band(ctx, CGRect(origin: .zero, size: size), cut: true) }
+            }
+            key("Playhead") { ctx, size in ctx.fill(Path(CGRect(x: size.width / 2 - 0.75, y: 0, width: 1.5, height: size.height)), with: .color(.red)) }
+            key("Start and end") { ctx, size in
+                ctx.fill(Path(roundedRect: CGRect(x: size.width / 2 - 2, y: 0, width: 4, height: size.height), cornerRadius: 2), with: .color(.primary))
+            }
+            Spacer(minLength: 0)
+            words
+        }
+        .font(.caption).foregroundStyle(.secondary)
+        .frame(height: 16)
+    }
+
+    @ViewBuilder private var words: some View {
+        if let done = editor.hearingWords {
+            ProgressView(value: done).frame(width: 120).accessibilityLabel("Transcribing")
+            Text("Transcribing on this Mac…")
+        } else if !editor.words.isEmpty {
+            Text(editor.wordsFit ? "Words are heard by machine and can be wrong. Dotted: unsure." : "Zoom in to read the words under the waveform.")
+        } else if !editor.suggestions.isEmpty {
+            Button("Show Words") { editor.showWords() }
+                .buttonStyle(.link)
+                .help("Transcribes the recording on this Mac to show its words under the waveform. Nothing is sent anywhere.")
+        }
+    }
+
+    private func key(_ title: String, _ draw: @escaping (GraphicsContext, CGSize) -> Void) -> some View {
+        HStack(spacing: Space.small) {
+            Canvas { ctx, size in draw(ctx, size) }.frame(width: 16, height: 11).accessibilityHidden(true)
+            Text(title)
+        }
+    }
+}
+
+// MARK: - Suggested edits
+
+/// Suggest Edits: a button that looks for false starts, then the list of them beside the chosen one's before and after.
 private struct SuggestedEdits: View {
     @ObservedObject var editor: EpisodeEditor
-    /// About four suggestions show at once; more scroll.
-    @ScaledMetric private var listHeight: CGFloat = 212
+    @ScaledMetric private var listWidth: CGFloat = 330
 
     var body: some View {
         VStack(alignment: .leading, spacing: Space.medium) {
-            HStack(spacing: Space.medium) {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("Suggested edits")
-                    status.font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-                }
-                .frame(maxWidth: .infinity, alignment: .leading)
-                action
-            }
-            if !editor.suggestions.isEmpty {
-                ViewThatFits(in: .vertical) {
-                    rows
-                    ScrollView { rows }.frame(height: listHeight)
-                }
-                .frame(maxHeight: listHeight)
-                .background(.quinary, in: RoundedRectangle(cornerRadius: Corner.node, style: .continuous))
-            }
-        }
-    }
-
-    @ViewBuilder private var status: some View {
-        switch editor.finding {
-        case .notAsked:
-            Text("Finds where someone breaks off and starts again. Only the transcript is sent to Claude. The audio stays on this Mac.")
-        case .listening: Text("Transcribing on this Mac…")
-        case .asking: Text("Asking Claude…")
-        case .needsKey: Text("Add a Claude API key in Settings (⌘,) to use this.")
-        case .failed(let why):
-            Label { Text("Couldn’t suggest edits: \(why)").lineLimit(2) } icon: { Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.red) }
-                .labelStyle(.symbolAndText)
-        case .found:
             if editor.suggestions.isEmpty {
-                Text("No false starts found.")
-            } else if editor.accepted.isEmpty {
-                Text("\(editor.suggestions.count) found. Nothing is cut until you press Cut.")
+                empty.frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
-                Text("\(editor.accepted.count) of \(editor.suggestions.count) cut, \(String(format: "%.1f", editor.removed.reduce(0) { $0 + $1.upperBound - $1.lowerBound })) s in all.")
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Suggested edits").font(.headline)
+                    Text("\(count) Choose one to see and hear it before and after, then cut it or leave it in.")
+                        .font(.callout).foregroundStyle(.secondary).lineLimit(2).fixedSize(horizontal: false, vertical: true)
+                }
+                HStack(alignment: .top, spacing: Space.medium) {
+                    list.frame(width: listWidth)
+                    BeforeAndAfter(editor: editor)
+                }
+                .frame(minHeight: 236, maxHeight: .infinity)
             }
         }
     }
 
-    @ViewBuilder private var action: some View {
+    /// The count, in the words the rows use.
+    private var count: String {
+        let n = editor.suggestions.count, cut = editor.accepted.count
+        let found = "\(n) \(n == 1 ? "suggestion" : "suggestions")"
+        if cut == 0 { return "\(found), none cut yet." }
+        return "\(found), \(cut) cut from the episode (\(String(format: "%.1f", editor.removedSeconds)) s)."
+    }
+
+    /// Before anything is found: what Suggest Edits does, the button, and how it is going.
+    @ViewBuilder private var empty: some View {
         switch editor.finding {
-        case .notAsked, .needsKey: Button("Suggest Edits") { editor.suggestEdits() }
-        case .failed: Button("Try Again") { editor.suggestEdits() }
-        case .listening(let done): ProgressView(value: done).frame(width: 120).accessibilityLabel("Transcribing")
-        case .asking: ProgressView().controlSize(.small).accessibilityLabel("Asking Claude")
-        case .found: EmptyView()
-        }
-    }
-
-    private var rows: some View {
-        VStack(spacing: 0) {
-            ForEach(Array(editor.suggestions.enumerated()), id: \.element.id) { i, s in
-                if i > 0 { Divider().padding(.leading, Space.medium) }
-                row(s)
+        case .listening(let done):
+            ProgressView(value: done) { Text("Transcribing on this Mac…") }.frame(maxWidth: 320)
+        case .asking:
+            ProgressView { Text("Asking Claude…") }
+        default:
+            ContentUnavailableView {
+                Label(title, systemImage: "scissors")
+            } description: {
+                Text(explanation)
+            } actions: {
+                if editor.finding != .found {
+                    Button(isFailure ? "Try Again" : "Suggest Edits") { editor.suggestEdits() }
+                }
             }
         }
     }
 
-    private func row(_ s: EditSuggestion) -> some View {
-        let playing = editor.previewing == s.id
+    private var isFailure: Bool { if case .failed = editor.finding { return true } else { return false } }
+
+    private var title: String {
+        switch editor.finding {
+        case .found: return "No False Starts Found"
+        case .failed: return "Couldn’t Suggest Edits"
+        default: return "Suggested Edits"
+        }
+    }
+
+    private var explanation: String {
+        switch editor.finding {
+        case .found: return "Nothing to cut. The episode is ready to export."
+        case .failed(let why): return why
+        case .needsKey: return "Add a Claude API key in Settings (⌘,) to use this."
+        default: return "Finds where someone breaks off and starts again, for you to hear and cut. Only the transcript is sent to Claude. The audio stays on this Mac."
+        }
+    }
+
+    private var list: some View {
+        ScrollViewReader { proxy in
+            List(selection: Binding(get: { editor.focused }, set: { editor.focus($0) })) {
+                ForEach(Array(editor.suggestions.enumerated()), id: \.element.id) { i, s in
+                    row(i, s)
+                }
+            }
+            .listStyle(.inset)
+            .clipShape(RoundedRectangle(cornerRadius: Corner.node, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: Corner.node, style: .continuous).strokeBorder(.separator))
+            .onChange(of: editor.focused) { _, id in if let id { proxy.scrollTo(id) } }
+            .accessibilityLabel("Suggested edits")
+        }
+    }
+
+    private func row(_ i: Int, _ s: EditSuggestion) -> some View {
         let cut = editor.isCut(s)
-        return HStack(spacing: Space.medium) {
-            Button { editor.togglePreview(s) } label: {
-                Label(playing ? "Stop" : "Play the Join", systemImage: playing ? "stop.fill" : "play.fill")
-                    .labelStyle(.iconOnly).frame(width: 14, height: 14)
-            }
-            .buttonStyle(.bordered).buttonBorderShape(.circle)
-            .help(playing ? "Stop" : "Hear a few seconds around it with the cut made")
+        return HStack(alignment: .firstTextBaseline, spacing: Space.small) {
+            SuggestionStatus.symbol(cut: cut)
             VStack(alignment: .leading, spacing: 2) {
-                Text(s.removed).strikethrough(cut).foregroundStyle(cut ? .secondary : .primary).lineLimit(6).help(s.removed)
-                Text("Then: \(s.then)…").font(.callout).foregroundStyle(.secondary).lineLimit(1)
+                Text(Removal.text(editor.talk(around: s), cut: cut, short: true)).lineLimit(2)
+                Text("\(i + 1) · \(SuggestionStatus.title(cut: cut)) · \(EpisodeEditor.time(s.start)) · \(String(format: "%.1f", editor.range(of: s).upperBound - editor.range(of: s).lowerBound)) s")
+                    .font(.caption).monospacedDigit().foregroundStyle(.secondary)
             }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .accessibilityElement(children: .combine)
-            .accessibilityLabel("\(cut ? "Cut" : "Suggested cut"): \(s.removed). Then: \(s.then)")
-            Text("\(EpisodeEditor.time(s.start)) · \(String(format: "%.1f", s.seconds)) s")
-                .font(.callout).monospacedDigit().foregroundStyle(.secondary)
-            Toggle("Cut", isOn: Binding(get: { editor.isCut(s) }, set: { editor.setCut(s, $0) }))
-                .toggleStyle(.button)
-                .help(cut ? "Put it back" : "Leave this out of the episode")
         }
-        .padding(.horizontal, Space.medium)
-        .padding(.vertical, Space.small)
+        .padding(.vertical, 2)
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel("Suggestion \(i + 1), \(SuggestionStatus.title(cut: cut)). Takes out: \(s.removed)")
+    }
+}
+
+/// One vocabulary for where a suggestion stands, for the rows, the panel and the waveform.
+enum SuggestionStatus {
+    static func title(cut: Bool) -> String { cut ? "Cut from the episode" : "Suggested" }
+
+    @ViewBuilder static func symbol(cut: Bool) -> some View {
+        Image(systemName: cut ? "scissors.circle.fill" : "circle.dashed")
+            .foregroundStyle(cut ? Color.secondary : Color.orange)
+            .accessibilityHidden(true)
+    }
+}
+
+/// A suggestion as a line of talk with the words it takes out struck through.
+enum Removal {
+    static func text(_ talk: (before: String, removed: String, after: String), cut: Bool, short: Bool) -> AttributedString {
+        var before = talk.before, removed = talk.removed
+        if short {
+            before = before.split(separator: " ").suffix(4).joined(separator: " ")
+            let words = removed.split(separator: " ")
+            if words.count > 14 { removed = words.prefix(7).joined(separator: " ") + " … " + words.suffix(4).joined(separator: " ") }
+        }
+        var out = AttributedString(before.isEmpty ? "… " : "…\(before) ")
+        var gone = AttributedString(removed)
+        gone.strikethroughStyle = Text.LineStyle.single
+        gone.foregroundColor = Color.secondary
+        gone.backgroundColor = (cut ? Color.gray : Color.orange).opacity(0.2)
+        out.append(gone)
+        out.append(AttributedString(talk.after.isEmpty ? " …" : " \(talk.after)…"))
+        return out
+    }
+}
+
+/// The chosen suggestion before and after: its words in their sentence, three ways to hear it, and Cut.
+private struct BeforeAndAfter: View {
+    @ObservedObject var editor: EpisodeEditor
+    @ScaledMetric private var decideWidth: CGFloat = 64
+
+    var body: some View {
+        Group {
+            if let s = editor.focusedSuggestion {
+                chosen(s)
+            } else {
+                ContentUnavailableView("No Suggestion Chosen", systemImage: "text.line.first.and.arrowtriangle.forward",
+                                       description: Text("Choose a suggestion to see what it takes out, and to hear that place as recorded and with the cut."))
+            }
+        }
+        .padding(Space.medium)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .background(.quinary, in: RoundedRectangle(cornerRadius: Corner.card, style: .continuous))
+    }
+
+    private func chosen(_ s: EditSuggestion) -> some View {
+        let cut = editor.isCut(s)
+        let range = editor.range(of: s)
+        let number = (editor.suggestions.firstIndex { $0.id == s.id } ?? 0) + 1
+        return VStack(alignment: .leading, spacing: Space.medium) {
+            HStack(spacing: Space.medium) {
+                Text("Suggestion \(number) of \(editor.suggestions.count)").font(.headline)
+                Label { Text(cut ? "Cut from the episode" : "Suggested, still in the episode") } icon: { SuggestionStatus.symbol(cut: cut) }
+                    .labelStyle(.symbolAndText)
+                Spacer(minLength: 0)
+                ControlGroup {
+                    Button { editor.focusNext(by: -1) } label: { Label("Previous Suggestion", systemImage: "chevron.up") }
+                        .keyboardShortcut(.upArrow, modifiers: [])
+                        .help("Previous suggestion (↑)")
+                    Button { editor.focusNext(by: 1) } label: { Label("Next Suggestion", systemImage: "chevron.down") }
+                        .keyboardShortcut(.downArrow, modifiers: [])
+                        .help("Next suggestion (↓)")
+                }
+                .fixedSize()
+            }
+            ScrollView {
+                Text(Removal.text(editor.talk(around: s), cut: cut, short: false))
+                    .font(.title3).lineSpacing(3)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .textSelection(.enabled)
+            }
+            .frame(minHeight: 44)
+            Text("At \(EpisodeEditor.time(range.lowerBound)) · \(cut ? "Removed" : "Would remove") \(String(format: "%.1f", range.upperBound - range.lowerBound)) s · The words are heard by machine and can be wrong, so listen.")
+                .font(.caption).monospacedDigit().foregroundStyle(.secondary).lineLimit(2).fixedSize(horizontal: false, vertical: true)
+            HStack(spacing: Space.small) {
+                listen(s, .original, "Original", key: "o", help: "Plays this place as recorded, with the struck-through words (O)")
+                listen(s, .withCut, "With Cut", key: "w", help: "Plays the same seconds with the struck-through words left out (W)")
+                listen(s, .both, "Both", key: "b", help: "Plays Original, then With Cut (B)")
+                Spacer(minLength: Space.medium)
+                Button { editor.setCut(s, !cut) } label: { Text(cut ? "Put Back" : "Cut").frame(minWidth: decideWidth) }
+                    .keyboardShortcut("c", modifiers: [])
+                    .help(cut ? "Put these words back into the episode (C)" : "Leave these words out of the episode (C)")
+            }
+            .controlSize(.large)
+            HStack(spacing: Space.medium) {
+                Text(playing(s)).font(.callout).foregroundStyle(.secondary).lineLimit(1)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                Picker("Either side", selection: $editor.context) {
+                    Text("3 s").tag(3.0)
+                    Text("6 s").tag(6.0)
+                    Text("10 s").tag(10.0)
+                }
+                .pickerStyle(.segmented).fixedSize()
+                .help("How much talk plays before and after the struck-through words")
+            }
+        }
+    }
+
+    private func listen(_ s: EditSuggestion, _ what: EpisodeEditor.Listen, _ title: String, key: KeyEquivalent, help: String) -> some View {
+        let on = editor.listening == what && editor.playingSuggestion == s.id
+        return Button { editor.listen(to: s, what) } label: {
+            Label(title, systemImage: on ? "stop.fill" : "play.fill").fixedSize()
+        }
+        .keyboardShortcut(key, modifiers: [])
+        .help(on ? "Stop" : help)
+        .accessibilityLabel(on ? "Stop \(title)" : "Play \(title)")
+    }
+
+    /// Which version is playing now, always on the same line.
+    private func playing(_ s: EditSuggestion) -> String {
+        guard editor.playingSuggestion == s.id else { return "Original has the words. With Cut leaves them out." }
+        let both = editor.listening == .both
+        switch editor.playing {
+        case .original: return both ? "Playing Original (1 of 2): as recorded" : "Playing Original: as recorded"
+        default: return both ? "Playing With Cut (2 of 2): the words left out" : "Playing With Cut: the words left out"
+        }
     }
 }
 
@@ -244,74 +493,231 @@ private struct TrimField: View {
             }
         } onIncrement: { set(seconds + 0.5) } onDecrement: { set(seconds - 0.5) }
         .accessibilityValue(EpisodeEditor.time(seconds))
-        .help("Drag the \(title.lowercased()) on the waveform, or step by half a second")
+        .help("Where the episode \(title == "Start" ? "starts" : "ends"). Drag the dark bar on the waveform, or step by half a second.")
     }
 }
 
-/// The whole recording as a waveform. Drag the two ends to trim; click anywhere between them to play from there.
-private struct WaveformTrimmer: View {
+// MARK: - The waveform
+
+/// The recording as a waveform that zooms: a time ruler, the level, every suggestion as a shaded stretch, the words
+/// under it when close in, the trimmed ends and the playhead. Click to put the playhead down, drag the dark bars to
+/// trim, pinch or scroll to zoom and move.
+private struct Waveform: View {
     @ObservedObject var editor: EpisodeEditor
-    @State private var dragging: Edge?
-    private enum Edge { case start, end, playhead }
+    @State private var dragging: Grab?
+    @State private var pinched: Double?
+    @StateObject private var pointer = Pointer()
+    private enum Grab { case start, end, playhead }
     @ScaledMetric private var handle: CGFloat = 4
     @ScaledMetric private var mark: CGFloat = 3
+    @ScaledMetric private var ruler: CGFloat = 16
+    @ScaledMetric private var wordRow: CGFloat = 15
+
+    /// Where the pointer is over the waveform, for the scroll wheel.
+    final class Pointer: ObservableObject {
+        var x: CGFloat?
+        var width: CGFloat = 1
+        var monitor: Any?
+    }
 
     var body: some View {
         GeometryReader { g in
             let width = g.size.width
-            Canvas { ctx, size in
-                let bars = editor.bars
-                guard !bars.isEmpty, editor.length > 0 else { return }
-                let step = size.width / CGFloat(bars.count)
-                let a = x(editor.start, size.width), b = x(editor.end, size.width)
-                for (i, v) in bars.enumerated() {
-                    let mid = (CGFloat(i) + 0.5) * step
-                    let h = max(2, CGFloat(v) * (size.height - Space.medium))
-                    let bar = Path(roundedRect: CGRect(x: mid - step * 0.3, y: (size.height - h) / 2, width: step * 0.6, height: h), cornerRadius: step * 0.3)
-                    ctx.fill(bar, with: mid >= a && mid <= b ? .color(.accentColor) : .style(.quaternary))
-                }
-                // Suggested cuts: orange until one is accepted, then grey. Wide enough to see in a long episode.
-                for s in editor.suggestions {
-                    let from = x(s.start, size.width), to = x(s.end, size.width)
-                    let w = max(mark, to - from)
-                    let left = min(max(0, (from + to - w) / 2), size.width - w)
-                    ctx.fill(Path(roundedRect: CGRect(x: left, y: 0, width: w, height: size.height), cornerRadius: 1),
-                             with: .color(editor.isCut(s) ? .gray : .orange))
-                }
-                for edge in [a, b] {
-                    let left = min(max(0, edge - handle / 2), size.width - handle)
-                    ctx.fill(Path(roundedRect: CGRect(x: left, y: 0, width: handle, height: size.height), cornerRadius: handle / 2), with: .color(.primary))
-                }
-                let p = x(editor.position, size.width)
-                ctx.fill(Path(CGRect(x: p - 0.5, y: 0, width: 1, height: size.height)), with: .color(.red))
-            }
-            .background(.quinary, in: RoundedRectangle(cornerRadius: Corner.node, style: .continuous))
-            .contentShape(Rectangle())
-            .gesture(DragGesture(minimumDistance: 0)
-                .onChanged { drag in
-                    if dragging == nil {
-                        let at = drag.startLocation.x
-                        let toStart = abs(at - x(editor.start, width)), toEnd = abs(at - x(editor.end, width))
-                        dragging = min(toStart, toEnd) > 10 ? .playhead : toStart <= toEnd ? .start : .end
+            Canvas { ctx, size in draw(ctx, size) }
+                .background(.quinary, in: RoundedRectangle(cornerRadius: Corner.node, style: .continuous))
+                .clipShape(RoundedRectangle(cornerRadius: Corner.node, style: .continuous))
+                .contentShape(Rectangle())
+                .gesture(DragGesture(minimumDistance: 0)
+                    .onChanged { drag in
+                        if dragging == nil {
+                            let at = drag.startLocation.x
+                            let toStart = abs(at - x(editor.start, width)), toEnd = abs(at - x(editor.end, width))
+                            dragging = min(toStart, toEnd) > 8 ? .playhead : toStart <= toEnd ? .start : .end
+                        }
+                        switch dragging {
+                        case .start: editor.setStart(time(drag.location.x, width))
+                        case .end: editor.setEnd(time(drag.location.x, width))
+                        default: break
+                        }
                     }
-                    let t = Double(drag.location.x / max(width, 1)) * editor.length
-                    switch dragging {
-                    case .start: editor.setStart(t)
-                    case .end: editor.setEnd(t)
-                    default: break
+                    .onEnded { drag in
+                        if dragging == .playhead { editor.seek(time(drag.location.x, width)) }
+                        dragging = nil
+                    })
+                .simultaneousGesture(MagnifyGesture()
+                    .onChanged { pinch in
+                        let span = editor.visible.upperBound - editor.visible.lowerBound
+                        let began = pinched ?? span
+                        pinched = began
+                        editor.zoom(by: span / max(0.01, began / pinch.magnification), around: time(pinch.startLocation.x, width))
                     }
+                    .onEnded { _ in pinched = nil })
+                .onContinuousHover { phase in
+                    pointer.width = width
+                    if case .active(let at) = phase { pointer.x = at.x } else { pointer.x = nil }
                 }
-                .onEnded { drag in
-                    if dragging == .playhead { editor.seek(Double(drag.location.x / max(width, 1)) * editor.length) }
-                    dragging = nil
-                })
+        }
+        .onAppear(perform: watchScrolling)
+        .onDisappear {
+            if let monitor = pointer.monitor { NSEvent.removeMonitor(monitor) }
+            pointer.monitor = nil
         }
         .accessibilityElement()
         .accessibilityLabel("Waveform")
-        .accessibilityValue("Playing starts at \(EpisodeEditor.time(editor.position))" + (editor.suggestions.isEmpty ? "" : ". \(editor.accepted.count) of \(editor.suggestions.count) suggested cuts made"))
-        .accessibilityAdjustableAction { editor.seek(editor.position + ($0 == .increment ? 5 : -5)) }
-        .help("Drag the ends to trim. Click to play from there.")
+        .accessibilityValue("Playhead at \(EpisodeEditor.time(editor.position)). Showing \(EpisodeEditor.time(editor.visible.lowerBound, tenths: false)) to \(EpisodeEditor.time(editor.visible.upperBound, tenths: false)).")
+        .accessibilityAdjustableAction { editor.nudge(by: $0 == .increment ? 1 : -1) }
+        .help("Click to put the playhead there, then Space to play. Drag the dark bars to trim. Pinch or scroll to zoom and move.")
     }
 
-    private func x(_ seconds: Double, _ width: CGFloat) -> CGFloat { editor.length > 0 ? CGFloat(seconds / editor.length) * width : 0 }
+    /// A scroll over the waveform: sideways moves along the recording, up and down zooms around the pointer.
+    private func watchScrolling() {
+        guard pointer.monitor == nil else { return }
+        let pointer = pointer, editor = editor
+        pointer.monitor = NSEvent.addLocalMonitorForEvents(matching: .scrollWheel) { event in
+            guard let at = pointer.x else { return event }
+            let span = editor.visible.upperBound - editor.visible.lowerBound
+            let dx = event.scrollingDeltaX, dy = event.scrollingDeltaY
+            let fine: CGFloat = event.hasPreciseScrollingDeltas ? 1 : 8
+            if abs(dx) > abs(dy) {
+                editor.scroll(by: -Double(dx * fine / max(pointer.width, 1)) * span)
+            } else if dy != 0 {
+                editor.zoom(by: exp(Double(dy * fine) * 0.01), around: editor.visible.lowerBound + Double(at / max(pointer.width, 1)) * span)
+            }
+            return nil
+        }
+    }
+
+    private func x(_ seconds: Double, _ width: CGFloat) -> CGFloat {
+        let span = editor.visible.upperBound - editor.visible.lowerBound
+        return span > 0 ? CGFloat((seconds - editor.visible.lowerBound) / span) * width : 0
+    }
+
+    private func time(_ x: CGFloat, _ width: CGFloat) -> Double {
+        editor.visible.lowerBound + Double(x / max(width, 1)) * (editor.visible.upperBound - editor.visible.lowerBound)
+    }
+
+    // MARK: Drawing
+
+    private func draw(_ ctx: GraphicsContext, _ size: CGSize) {
+        let span = editor.visible.upperBound - editor.visible.lowerBound
+        guard span > 0, editor.length > 0 else { return }
+        // The words get two rows under the level when they have room; otherwise the level has it all.
+        let words = editor.wordsFit && !editor.words.isEmpty ? wordRow * 2 + Space.small : 0
+        let wave = CGRect(x: 0, y: ruler, width: size.width, height: max(10, size.height - ruler - words))
+        func at(_ t: Double) -> CGFloat { x(t, size.width) }
+
+        drawRuler(ctx, size, span)
+        // The level. Bars drawn for an earlier view stay at their place in time until the new ones arrive.
+        let bars = editor.bars, drawn = editor.barsWindow
+        let cut = editor.removed
+        if !bars.isEmpty, drawn.upperBound > drawn.lowerBound {
+            let each = (drawn.upperBound - drawn.lowerBound) / Double(bars.count)
+            let step = CGFloat(each / span) * size.width
+            for (i, v) in bars.enumerated() {
+                let t = drawn.lowerBound + (Double(i) + 0.5) * each
+                let mid = at(t)
+                guard mid > -step, mid < size.width + step else { continue }
+                let h = max(2, CGFloat(v) * (wave.height - Space.medium))
+                let bar = Path(roundedRect: CGRect(x: mid - step * 0.3, y: wave.midY - h / 2, width: step * 0.6, height: h), cornerRadius: min(step * 0.3, 2))
+                let kept = t >= editor.start && t <= editor.end && !cut.contains { $0.lowerBound <= t && t <= $0.upperBound }
+                ctx.fill(bar, with: kept ? .color(.accentColor) : .style(.quaternary))
+            }
+        }
+        // Every suggestion as a stretch: orange while it is only suggested, grey and hatched once it is cut.
+        for s in editor.suggestions {
+            let r = editor.range(of: s)
+            guard r.upperBound >= editor.visible.lowerBound, r.lowerBound <= editor.visible.upperBound else { continue }
+            let from = at(r.lowerBound), to = at(r.upperBound)
+            let isCut = editor.isCut(s), focused = s.id == editor.focused
+            if to - from < mark * 2 {
+                // Too narrow to shade: a mark wide enough to see in a long episode.
+                let left = min(max(0, (from + to - mark) / 2), size.width - mark)
+                ctx.fill(Path(roundedRect: CGRect(x: left, y: wave.minY, width: mark, height: wave.height), cornerRadius: 1),
+                         with: .color(isCut ? .gray : .orange))
+            } else {
+                let rect = CGRect(x: from, y: wave.minY, width: to - from, height: wave.height)
+                Self.band(ctx, rect, cut: isCut, strong: focused)
+            }
+            if focused, to - from >= mark * 2 {
+                let label = ctx.resolve(Text("\(isCut ? "Cut" : "Suggested") · \(String(format: "%.1f", r.upperBound - r.lowerBound)) s").font(.caption.weight(.medium)).foregroundStyle(.primary))
+                let box = label.measure(in: size)
+                let centre = min(max(box.width / 2 + Space.small, (from + to) / 2), size.width - box.width / 2 - Space.small)
+                let plate = CGRect(x: centre - box.width / 2 - 5, y: wave.minY + 3, width: box.width + 10, height: box.height + 4)
+                ctx.fill(Path(roundedRect: plate, cornerRadius: plate.height / 2), with: .color(Color(nsColor: .windowBackgroundColor).opacity(0.9)))
+                ctx.draw(label, at: CGPoint(x: plate.midX, y: plate.midY), anchor: .center)
+            }
+        }
+        for edge in [editor.start, editor.end] where editor.visible.contains(edge) {
+            let left = min(max(0, at(edge) - handle / 2), size.width - handle)
+            ctx.fill(Path(roundedRect: CGRect(x: left, y: wave.minY, width: handle, height: wave.height), cornerRadius: handle / 2), with: .color(.primary))
+        }
+        drawWords(ctx, size, top: wave.maxY + Space.small / 2)
+        let p = at(editor.position)
+        if p >= -1, p <= size.width + 1 {
+            ctx.fill(Path(CGRect(x: p - 0.75, y: 0, width: 1.5, height: size.height)), with: .color(.red))
+            var head = Path()
+            head.move(to: CGPoint(x: p - 5, y: 0)); head.addLine(to: CGPoint(x: p + 5, y: 0)); head.addLine(to: CGPoint(x: p, y: 7)); head.closeSubpath()
+            ctx.fill(head, with: .color(.red))
+        }
+    }
+
+    /// A stretch that a suggestion takes out: a wash of colour between two edges, and hatched once it is cut, so that
+    /// the two are told apart by more than colour.
+    static func band(_ ctx: GraphicsContext, _ rect: CGRect, cut: Bool, strong: Bool = false) {
+        let color: Color = cut ? .gray : .orange
+        ctx.fill(Path(rect), with: .color(color.opacity(cut ? 0.3 : 0.22)))
+        if cut {
+            var hatch = Path()
+            var x = rect.minX - rect.height
+            while x < rect.maxX {
+                hatch.move(to: CGPoint(x: x, y: rect.maxY)); hatch.addLine(to: CGPoint(x: x + rect.height, y: rect.minY))
+                x += 6
+            }
+            var inside = ctx
+            inside.clip(to: Path(rect))
+            inside.stroke(hatch, with: .color(color.opacity(0.7)), lineWidth: 1)
+        }
+        let edge: CGFloat = strong ? 2 : 1
+        for x in [rect.minX, rect.maxX - edge] {
+            ctx.fill(Path(CGRect(x: x, y: rect.minY, width: edge, height: rect.height)), with: .color(color))
+        }
+    }
+
+    /// Times along the top, at a step that leaves the labels room.
+    private func drawRuler(_ ctx: GraphicsContext, _ size: CGSize, _ span: Double) {
+        let steps: [Double] = [0.1, 0.2, 0.5, 1, 2, 5, 10, 15, 30, 60, 120, 300, 600, 900, 1800, 3600]
+        let perPoint = span / Double(max(size.width, 1))
+        let step = steps.first { $0 / perPoint >= 84 } ?? 3600
+        var t = (editor.visible.lowerBound / step).rounded(.up) * step
+        while t <= editor.visible.upperBound {
+            let at = x(t, size.width)
+            ctx.fill(Path(CGRect(x: at, y: ruler - 5, width: 1, height: 5)), with: .style(.tertiary))
+            let label = ctx.resolve(Text(EpisodeEditor.time(t, tenths: step < 1)).font(.caption2).monospacedDigit().foregroundStyle(.secondary))
+            if at + 4 + label.measure(in: size).width < size.width { ctx.draw(label, at: CGPoint(x: at + 4, y: ruler / 2), anchor: .leading) }
+            t += step
+        }
+    }
+
+    /// The transcribed words at their times, in two rows so that neighbours have room. The ones a suggestion takes
+    /// out are struck through; a dotted line marks a word the recognizer was unsure of.
+    private func drawWords(_ ctx: GraphicsContext, _ size: CGSize, top: CGFloat) {
+        let all = editor.words
+        guard editor.wordsFit, !all.isEmpty else { return }
+        let first = all.partitioningIndex { $0.end >= editor.visible.lowerBound }
+        var free: [CGFloat] = [-.infinity, -.infinity]   // where each row's last word ends
+        for w in all[first...] {
+            if w.start > editor.visible.upperBound { break }
+            let middle = (w.start + w.end) / 2
+            let gone = editor.suggestions.contains { editor.range(of: $0).contains(middle) }
+            var text = Text(w.text).font(.caption).foregroundStyle(gone ? .secondary : .primary)
+            if gone { text = text.strikethrough() }
+            if let sure = w.confidence, sure < EpisodeEditor.unsure { text = text.underline(pattern: .dot) }
+            let label = ctx.resolve(text)
+            let from = x(w.start, size.width), width = label.measure(in: size).width
+            ctx.fill(Path(CGRect(x: from, y: top - 3, width: 1, height: 3)), with: .style(.tertiary))
+            guard let row = free.indices.first(where: { free[$0] + 4 <= from }) else { continue }
+            free[row] = from + width
+            ctx.draw(label, at: CGPoint(x: from, y: top + CGFloat(row) * wordRow), anchor: .topLeading)
+        }
+    }
 }
