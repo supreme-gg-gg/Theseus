@@ -365,7 +365,13 @@ extension Prompts {
 
         A participant asked you directly: "\(question)"
 
-        Answer it with exactly ONE card. Use kind "answer" unless another kind fits clearly better. If the question refers to something just said ("that", "what she said"), resolve it from the latest transcript lines. Research with web_search unless it is a pure definition or arithmetic. Then call show_cards.
+        Answer it with exactly ONE card. Use kind "answer" unless another kind fits clearly better. If the question refers to something just said ("that", "what she said"), resolve it from the latest transcript lines.
+
+        They are waiting, and a search makes them wait several times longer, so first decide whether you need one:
+        - Answer at once, without web_search, when you are certain of the whole answer: settled general knowledge (textbook science, how something works, what a word means, well-known history or geography), arithmetic, or what was said in this discussion. The rules about web_search results don't apply to such a card. Put only what you are certain of on it, and leave out any figure that the question doesn't ask for: a half-remembered number is how such a card goes wrong. Use confidence "high", verdict "n/a" and no sources.
+        - Search first when the answer may have changed or is recent (news, prices, records, who holds a post, the latest figures), when it rests on a particular study, statistic, date or quote you would have to look up, when experts disagree, or when they ask you to check what someone said. Search too whenever you have any doubt: a wrong answer is worse than a slow one.
+
+        Then call show_cards.
         """
     }
 

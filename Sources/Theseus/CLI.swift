@@ -382,7 +382,7 @@ final class RunRecorder {
         if session.cards.isEmpty { md += "_None._\n" }
         for c in session.cards {
             let line = cardLines[c.id].map { "L\($0)" } ?? "?"
-            md += "- **\(line) · \(c.origin == .direct ? "asked" : "noticed") · \(c.kind.rawValue) · \(c.verdict.rawValue) · \(c.confidence.rawValue)**: \(c.headline)\n"
+            md += "- **\(line) · \(c.origin == .direct ? "asked" : "noticed") · \(c.kind.rawValue) · \(c.verdict.rawValue) · \(c.unsearched == true ? "no search" : c.confidence.rawValue)**: \(c.headline)\n"
             if let q = c.question { md += "  - Question: \(q)\n" }
             md += "  - About: \(c.about)\n  - \(c.detail)\n"
             for s in c.sources { md += "  - [\(s.title)](\(s.url))\(s.fromSearch ? "" : " ⚠️ not from a search")\n" }

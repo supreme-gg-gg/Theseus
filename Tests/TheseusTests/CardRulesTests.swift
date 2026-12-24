@@ -53,6 +53,21 @@ final class CardRulesTests: XCTestCase {
         XCTAssertEqual(made.first?.confidence, .low)
     }
 
+    func testAnswerWithoutASearchSaysSo() {
+        func res(_ confidence: String, searches: Int = 0) -> ResearchResult {
+            var r = result([card(verdict: "n/a", confidence: confidence, sources: [], node: "c-rent")], searched: [])
+            r.usage.searches = searches
+            return r
+        }
+        let sure = cards(res("high"), .direct).cards.first
+        XCTAssertEqual(sure?.unsearched, true)
+        XCTAssertEqual(sure?.confidence, .low, "no source, so never confident")
+        XCTAssertNil(sure?.mapNodeId, "the map's badges mean researched")
+        XCTAssertNil(cards(res("medium"), .direct).cards.first?.unsearched, "not sure, so it's marked as not verified")
+        XCTAssertNil(cards(res("high", searches: 1), .direct).cards.first?.unsearched, "it searched and found no source")
+        XCTAssertEqual(cards(res("high"), .proactive).dropped, [.noSource], "unprompted cards are always researched")
+    }
+
     func testUnprompted_lowConfidence_isDropped() {
         XCTAssertEqual(cards(result([card(confidence: "low")]), .proactive).dropped, [.lowConfidence])
     }

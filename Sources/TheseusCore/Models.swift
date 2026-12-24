@@ -91,11 +91,15 @@ struct Card: Codable, Identifiable, Hashable {
     var latency: Double? = nil
     /// The transcript line it answers: the newest line triage saw, or the question's line.
     var line: Int? = nil
+    /// An answer Claude was sure of without searching the web, so it has no sources. nil on every other card.
+    var unsearched: Bool? = nil
 
     /// The card's header word on both apps: "You asked" for an answer, otherwise its kind.
     var originLabel: String { origin == .direct ? "You asked" : kind.title }
     /// Shown on low-confidence cards (only answers to questions can be low confidence).
     static let unverifiedNote = "Couldn't verify: treat with care"
+    /// Shown instead when it was general knowledge and nothing was looked up.
+    static let unsearchedNote = "Answered without a web search"
 }
 
 extension Array where Element == Card {

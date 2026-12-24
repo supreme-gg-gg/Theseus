@@ -67,13 +67,13 @@ The card rules in `Session.cards(from:…)` are the accuracy gate:
 
 - A source is kept only if that turn's web search returned it. A card left with no source is marked low confidence.
 - An unprompted card is dropped if it is low confidence, has no detail, or says "disputed" without high confidence. Only the card model writes one: if it declines, no other model steps in.
-- An answer to a direct question always shows, marked "Couldn't verify: treat with care" when confidence is low. If the search ran out before an answer, it shows "Couldn't finish this one".
+- An answer to a direct question always shows, marked "Couldn't verify: treat with care" when confidence is low, or "Answered without a web search" when it was general knowledge that Opus was sure of (`Card.unsearched`). If the search ran out before an answer, it shows "Couldn't finish this one".
 
 Whether a picked claim is checked at once depends on the level (`Proactivity.checksNow`). On Quiet, and on Balanced once its 3 checks per 10 minutes are used, it goes to the **Worth Checking** list instead; pressing **Check** there runs the same check through the same rules (`Session.checkListed`).
 
 A check's reply is limited to 3,000 tokens (`ClaudeClient.checkMaxTokens`). A normal one is under 1,000, but now and then one runs away until it hits the limit, and gives no card. Each Haiku step has its own limit for the same reason (`ReplyLimit`).
 
-Asked questions skip triage and use more searches (3 on the Mac, 2 on the phone). At most 2 run at once; the rest wait their turn.
+Asked questions skip triage. Opus answers settled general knowledge at once, without searching, and searches for anything else (up to 3 times on the Mac, 2 on the phone; `Prompts.directTask`). At most 2 run at once; the rest wait their turn.
 
 ## How the map keeps up
 

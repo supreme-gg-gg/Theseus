@@ -15,14 +15,23 @@ struct CardKicker: View {
     }
 }
 
-/// The low-confidence warning.
-struct UnverifiedLabel: View {
+/// How far to trust a card with no good source: a warning, or a quiet note when it was general knowledge.
+/// Nothing on other cards.
+struct TrustLabel: View {
+    let card: Card
     var body: some View {
-        Label { Text(Card.unverifiedNote) } icon: {
-            Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.orange)
+        if card.unsearched == true {
+            Label(Card.unsearchedNote, systemImage: "text.book.closed")
+                .labelStyle(.symbolAndText)
+                .font(.caption)
+                .foregroundStyle(.secondary)
+        } else if card.confidence == .low {
+            Label { Text(Card.unverifiedNote) } icon: {
+                Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.orange)
+            }
+            .labelStyle(.symbolAndText)
+            .font(.caption.weight(.semibold))
         }
-        .labelStyle(.symbolAndText)
-        .font(.caption.weight(.semibold))
     }
 }
 
