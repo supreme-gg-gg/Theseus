@@ -7,6 +7,7 @@ Theseus listens to a live discussion and works backstage: it checks claims as **
 | If you want to… | Read |
 |---|---|
 | Install and use the apps | [README](../README.md) |
+| Read how a feature works in detail (podcast mode so far) | [User guide](user-guide.md) |
 | See what is in this release, and what it can't do yet | [Release notes: v1.0](release-v1.0.md) |
 | Understand how it works, with diagrams | [Architecture](architecture.md) |
 | Know why the map and cards behave as they do, and the Mac and iPhone differences | [Design notes](design.md) |

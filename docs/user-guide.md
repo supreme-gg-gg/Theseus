@@ -1,0 +1,129 @@
+# Theseus user guide
+
+The detail behind the [README](../README.md): what each part of Theseus does, step by step. So far it covers podcast mode. Installing the apps and everyday use are in the README.
+
+## Podcast mode
+
+Podcast mode records a session on the Mac while Theseus listens, and afterwards makes the recording an episode you can upload: trimmed, at the loudness podcast apps expect, and with the false starts cut if you want. It is Mac only.
+
+Theseus is not an audio editor. It gets a recording ready to upload and leaves real editing to other apps, which can open the untouched original.
+
+![Export Episode: Suggest Edits finds six false starts, one join is played, three are cut and the episode is saved](images/podcast-mode-demo.gif)
+
+*Suggest Edits on a made-up interview of three and a half minutes. The search and the join are shown faster than they ran.*
+
+### Turn it on
+
+Open **Theseus → Settings… (⌘,)** and turn on **Podcast mode** under Podcast. Until then nothing about recording shows anywhere in the app.
+
+A recording takes about 0.5 GB of disk space per hour for each microphone.
+
+### Record
+
+With podcast mode on, **Listen** is called **Record**. Press it and talk: cards, the map and the transcript work as usual, and the microphone is saved as well.
+
+| What you see under the cards | What it means |
+|---|---|
+| Recording 12:34 | Audio is being saved. The time counts everything recorded in this session. |
+| Recording, but no sound (orange) | The microphone is silent. Check that the right one is chosen in Settings → Microphones. |
+| Not recording: … (red) | Audio is not being saved, with the reason. Theseus keeps trying. |
+
+Things worth knowing while you record:
+
+- **The recording comes first.** It does not depend on speech recognition or on Claude, so it carries on if either fails.
+- **It is saved as you go.** If the app crashes or the Mac loses power, what was said up to then is kept.
+- **Takes.** Pausing ends a take, and recording again starts a new one. So does continuing the session another day. If the microphone is unplugged, Theseus carries on with the Mac's default microphone in a new take. The takes are joined when you export, with a short fade where they meet.
+- **Several microphones.** With an audio interface, each person's microphone is kept on its own channel in the original. The exported episode mixes them into one.
+- **The app's own sounds are silent** while recording, so they don't end up in the episode.
+- **The Mac won't go to sleep by itself** while recording.
+- **Storage.** Recording won't start with less than 1 GB free. Theseus says so and tells you how to listen without recording.
+
+Press **End (⇧⌘E)** when you finish, as for any session.
+
+### Open Export Episode
+
+**Export Episode…** is in the **Session** menu, in the recap, and in the menu you get by right-clicking a recorded session in the sidebar. It is unavailable while that session is still recording: pause or end it first.
+
+The sheet first joins the takes into a working copy ("Preparing the recording…"). This takes about a second for half an hour of audio.
+
+### Listen and trim
+
+- **Play** (or the Space key) plays the episode as it will be saved, with your trim, loudness setting and cuts. The red line is the playhead.
+- **Click the waveform** to move the playhead there. If it is playing, it carries on from that point.
+- **Trim** by dragging the dark handle at either end of the waveform, or with the **Start** and **End** steppers, which move by half a second. What is outside the handles is left out of the episode.
+- The line on the right shows where the playhead is and the **episode length** as it stands.
+
+Changing the trim, the loudness switch or a cut stops playback. Press Play again to hear the result.
+
+### Even out loudness
+
+This switch is on to begin with. It turns loud moments down and sets the whole episode to −16 LUFS, the level podcast apps expect, so your episode is neither quieter nor louder than the others in someone's queue.
+
+The waveform shows the episode as it will sound, so switching this on and off shows what it does.
+
+It works on the episode as a whole. Someone who sits far from the microphone is not turned up on their own.
+
+### Suggest Edits
+
+Suggest Edits finds false starts: places where someone breaks off and starts the sentence again, or stumbles a sentence or two into a point and takes it again from the top.
+
+1. Press **Suggest Edits**. The recording is transcribed on your Mac, then the transcript is sent to Claude. Three and a half minutes took 14 seconds and 25 minutes took about 45 seconds in our tests.
+2. Each suggestion shows the words that would go, the words that follow ("Then: …"), where it is and how long it is. Suggested stretches are orange on the waveform.
+3. Press a suggestion's **play button** to hear the join: three seconds before the cut and three seconds after, with the cut made. Press it again to stop.
+4. Press **Cut** to take the stretch out. The words are struck through, the stretch turns grey on the waveform, and the episode length, playback and the exported file all follow. Press **Cut** again to put it back.
+
+Nothing is cut until you press Cut, one suggestion at a time. There is no "cut all".
+
+**What it suggests.** Only obvious restarts, between 2 and 60 words and at most 30 seconds long. Every suggestion is checked against the transcript before you see it: the words must be there, and the talk straight after must say them again.
+
+**What it leaves alone.** Filler words, pauses, repetition for emphasis, corrections of a fact or a word, tangents, and one person cutting in on another. These are part of the talk and are never suggested.
+
+**What it misses.** When it isn't sure, it suggests nothing, because cutting something good is worse than leaving a stumble in. So it misses some false starts, mostly short ones, and two runs on the same recording can differ by a few.
+
+**Listen before you cut.** A cut starts and ends in the quiet between words where there is any, and each join gets a short fade. Where people talk fast and the words run together, the edge comes from the speech recognizer's timing, which can be a syllable out. The play button lets you hear that before you decide.
+
+**You can't move an edge or add a cut of your own.** For that, use **Show Original in Finder** and an audio editor.
+
+**The messages you may see:**
+
+| Message | What to do |
+|---|---|
+| Add a Claude API key in Settings (⌘,) to use this. | Suggest Edits needs your key. Recording and exporting don't. |
+| No false starts found. | Nothing to do. The recording may still have some it wasn't sure of. |
+| Couldn't suggest edits: … | Press **Try Again**. Nothing was changed. |
+
+### Save the episode
+
+Press **Export…** and choose where to save. The episode is an M4A file (AAC, 160 kbit/s, 48 kHz), named after the session.
+
+A bar shows progress. If you cancel, no half-written file is left behind. When it is done, **Show in Finder** takes you to the file, and **Export Again…** saves another version, for example with a different trim.
+
+### What it costs
+
+Recording, trimming, loudness and exporting are free: they run on your Mac.
+
+Suggest Edits uses your Claude API key. It cost 4 cents for three and a half minutes and about 20 cents for 25 minutes in our tests. The suggestions and your cuts are saved with the session, so opening the sheet again does not ask Claude again. If you record more in that session, the old suggestions no longer fit: they are discarded and you can ask again.
+
+### What leaves your Mac
+
+- **The audio never leaves your Mac.** It is recorded, transcribed, trimmed and exported there.
+- **Suggest Edits sends a transcript of the recording to Claude**, and nothing else. It is sent when you press the button, not before.
+- **Sharing a session** with AirDrop sends the transcript, cards and map. It does not include the recording.
+
+### Where things are kept
+
+Each session is a folder in `~/Documents/Theseus Sessions/`. Its recording is in the `audio` folder inside:
+
+| File | What it is |
+|---|---|
+| `take-01.caf`, `take-02.caf`, … | The recording as it came from the microphone (24-bit, 48 kHz), one file per take. |
+| `suggested-edits.json` | The suggestions and which ones you cut. |
+
+**The original is never changed.** Trimming, loudness and cuts apply only to the exported copy. **Show Original in Finder** opens this folder, so you can edit the takes in another app such as Audacity.
+
+### Limits
+
+- Mac only. The iPhone app does not record, and a session sent from the iPhone has no recording to export.
+- English only, like the rest of Theseus.
+- The episode is one mixed track. Separate tracks per person are only in the original.
+- Suggest Edits finds false starts and nothing else: it does not remove filler words, shorten pauses or reduce noise.

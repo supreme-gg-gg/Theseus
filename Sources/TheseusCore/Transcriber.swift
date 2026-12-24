@@ -14,6 +14,14 @@ struct TimedUtterance: Sendable, Codable {
     var end: Double
 }
 
+/// One spoken word of an audio file and where the recognizer heard it. The times run on from word to word, pauses
+/// included, and can be a fifth of a second out: enough to find the place, not to cut at.
+struct TimedWord: Sendable, Codable, Equatable {
+    var text: String    // with its punctuation
+    var start: Double   // seconds into the recording
+    var end: Double
+}
+
 /// Tells a microphone that hears talk but gets no words out of it from one that is simply in a quiet room.
 struct UnheardSound {
     static let speechLevel: Float = 0.35
@@ -679,25 +687,73 @@ final class Transcriber: ObservableObject {
 
     /// Transcribe a whole recording, faster than real time. Each finalized phrase becomes one utterance.
     nonisolated static func transcribeFile(_ url: URL) async throws -> [TimedUtterance] {
+        merge(try await phrases(in: url).compactMap { p in
+            let text = String(p.text.characters).trimmingCharacters(in: .whitespacesAndNewlines)
+            return text.isEmpty ? nil : TimedUtterance(text: text, start: p.start, end: p.end)
+        })
+    }
+
+    /// The same, word by word, for finding places in the audio. `progress` goes from 0 to 1.
+    nonisolated static func transcribeWords(_ url: URL, progress: @escaping @Sendable (Double) -> Void = { _ in }) async throws -> [TimedWord] {
+        try await phrases(in: url, progress: progress).flatMap { words(of: $0.text, from: $0.start, to: $0.end) }
+    }
+
+    /// The words of a finalized phrase with their times. A stretch of text that has one time for several words shares it
+    /// out by their length; one without a time takes what is left between its neighbours.
+    nonisolated static func words(of text: AttributedString, from: Double, to: Double) -> [TimedWord] {
+        var out: [TimedWord] = []
+        var at = from, joined = false   // `joined`: the text so far ends in the middle of a word
+        for run in text.runs {
+            let part = String(text[run.range].characters)
+            let range = run.audioTimeRange.flatMap { $0.start.isNumeric && $0.end.isNumeric ? $0 : nil }
+            let start = max(at, range?.start.seconds ?? at), end = max(start, range?.end.seconds ?? start)
+            let pieces = part.split(whereSeparator: \.isWhitespace)
+            let letters = Double(max(1, pieces.reduce(0) { $0 + $1.count }))
+            var t = start
+            for (i, piece) in pieces.enumerated() {
+                let until = t + (end - start) * Double(piece.count) / letters
+                if i == 0, joined, part.first?.isWhitespace == false, !out.isEmpty {
+                    out[out.count - 1].text += piece
+                    out[out.count - 1].end = max(out[out.count - 1].end, until)
+                } else {
+                    out.append(TimedWord(text: String(piece), start: t, end: until))
+                }
+                t = until
+            }
+            if let last = part.last { joined = !last.isWhitespace && !out.isEmpty }
+            at = end
+        }
+        if let last = out.last, last.end > to { out[out.count - 1].end = max(last.start, to) }
+        return out
+    }
+
+    /// The finalized phrases of a recording as the recognizer gives them.
+    nonisolated private static func phrases(in url: URL, progress: @escaping @Sendable (Double) -> Void = { _ in }) async throws
+        -> [(text: AttributedString, start: Double, end: Double)] {
         let module = try await makeModule(live: false)
         let file = try AVAudioFile(forReading: url)
+        let length = max(1, Double(file.length) / file.processingFormat.sampleRate)
         let analyzer = SpeechAnalyzer(modules: [module])
         try? await analyzer.setContext(context())
-        let collector = Task { () -> [TimedUtterance] in
-            var out: [TimedUtterance] = []
+        let collector = Task { () -> [(text: AttributedString, start: Double, end: Double)] in
+            var out: [(text: AttributedString, start: Double, end: Double)] = []
             for try await r in module.results where r.isFinal {
-                let text = String(r.text.characters).trimmingCharacters(in: .whitespacesAndNewlines)
-                guard !text.isEmpty else { continue }
-                out.append(TimedUtterance(text: text, start: r.range.start.seconds, end: r.range.end.seconds))
+                out.append((r.text, r.range.start.seconds, r.range.end.seconds))
+                progress(min(1, r.range.end.seconds / length))
             }
             return out
         }
-        if let last = try await analyzer.analyzeSequence(from: file) {
-            try await analyzer.finalizeAndFinish(through: last)
-        } else {
-            await analyzer.cancelAndFinishNow()
+        return try await withTaskCancellationHandler {
+            if let last = try await analyzer.analyzeSequence(from: file) {
+                try await analyzer.finalizeAndFinish(through: last)
+            } else {
+                await analyzer.cancelAndFinishNow()
+            }
+            return try await collector.value
+        } onCancel: {
+            // Whoever asked has gone (the Export Episode sheet was closed mid-search): don't listen to the rest.
+            Task { await analyzer.cancelAndFinishNow() }
         }
-        return merge(try await collector.value)
     }
 
     /// The analyzer finalizes roughly sentence by sentence. Join sentences spoken without a real

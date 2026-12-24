@@ -32,7 +32,7 @@ You choose the "effort level" of Theseus. The map runs on every level, and you c
 | **Balanced** (default) | Checks up to 3 claims in any 10 minutes and lists the rest. |
 | **Eager** (Mac only) | Checks nearly every claim and adds reasoning notes. |
 
-**Podcast mode** (Mac only, off by default) also records the session's audio, so you can export it as an episode afterwards.
+**Podcast mode** (Mac only, off by default) also records the session's audio, so you can export it as an episode afterwards: trimmed, set to the loudness podcast apps expect, and with the false starts cut if you want. See [Podcast mode](#podcast-mode).
 
 ## Download
 
@@ -84,9 +84,25 @@ Keep the phone unlocked during a chat. With the screen locked it keeps transcrib
 | **Recap (⌘R)** | One screen per session: the central question, each topic with what was agreed, contested and open, and every checked claim. **Copy as Markdown** for notes. |
 | **Past sessions** | The sidebar lists them by day. Search, click to reopen, right-click to rename or delete. |
 | **Share** | In the recap, the Session menu, or by right-clicking a session: AirDrop the whole session to your iPhone or another Mac and continue it there. |
-| **Podcast mode** | Off by default; turn it on in Settings. **Listen** becomes **Record**, and each session's audio is saved on your Mac. Afterwards, **Export Episode…** lets you listen back, trim the start and end, even out the loudness, and save an M4A file to upload. The original recording is never changed. |
+| **Podcast mode** | Off by default; turn it on in Settings. **Listen** becomes **Record**, and each session's audio is saved on your Mac to export as an episode. See [Podcast mode](#podcast-mode). |
 
 Sessions are stored in `~/Documents/Theseus Sessions/`. Relaunching within 30 minutes of the last line carries on the same session. Otherwise a new one starts, and pressing Listen on a past session continues it.
+
+## Podcast mode
+
+Podcast mode (Mac only, off until you turn it on in Settings) records a session and makes it an episode you can upload.
+
+- **Record:** **Listen** becomes **Record**, and the audio is saved on your Mac beside the session's cards and map.
+- **Export Episode…:** listen back, trim the start and end, and save an M4A file at the loudness podcast apps expect.
+- **Suggest Edits:** finds false starts. Play each join, then press **Cut** to take it out, or leave it in.
+- **Private:** the audio never leaves your Mac. Suggest Edits sends only a transcript to Claude.
+- **Safe:** the original recording is never changed.
+
+![Export Episode: Suggest Edits finds six false starts, one join is played, three are cut and the episode is saved](docs/images/podcast-mode-demo.gif)
+
+*Suggest Edits on a made-up interview of three and a half minutes. It finds six false starts; one join is played, three are cut, and the episode is saved. The search and the join are shown faster than they ran.*
+
+The details are in the [user guide](docs/user-guide.md#podcast-mode).
 
 ## Using it on the iPhone
 
@@ -103,7 +119,7 @@ Chats are stored in the app's Documents folder (visible in the Files app).
 
 ## Privacy
 
-- **Audio** is never sent to Claude. It isn't stored unless you turn on podcast mode on the Mac, which keeps recordings in the session's folder on that Mac. Sharing a session doesn't include them.
+- **Audio** is never sent to Claude. It isn't stored unless you turn on podcast mode on the Mac, which keeps recordings in the session's folder on that Mac. Sharing a session doesn't include them. Suggest Edits transcribes a recording on the Mac and sends only the transcript.
 - **The transcript** is sent to Claude with each request. Transcripts are saved as plain text files: on the iPhone they show in the Files app and go into device backups.
 - **Notifications:** on the iPhone, a card's text shows in a notification when another app is in front.
 
@@ -114,6 +130,7 @@ Theseus uses your own Claude API key. Checking a claim on Claude Opus 5.5 is mos
 - **Quiet:** about $0.30 an hour, plus about 7 cents for each claim you check.
 - **Balanced:** about $1.50 an hour, measured on a 54-minute debate, plus the claims you check yourself. An hour that uses every check it is allowed comes to about $1.75.
 - **Eager (Mac):** about $2 to $3 an hour in a talk full of claims.
+- **Suggest Edits (podcast mode):** about $0.20 for a 25-minute recording, each time you press it.
 - **iPhone:** about $0.30 to $0.80 for a 20-minute chat. Unprompted cards stop at $2.50 in one chat; Ask and **Check** still work.
 
 ## Limits

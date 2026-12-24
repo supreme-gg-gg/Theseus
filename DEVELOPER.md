@@ -7,7 +7,7 @@ Everything goes through `make`. Run `make` alone to list the targets.
 | Command | What it does |
 |---|---|
 | `make build` | Compile (debug). The command-line tool is `.build/debug/Theseus`. |
-| `make test` | Offline unit tests (`Tests/TheseusTests`): card rules, map edits, wake phrase, caching layout, pricing, shared session files, and what happens when a call fails or the session ends first. Free: tests never get an API key, and a stand-in (`StandInClaude`) answers for Claude. |
+| `make test` | Offline unit tests (`Tests/TheseusTests`): card rules, map edits, wake phrase, caching layout, pricing, shared session files, podcast-mode export and suggested edits, and what happens when a call fails or the session ends first. Free: tests never get an API key, and a stand-in (`StandInClaude`) answers for Claude. |
 | `make app` / `make release` | Build `build/Theseus.app` (debug / optimised). |
 | `make run` | Build the app and open it. |
 | `make open RUN=runs/<dir>` | Open a command-line run in the app. |
@@ -32,12 +32,18 @@ App launch flags (after `open build/Theseus.app --args`):
 - `--record-frames <dir>` saves a PNG of the window as it looks on screen twice a second (no Screen Recording permission needed; the window is in the background, so its toolbar is greyed out), for scripted demo videos, tests and screenshots (an open sheet or Settings goes to `panel-1.png`). `-showTranscript YES` opens the transcript panel, and `-podcastMode YES` turns podcast mode on for that launch only.
 - With `--record-frames` the app counts as a **test launch** (`TestLaunch.swift`): it stays in the background without taking focus, doesn't offer to reopen windows, quits cleanly on `kill <pid>` (forced after 5 s if it is stuck), and writes a crash to `<dir>/crash.txt` and exits instead of showing "Theseus quit unexpectedly". Use it for every scripted launch, and check for `crash.txt` afterwards.
 - `--show recap|outline|export|settings|ask|researching` opens that on launch (`researching` shows a card on its way, without a call), and `--appearance light|dark` sets the look, for screenshots.
+- `--export-steps "<steps>"` (with `--record-frames` and `--show export`) works the Export Episode sheet without clicks, one step after another, separated by commas: `suggest` (presses Suggest Edits and waits; this calls Claude), `cut:N`, `uncut:N` or `cut:all`, `play:N` or `play:all` (a suggestion's play button, with the sound written to `join-N.wav` instead of the speakers), `loudness:on|off`, `save:<path>` (exports), `shot:<name>` (copies the sheet to `shot-<name>.png`) and `wait:<seconds>`. What happened is written to `steps.txt`. While the screen is locked the frames are drawn by the app itself, so switches and glass can look different from the real window.
+  - To time the play buttons through the real output without anyone hearing it: `mute` (turns the output down by 80 dB, which is silence to a person and still a signal to measure), `press:play` or `press:N` (the play button, or suggestion N's), `sound` (waits for sound to reach the output and writes how long after the last press that was), `ended` (waits for it to stop by itself). Also `seek:<s>`, `trim-start:<s>`, `trim-end:<s>`, `suggest-start` (Suggest Edits without waiting), `save-start:<path>`, `close` and `state` (what the buttons show, the playhead, the trimmed ends, the episode length). `steps.txt` ends with the longest the main thread made anything wait; the twice-a-second screenshots themselves hold it for 0.2 to 0.4 s.
+  - **Run this after changing playback or loudness**, on a recording of 20 minutes or more with saved suggestions: `--export-steps "mute,press:1,sound,ended,cut:1,press:play,sound,press:play,loudness:off,press:play,sound"`. Every `sound` line should be under a second in a debug build and about 0.15 s in a release build. The unit tests use a few seconds of audio and can't show a press that waits for a whole episode to be worked out: that is how a play button that took 5 s to answer got through.
+  - A debug build (`make app`, `make run`) runs the audio arithmetic about ten times slower than a release build (`make app CONFIG=release`). Judge speed in a release build.
 - `--playback <run folder>` shows a saved run as if it were happening: its lines, cards and map edits arrive at their recorded times, and the "Discussing now" outline follows the talk (`--playback-speed N`, default 2). There are no API calls and no microphone. Use it with `--record-frames` for the README GIF, which is ten minutes of talk at 24 times its speed. Frames are saved opaque and the GIF uses no transparency, so it shows the same in every viewer; 64 colours and no dithering keep it under 5 MB:
 
   ```bash
   open -n build/Theseus.app --args --library /tmp/demo-lib --playback "$PWD/runs/<run>" --playback-speed 12 --appearance dark --record-frames /tmp/frames
   ffmpeg -framerate 4 -start_number 4 -t 24 -i /tmp/frames/f%05d.png -vf "format=rgb24,scale=960:-1:flags=lanczos,split[a][b];[a]palettegen=max_colors=64:reserve_transparent=0:stats_mode=full[p];[b][p]paletteuse=dither=none:diff_mode=rectangle" -gifflags -offsetting-transdiff docs/images/mac-demo.gif
   ```
+
+  `docs/images/podcast-mode-demo.gif` shows the Export Episode sheet on the made-up interview that `tools/make-edit-test.sh` makes (as `audio/take-01.caf` in a session folder with a `meta.json`), worked with `--export-steps`. A test launch keeps only the sheet's latest picture (`panel-1.png`) and draws it as a background window, so that GIF was made with a local change that numbered the sheet's pictures four times a second and drew the window as it is in front. It keeps only the part of each frame that changed (`-gifflags +offsetting-transdiff`), which is why 19 seconds fit in 1.6 MB.
 
 **Live audio test.** With [BlackHole](https://github.com/ExistentialAudio/BlackHole) installed, audio played into it reaches the app's real microphone path, with no speakers or room noise. On-device recognition holds up at 1.5x speed but garbles words at 2x.
 
@@ -122,6 +128,10 @@ make replay FILE=samples/external/shapiro-destiny-35min.txt OUT=runs/my-test ARG
 
 `.build/debug/Theseus episode <session folder> -o out.m4a` exports a podcast-mode recording as the app does, with `--start S`, `--end S` and `--as-recorded` (no levelling). It makes no API calls. To test recording without a microphone, launch the app with `-podcastMode YES --listen --input-file <audio>`.
 
+`.build/debug/Theseus suggest-edits <session folder or audio file>` runs Suggest Edits as the Export Episode sheet does: it transcribes on-device, sends the transcript to Claude, checks the answers and prints each suggestion (time, length, the words to cut, the words after) with the ones the rules dropped and the cost, about $0.20 for 25 minutes. `-o out.m4a` writes the episode with every suggestion cut, to listen to or to transcribe again. `--save-words FILE` and `--words FILE` save and reuse the timed transcript, `--no-call --transcript FILE` stops before the call and writes the text Claude would see (free), and `--json FILE` saves the suggestions. Nothing in a session folder is changed.
+
+To test it on a recording with known answers, `tools/make-edit-test.sh` reads `samples/edit-test.txt` aloud with two of the Mac's voices (free, needs `sox`), and `samples/reference/edit-test.md` lists the six planted false starts and the decoys that must stay. Then transcribe the `-o` file again and read the joins: a count of suggestions doesn't show a cut that leaves a word behind. On real talk, read every suggestion against the transcript.
+
 The run report also gives the median card latency: seconds from the end of the oldest line the look hadn't read yet to the card, so the longest the claim can have waited. (Before December 22 it counted from the newest line, which left out the wait for the look.) Step mode leaves out the time the calls take; use `--speed` or a live run for the real figure.
 
 Replay options (pass through `ARGS`): `--model` (research), `--map-model`, `--proactivity off|quiet|balanced|eager`, `--outline FILE`, `--date YYYY-MM-DD` (when the talk took place, for an old clip), `--lines A-B`, `--no-map`, `--map-step one|two` (the live map step in one call or two; the default is two with `--profile mac` and one with `--profile short`), `--reasoning on|off` (notes also need `--proactivity eager`), `--card-search cheap|card` (who searches for unprompted cards), `--speed N`, `--quiet`. The exit code is 0 when every call succeeded and 3 when any failed.
@@ -142,6 +152,7 @@ In the app, **Developer → Open Run Folder… (⇧⌘O)** or `make open RUN=…
 ### Test inputs
 
 - `samples/sample-discussion.txt`: a short, sprawling made-up debate with hedged claims, two "Hey Theseus" questions (one needs a search, one is general knowledge), a tangent and an off-track break.
+- `samples/edit-test.txt`: a made-up interview with six planted false starts among things that must not be cut (emphasis, a corrected year, a tangent, a long pause, an echo); `tools/make-edit-test.sh` turns it into audio, and the answer key is `samples/reference/edit-test.md`.
 - `samples/reasoning-test.txt`: a made-up 5-minute debate with five planted reasoning problems among ordinary disagreement; the answer key is `samples/reference/reasoning-test.md`. Notes only show on Eager: `make replay FILE=samples/reasoning-test.txt ARGS="--proactivity eager"`.
 - `tools/make-replay.py` turns a public transcript page into a replay file (one utterance per line, speaker names dropped, long turns split as the live recogniser would). Output goes to `samples/external/`, which is gitignored because the transcripts belong to their publishers.
 
@@ -193,7 +204,7 @@ The map and card design is in [docs/design.md](docs/design.md).
 | `ClaudeClient.swift` | Claude HTTP client: search, cards, JSON output, caching, retries, credentials. |
 | `Transcriber.swift` | Mic and audio files through SpeechAnalyzer, one recognizer per mic channel, utterance and sentence splitting, audio replay. |
 | `Speakers.swift` | On-device speaker labels for a shared mic (FluidAudio Sortformer). |
-| `CLI.swift`, `MapScore.swift` | `replay`, `transcribe`, `episode` and `score` commands. |
+| `CLI.swift`, `MapScore.swift` | `replay`, `transcribe`, `episode`, `suggest-edits` and `score` commands. |
 | `Recap.swift` | Session list entries and the recap. |
 | `SessionFile.swift` | The `.theseus` file that moves a session between devices: format, export, and saving a received one. |
 | `Shared.swift` | Keychain, `.env`-style replay text parsing and small helpers. |
@@ -204,8 +215,9 @@ The map and card design is in [docs/design.md](docs/design.md).
 | `RootView.swift`, `CardsView.swift`, `TranscriptPanel.swift`, `TheseusApp.swift` | Window, toolbar, cards, transcript, Settings, menus. |
 | `TestLaunch.swift` | How the app behaves when a script runs it (`--record-frames`). |
 | `EpisodeRecorder.swift`, `MicrophoneTap.swift` | Podcast mode: saves the microphone to the session's `audio/` folder, apart from `Transcriber`. It reads the device through Core Audio, because a second `AVAudioEngine` beside the transcriber's keeps being stopped. |
-| `EpisodeSource.swift`, `EpisodeLoudness.swift` | Joins the takes, evens out the loudness (−16 LUFS, as podcast apps expect) and writes the M4A. |
-| `EpisodeEditor.swift`, `EpisodeExportView.swift` | The Export Episode sheet: playback, trimming, saving. |
+| `EpisodeSource.swift`, `EpisodeLoudness.swift` | Joins the takes, steps over the stretches that are cut, evens out the loudness of what is left (−16 LUFS, as podcast apps expect) and writes the M4A. |
+| `EpisodeEdits.swift` | Suggest Edits: the prompt and schema (`EditFinder`), the rules that check each answer against the transcript (`EditRules`), where a cut's edges go (`EpisodeQuiet`), and the file that keeps suggestions with the session. **Tunables are at the top of `EditRules` and `EpisodeQuiet`.** |
+| `EpisodeEditor.swift`, `EpisodeExportView.swift` | The Export Episode sheet: playback, trimming, suggested edits, saving. |
 | `Support.swift` | The Mac's global hotkey. |
 | `Tests/TheseusTests/` | Offline unit tests (`make test`). |
 
