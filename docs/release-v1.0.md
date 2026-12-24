@@ -1,16 +1,14 @@
 # Theseus v1.0
 
-> Sing to me, Muse, of the talk that goes wandering, turn after turning,\
-> deep in the maze where a claim, half remembered, comes bellowing at us,\
-> bull-headed, sure of itself, and with nobody there who can check it.\
-> Many went in with a question, and few could say afterwards whither.\
-> Theseus sits at the table, and quietly pays out the thread there:\
-> topic by topic it winds, every fork of the argument charted.\
-> When the beast roars out a number, it asks where the number was born, and\
-> comes back with sources in hand; if it cannot be certain, it says so.\
-> Call it by name and it answers; stay silent, and still it will listen.\
-> So, when the evening is over, and someone asks, "How did we get here?"\
-> follow the thread to the door. You will find every turning is on it.
+> Sing, O Muse, of the podcast, and the rage of two friends at one table,\
+> who set out at dusk with one topic, and by midnight had wandered through forty,\
+> past the Cape of the Half-Remembered Statistic, where many have foundered,\
+> and the isle where a man says "quick question," and no one sails home for an hour.
+>
+> Then up rose Theseus, keeper of thread, slayer of "I read somewhere,"\
+> and spoke winged words: "My friends, that number is wrong. Here's the source for it."\
+> They wept, and they cut that part out, and when Dawn came, the rosy-fingered,\
+> she found them still at the table, and not even done with the intro.
 
 ---
 

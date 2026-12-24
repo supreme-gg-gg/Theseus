@@ -77,3 +77,9 @@ More on [privacy](docs/user-guide.md#privacy), [cost](docs/user-guide.md#cost) a
 - [Release notes for v1.0](docs/release-v1.0.md)
 - [How it works](docs/architecture.md), with diagrams, and the [design notes](docs/design.md).
 - [DEVELOPER.md](DEVELOPER.md): build, test and change the code. Coding agents start with [AGENTS.md](AGENTS.md).
+
+## About the name
+
+"Not without Theseus" is [an old Greek saying](https://lexundria.com/plut_thes/29/prr) about a hero who kept turning up to help in other people's adventures. It suits a good discussion too: someone has to check the facts and keep things moving.
+
+Then there's the [Ship of Theseus](https://lexundria.com/plut_thes/23/prr), whose planks were replaced one by one until philosophers couldn't agree whether it was still the same ship. Theseus checks your claims, picks at your reasoning and answers your questions, and each time your idea gets a new plank. By the end of the night, is it still your idea? Your friend's? The AI's? Theseus can check a lot of things, but not that one.
