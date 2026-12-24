@@ -32,10 +32,10 @@ final class PatternTests: XCTestCase {
         XCTAssertNil(wake("Okay thesis number two is about housing."))
         XCTAssertNil(wake("hi these us folks"))
         XCTAssertNil(wake("They read Theseus in school."))
-        XCTAssertNil(wake("My sis went to Waterloo."))
-        XCTAssertNil(wake("Are you still listening, CCS?"))
+        XCTAssertNil(wake("My sis went to Lisbon."))
+        XCTAssertNil(wake("Did anyone hear that, CCS?"))
         XCTAssertNil(wake("Hey, this is a good point."))
-        XCTAssertNil(wake("Hey, CS majors earn more."))
+        XCTAssertNil(wake("Hey, CS homework is hard."))
         XCTAssertNil(wake("They say sister schools help."))
     }
 
@@ -315,12 +315,12 @@ final class MapTests: XCTestCase {
     }
 
     func testMapStepsSeeEveryCard() {
-        let cards = [card("About 6.5–7 hours", origin: .direct, question: "How long do students sleep?"),
-                     card("Pay is $19–51 an hour"), card("Caps cut supply", verdict: .supported)]
+        let cards = [card("About 2,850–2,860 km", origin: .direct, question: "How long is the Danube?"),
+                     card("Tickets cost $12–30 each"), card("Caps cut supply", verdict: .supported)]
         for task in [Prompts.mapTask(previous: rentMap, cards: cards, lastLine: 5),
                      Prompts.mapMergeTask(map: rentMap, topic: "t-rent", lines: "L4 hi", cards: cards)] {
-            XCTAssertTrue(task.contains(#"L4: asked "How long do students sleep?" -> About 6.5–7 hours"#))
-            XCTAssertTrue(task.contains("Pay is $19–51 an hour (about: caps)"))
+            XCTAssertTrue(task.contains(#"L4: asked "How long is the Danube?" -> About 2,850–2,860 km"#))
+            XCTAssertTrue(task.contains("Tickets cost $12–30 each (about: caps)"))
             XCTAssertTrue(task.contains("Caps cut supply (about: caps; verdict supported)"))
         }
     }
