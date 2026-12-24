@@ -24,6 +24,6 @@ Theseus listens to a live discussion and works backstage: it checks claims as **
 
 ## Three rules that shape everything
 
-- **No wrong cards.** A card cites only sources from that turn's web search. When the evidence is weak, Theseus says so or shows no card at all.
+- **Card accuracy comes first.** It is the top quality goal, not a hard requirement: in a long discussion of 30 to 40 cards, one or two wrong ones is acceptable, and any trade against speed or cost is measured and justified. A card cites only sources from that turn's web search. When the evidence is weak, Theseus says so or shows no card at all.
 - **Claude only.** Opus 5.5 writes the cards and Haiku 5.5 keeps the map, on both apps.
 - **Cheap enough to leave on.** On Balanced, the default, the Mac stays under about $2 an hour of talk. The phone stops unprompted cards at $2.50 a chat.
