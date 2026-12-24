@@ -6,8 +6,8 @@ Theseus listens to a live discussion and works backstage: it checks claims as **
 
 | If you want to… | Read |
 |---|---|
-| Install and use the apps | [README](../README.md) |
-| Read how a feature works in detail (podcast mode so far) | [User guide](user-guide.md) |
+| See what Theseus does | [README](../README.md) |
+| Install and use the apps | [User guide](user-guide.md) |
 | See what is in this release, and what it can't do yet | [Release notes: v1.0](release-v1.0.md) |
 | Understand how it works, with diagrams | [Architecture](architecture.md) |
 | Know why the map and cards behave as they do, and the Mac and iPhone differences | [Design notes](design.md) |
@@ -26,4 +26,4 @@ Theseus listens to a live discussion and works backstage: it checks claims as **
 
 - **No wrong cards.** A card cites only sources from that turn's web search. When the evidence is weak, Theseus says so or shows no card at all.
 - **Claude only.** Opus 5.5 writes the cards and Haiku 5.5 keeps the map, on both apps.
-- **Cheap enough to leave on.** The Mac stays under about $2 an hour of talk. The phone stops unprompted cards at $2.50 a chat.
+- **Cheap enough to leave on.** On Balanced, the default, the Mac stays under about $2 an hour of talk. The phone stops unprompted cards at $2.50 a chat.

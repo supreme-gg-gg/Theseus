@@ -1,6 +1,73 @@
 # Theseus user guide
 
-The detail behind the [README](../README.md): what each part of Theseus does, step by step. So far it covers podcast mode. Installing the apps and everyday use are in the README.
+Everything the Mac and iPhone apps do, and how to use it. For a quick look, start with the [README](../README.md).
+
+- [Set up the Mac app](#set-up-the-mac-app)
+- [Set up the iPhone app](#set-up-the-iphone-app)
+- [Card levels](#card-levels)
+- [Using the Mac app](#using-the-mac-app)
+- [Podcast mode](#podcast-mode)
+- [Using the iPhone app](#using-the-iphone-app)
+- [Privacy](#privacy)
+- [Cost](#cost)
+- [Known limits](#known-limits)
+
+## Set up the Mac app
+
+You need macOS 27 on Apple silicon and a Claude API key.
+
+1. **Install it.** Download `Theseus-<version>-mac.dmg` from the [Releases page](https://github.com/supreme-gg-gg/Theseus/releases/latest), open it and drag Theseus to Applications. If macOS says it can't check the app, see the release notes for the one-time step. To build it from source instead, install Xcode 27 or its Command Line Tools (`xcode-select --install`) and run `make run`.
+2. **Add your API key.** Open **Theseus → Settings… (⌘,)**, paste the key and click **Save and Test**. An `ant auth login` sign-in or `ANTHROPIC_API_KEY` in the environment also work.
+3. **Press Listen.** macOS asks for Microphone access the first time. Speech-to-text runs on your Mac, and the first run downloads Apple's English speech model.
+4. **Optionally paste an outline** with the **Outline** button. It sets the central question and makes the off-track judgement sharper.
+
+To try it without talking, turn on **Show developer tools** in Settings, then open **Developer → Replay Transcript File…** and pick `samples/sample-discussion.txt` from this repository.
+
+## Set up the iPhone app
+
+You need an iPhone on iOS 27 and a Claude API key. The app isn't on the App Store.
+
+1. **Install it** in one of two ways:
+   - **Sideload** `Theseus-<version>-iphone-unsigned.ipa` from the [Releases page](https://github.com/supreme-gg-gg/Theseus/releases/latest) with a tool such as AltStore, SideStore or Sideloadly, using your own Apple ID.
+   - **Build it** on a Mac with Xcode 27. Open `iOS/Theseus.xcodeproj`, pick your team under **Signing & Capabilities**, choose your iPhone and press Run. Later installs need only `make ios-device` with the phone on a cable. The first time, turn on **Developer Mode** on the phone (Settings → Privacy & Security).
+2. **Add your API key.** Open **Settings** in the app, paste your key and tap **Save and Test**. It stays in the phone's Keychain.
+3. **Tap Listen.** The first time, the app downloads Apple's speech model and the speaker-label model (a progress bar shows), and iOS asks for the microphone.
+
+Keep the phone unlocked during a chat. With the screen locked it keeps transcribing, but cards and the map wait until you unlock it. If you switch to another app, cards arrive as notifications.
+
+## Card levels
+
+The level sets how much Theseus checks on its own. The map runs on every level, and you can ask a question on any of them.
+
+| Level | What Theseus does on its own |
+|---|---|
+| **Off** | Nothing. It only answers what you ask. |
+| **Quiet** | Lists the claims worth checking. You press **Check** on the ones you want. |
+| **Balanced** (default) | Checks up to 3 claims in any 10 minutes and lists the rest. |
+| **Eager** (Mac only) | Checks nearly every claim and adds reasoning notes. |
+
+On the Mac, change it at any time in the menu beside **Cards**. On the iPhone, it's in Settings.
+
+## Using the Mac app
+
+### During a session
+
+- **Cards:** Theseus looks for checkable claims every 15 to 20 seconds while people talk. A card usually arrives 10 to 40 seconds after the claim, with a verdict (supported, mixed, disputed) and its sources. Hide a card you don't need; **All Cards** brings it back.
+- **Card frequency:** The menu beside **Cards** changes the [level](#card-levels) at any time. Claims that weren't checked are listed under **Worth Checking**; press **Check** on one to look it up.
+- **Ask Theseus:** Hold **⌃⌥Space** while you speak and let go to send, say "Hey Theseus, …", or type in the field under the cards (**⌘K**). A general knowledge question is answered at once, and the card says there was no web search; anything else is searched first.
+- **Map:** It builds itself as you talk. A new topic shows within about 15 seconds, and a point about half a minute after it is argued. A blue outline marks what is being discussed, and other topics fold to `+N`. Click a point for its summary, the line it came from and its card; a small symbol marks the points that have a card. Drag to pan, pinch to zoom, **Zoom to Fit** (⌘0).
+- **Reasoning notes:** On **Eager** only. A purple note beside the cards names the step that doesn't follow and quotes it, and the point gets a purple mark on the map. Dismiss any you don't find useful, or turn notes off in Settings.
+- **Microphones:** Settings → Microphones. With one shared microphone, voices are told apart on your Mac as Speaker 1, Speaker 2, … (up to 4). With an audio interface, each person's microphone is transcribed on its own. Click a name in the transcript to rename it.
+- **Status:** The line under the cards shows what the microphone is doing, and "Researching" or "Answering" while a card may be on its way.
+
+### Afterwards
+
+- **End (⇧⌘E):** Stops listening, tidies the map and shows the recap. Press it when you finish: quitting without it skips the final tidy. **Listen** continues the session later.
+- **Recap (⌘R):** One screen per session: the central question, each topic with what was agreed, contested and open, and every checked claim. **Copy as Markdown** for notes.
+- **Past sessions:** The sidebar lists them by day. Search, click to reopen, right-click to rename or delete.
+- **Share:** In the recap, the Session menu, or by right-clicking a session: AirDrop the whole session to your iPhone or another Mac and continue it there.
+
+Sessions are stored in `~/Documents/Theseus Sessions/`. Relaunching within 30 minutes of the last line carries on the same session. Otherwise a new one starts, and pressing Listen on a past session continues it.
 
 ## Podcast mode
 
@@ -127,3 +194,38 @@ Each session is a folder in `~/Documents/Theseus Sessions/`. Its recording is in
 - English only, like the rest of Theseus.
 - The episode is one mixed track. Separate tracks per person are only in the original.
 - Suggest Edits finds false starts and nothing else: it does not remove filler words, shorten pauses or reduce noise.
+
+## Using the iPhone app
+
+- **Live screen:** The current topic on top with its latest points (**Show All Points** opens the rest), cards newest first, then earlier topics. Cards stay on screen until the chat ends. **Pause** stops the microphone and the checking until **Resume**; **End** finishes the chat.
+- **Ask:** Hold the wide button while you speak and let go to send, say "Hey Theseus, …", or tap the keyboard button to type.
+- **Card frequency:** Choose Off, Quiet or Balanced in Settings. **4 to Check** beside **Cards** takes you to the claims that haven't been checked.
+- **Past chats:** Home lists them by day, with search. Each opens on its recap, with Map, Cards and Transcript tabs; tap a speaker to rename them.
+- **Share, Continue:** **Share Session** sends the whole chat to your Mac with AirDrop. **Continue This Chat** picks up any saved chat, including one sent from the Mac.
+- **Interruptions:** A call or Siri pauses listening; it resumes by itself, or tap **Resume**.
+
+Chats are stored in the app's Documents folder (visible in the Files app).
+
+## Privacy
+
+- **Audio** is never sent to Claude. It isn't stored unless you turn on podcast mode on the Mac, which keeps recordings in the session's folder on that Mac. Sharing a session doesn't include them. Suggest Edits transcribes a recording on the Mac and sends only the transcript.
+- **The transcript** is sent to Claude with each request. Transcripts are saved as plain text files: on the iPhone they show in the Files app and go into device backups.
+- **Notifications:** on the iPhone, a card's text shows in a notification when another app is in front.
+
+## Cost
+
+Theseus uses your own Claude API key. Checking a claim on Claude Opus 5.5 is most of the bill, at about 7 cents a claim, mostly for the web search results it reads. The map and the claim spotting run on Claude Haiku 5.5 and cost about 30 cents an hour together on the Mac.
+
+- **Quiet:** about $0.30 an hour, plus about 7 cents for each claim you check.
+- **Balanced:** about $1.50 an hour, measured on a 54-minute debate, plus the claims you check yourself. An hour that uses every check it is allowed comes to about $1.75.
+- **Eager (Mac):** about $2 to $3 an hour in a talk full of claims.
+- **Suggest Edits (podcast mode):** about $0.20 for a 25-minute recording, each time you press it.
+- **iPhone:** about $0.30 to $0.80 for a 20-minute chat. Unprompted cards stop at $2.50 in one chat; Ask and **Check** still work.
+
+## Known limits
+
+- **Speaker labels are approximate**, and speech recognition can mishear names and numbers.
+- **A verdict is the model's judgement.** Each card's links come from that card's own web search, but Theseus doesn't check that a page says what the card says. Open the sources for anything that matters.
+- **English only.**
+
+The full list is in the [design notes](design.md#known-limitations).

@@ -1,6 +1,6 @@
 # Notes for coding agents
 
-Theseus is a native SwiftUI Mac app (SwiftPM, macOS 27) and an iPhone app (`iOS/Theseus.xcodeproj`, iOS 27) that listen to a discussion and shows research cards and a live argument map. Read [README.md](README.md) for what it does, [DEVELOPER.md](DEVELOPER.md) for building, testing and the code layout, [docs/design.md](docs/design.md) for the map and card design, and [docs/architecture.md](docs/architecture.md) for diagrams of how the pieces fit.
+Theseus is a native SwiftUI Mac app (SwiftPM, macOS 27) and an iPhone app (`iOS/Theseus.xcodeproj`, iOS 27) that listen to a discussion and shows research cards and a live argument map. Read [README.md](README.md) for what it does, [docs/user-guide.md](docs/user-guide.md) for how each app is used, [DEVELOPER.md](DEVELOPER.md) for building, testing and the code layout, [docs/design.md](docs/design.md) for the map and card design, and [docs/architecture.md](docs/architecture.md) for diagrams of how the pieces fit.
 
 ## Workflow
 
@@ -17,7 +17,7 @@ Theseus is a native SwiftUI Mac app (SwiftPM, macOS 27) and an iPhone app (`iOS/
 ## Rules
 
 - **Claude only.** Research uses `claude-opus-5-5` on both apps (Sonnet lost the phone's A/B test on wrong cards); map, triage, merge and tidy use `claude-haiku-5-5`. Suggest Edits in podcast mode uses the research model. Don't add other providers.
-- **Cost ceiling:** Balanced costs about $1.20 per hour of talk with the map on, and $2 is the hard limit. Check `summary.md` cost after changes that add calls or searches.
+- **Cost ceiling:** Balanced costs about $1.50 per hour of talk with the map on, and $2 is the hard limit. Check `summary.md` cost after changes that add calls or searches.
 - **No wrong cards.** A card with no source from that turn's search must stay low confidence. Only an answer to a question may skip the search, when it is settled general knowledge, and its card says so. Prefer no card to a doubtful one.
 - **Saved sessions must stay readable.** A new field on anything saved with a session (`Models.swift`, `ReasoningNote`, `SessionSummary`) must be optional, not just have a default. Never edit the version 1 file in `testASessionSavedByVersion1StillOpens` to make it pass.
 - **Credentials:** the CLI reads `ANTHROPIC_API_KEY` from `./.env` or the environment and must never touch the Keychain (it triggers macOS prompts). Never commit `.env`, keys, `runs/` or `samples/external/`.
