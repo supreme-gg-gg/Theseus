@@ -63,19 +63,26 @@ final class EpisodeEditor: ObservableObject {
         }
     }
     /// The recording's words with their times, once it has been transcribed. They lie under the waveform.
-    @Published private(set) var words: [TimedWord] = [] {
-        didSet { wordStarts = quiet?.starts(of: words) ?? words.map(\.start) }
-    }
-    /// Where each word begins for a listener, which is where it is written under the waveform.
+    @Published private(set) var words: [TimedWord] = []
+    /// Where each word begins for a listener, which is where it is written under the waveform. One for each of `words`.
     private(set) var wordStarts: [Double] = []
+
+    /// Takes the recording's words, and works out off the main thread where each is heard: an hour has twelve
+    /// thousand of them.
+    private func take(_ heard: [TimedWord]) async {
+        let quiet = quiet
+        let starts = await Task.detached(priority: .userInitiated) { quiet?.starts(of: heard) ?? heard.map(\.start) }.value
+        wordStarts = starts
+        words = heard
+    }
 
     /// The middle of word `i` as it is heard: a stretch that holds it takes the word out.
     func middle(ofWord i: Int) -> Double {
         let from = wordStarts[i]
         return (from + (i + 1 < words.count ? max(from, wordStarts[i + 1]) : max(from, words[i].end))) / 2
     }
-    /// Where the recording is quiet. Worked out the first time it is needed.
-    private lazy var quiet: EpisodeQuiet? = source.map { EpisodeQuiet($0.levels) }
+    /// Where the recording is quiet, for placing words and edges. Worked out when the recording is opened.
+    private var quiet: EpisodeQuiet?
     /// Transcribing only to show the words, 0...1.
     @Published private(set) var hearingWords: Double?
 
@@ -147,7 +154,8 @@ final class EpisodeEditor: ObservableObject {
                 accepted = Set(saved.accepted).intersection(saved.suggestions.map(\.id))
                 finding = .found
             }
-            words = SavedWords.load(in: target.dir) ?? []
+            quiet = await Task.detached(priority: .userInitiated) { EpisodeQuiet(s.levels) }.value
+            await take(SavedWords.load(in: target.dir) ?? [])
             _ = await currentCut()
             await drawing?.value   // the sheet opens with its waveform drawn
             if !s.unreadable.isEmpty { problem = "Left out because it can’t be read: \(s.unreadable.joined(separator: ", "))" }
@@ -380,11 +388,12 @@ final class EpisodeEditor: ObservableObject {
             do {
                 let found = try await EditFinder.find(in: source, heard: heard, asking: asking)
                 guard !Task.isCancelled else { return }
+                await take(found.words)
+                guard !Task.isCancelled else { return }
                 let before = removed
                 suggestions = found.suggestions
                 accepted = []
                 focused = nil
-                words = found.words
                 finding = .found
                 SavedEdits(takes: SavedEdits.takes(in: dir), suggestions: found.suggestions, model: found.model, cost: found.usage.cost).save(in: dir)
                 SavedWords.save(found.words, in: dir)
@@ -415,7 +424,7 @@ final class EpisodeEditor: ObservableObject {
         finder = Task {
             defer { hearingWords = nil }
             guard let heardWords = try? await source.words(progress: heard), !Task.isCancelled else { return }
-            words = EditRules.tidied(heardWords)
+            await take(EditRules.tidied(heardWords))
             SavedWords.save(words, in: dir)
         }
     }
