@@ -184,9 +184,7 @@ struct CardView: View {
                     .font(.subheadline)
                     .fixedSize(horizontal: false, vertical: true)
             }
-            if card.confidence == .low {
-                UnverifiedLabel()
-            }
+            TrustLabel(card: card)
             HStack(alignment: .firstTextBaseline, spacing: Space.small) {
                 if let about = card.reLine {
                     Text(about).font(.caption).foregroundStyle(.secondary).lineLimit(2)

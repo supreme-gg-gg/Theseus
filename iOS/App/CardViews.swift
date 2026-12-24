@@ -15,7 +15,7 @@ struct PhoneCardView: View {
             if !card.detail.isEmpty {
                 Text(card.detail).font(.subheadline).foregroundStyle(.secondary).lineLimit(4)
             }
-            if card.confidence == .low { UnverifiedLabel() }
+            TrustLabel(card: card)
             if let about = card.reLine {
                 Text(about).font(.caption).foregroundStyle(.secondary).lineLimit(2)
             }
@@ -48,7 +48,7 @@ struct CardDetailView: View {
                         }
                         Text(card.headline).font(.title3.weight(.semibold))
                         Text(card.detail).font(.body)
-                        if card.confidence == .low { UnverifiedLabel() }
+                        TrustLabel(card: card)
                         if let about = card.reLine {
                             Text(about).font(.footnote).foregroundStyle(.secondary)
                         }
@@ -70,7 +70,7 @@ struct CardDetailView: View {
                     }
                 }
                 Section {
-                    LabeledContent("Confidence", value: card.confidence.rawValue.capitalized)
+                    if card.unsearched != true { LabeledContent("Confidence", value: card.confidence.rawValue.capitalized) }
                     LabeledContent("Time", value: card.createdAt.formatted(date: .omitted, time: .shortened))
                 }
             }

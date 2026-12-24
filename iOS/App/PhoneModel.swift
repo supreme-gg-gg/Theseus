@@ -418,7 +418,7 @@ final class PhoneModel: ObservableObject {
         } else {
             for c in new {
                 let content = UNMutableNotificationContent()
-                content.title = c.confidence == .low ? "Unverified: \(c.headline)" : c.headline
+                content.title = c.confidence == .low && c.unsearched != true ? "Unverified: \(c.headline)" : c.headline
                 content.body = c.detail
                 UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: c.id, content: content, trigger: nil))
             }

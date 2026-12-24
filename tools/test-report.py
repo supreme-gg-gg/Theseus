@@ -25,8 +25,12 @@ TARGETS = {
     "live_latency_median": 45,    # s from the oldest line the look hadn't read yet to its card (live runs)
     "live_words_median": 60,      # words per transcript line (live runs)
     "question_changes_per_10min": 1,
+    "easy_answer": 10,            # s to answer EASY_QUESTION, which needs no search
     "min_minutes_for_cost": 8,    # shorter talks are dominated by fixed costs; cost is not judged
 }
+
+# The general-knowledge question in samples/sample-discussion.txt. The other one there needs a search.
+EASY_QUESTION = "water boil"
 
 
 def read_json(p, default=None):
@@ -142,6 +146,19 @@ def checks(r):
     allowed = max(1, r["minutes"] / 10 * TARGETS["question_changes_per_10min"])
     add("Central question stays steady", len(r["q_changes"]) <= allowed,
         f"{len(r['q_changes'])} changes in {fmt_min(r['minutes'])} of talk")
+    asked = [c for c in r["cards"] if c.get("question")]
+    if not any(EASY_QUESTION in c["question"] for c in asked):
+        asked = []   # only the sample discussion has it
+    for c in asked:
+        call = next((k for k in r["calls"] if k["theseus.step"] == "ask" and k["theseus.line"] == c.get("line")), None)
+        if call is None:
+            continue
+        secs, searches = call["gen_ai.client.inference.duration"], call["theseus.searches"]
+        if EASY_QUESTION in c["question"]:
+            add(f"Easy question answered in {TARGETS['easy_answer']} s, without a search",
+                searches == 0 and secs <= TARGETS["easy_answer"], f"{secs:.0f} s, {searches} searches")
+        else:
+            add("Question about a figure is searched", searches > 0, f"{secs:.0f} s, {searches} searches")
     judged = r["judged"]
     if judged is None:
         add("No wrong cards (card judge)", None, "judge not run: python3 tools/judge-cards.py " + str(r["session"]))
@@ -192,7 +209,8 @@ def section(r):
     md += ["", f"Cards ({len(r['cards'])}):", ""]
     for c in r["cards"]:
         lat = f", {c['latency']:.0f} s" if c.get("latency") is not None and r["live"] else ""
-        md.append(f"- [{c.get('origin')}, {c.get('verdict')}, {c.get('confidence')}{lat}] {c.get('headline')}")
+        trust = "no search" if c.get("unsearched") else c.get("confidence")
+        md.append(f"- [{c.get('origin')}, {c.get('verdict')}, {trust}{lat}] {c.get('headline')}")
     if r["q_changes"]:
         md += ["", "Central question changes:", ""]
         md += [f"- L{l}: “{b}” → “{a}”" for l, b, a in r["q_changes"]]
