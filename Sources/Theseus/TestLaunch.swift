@@ -11,6 +11,28 @@ enum TestLaunch {
         return URL(fileURLWithPath: args[i + 1])
     }()
     static var isOn: Bool { framesDir != nil }
+    /// `--film-sheet 5` (with `--record-frames`): five pictures a second of the open sheet, for the demo GIF.
+    static var filmRate: Double? {
+        let args = CommandLine.arguments
+        guard isOn, let i = args.firstIndex(of: "--film-sheet"), i + 1 < args.count, let rate = Double(args[i + 1]), rate > 0 else { return nil }
+        return min(rate, 30)
+    }
+
+    /// Controls in this window look as they do in the front window, though the app stays in the background and never
+    /// takes the focus. Only once the window is on screen: before that AppKit relies on the real answers.
+    @MainActor static func drawInFront(_ window: NSWindow) {
+        guard !drawnInFront.contains(window.windowNumber) else { return }
+        drawnInFront.insert(window.windowNumber)
+        let own: AnyClass = type(of: window)
+        for name in ["isKeyWindow", "isMainWindow", "hasKeyAppearance", "hasMainAppearance", "_hasActiveAppearance", "_hasActiveControls"] {
+            let selector = NSSelectorFromString(name)
+            guard let method = class_getInstanceMethod(own, selector) else { continue }
+            let yes: @convention(block) (AnyObject) -> Bool = { _ in true }
+            class_replaceMethod(own, selector, imp_implementationWithBlock(yes), method_getTypeEncoding(method))
+        }
+        for note in [NSWindow.didBecomeKeyNotification, NSWindow.didBecomeMainNotification] { NotificationCenter.default.post(name: note, object: window) }
+    }
+    @MainActor private static var drawnInFront = Set<Int>()
 
     nonisolated(unsafe) private static var crashFile: Int32 = 2
     nonisolated(unsafe) private static var terminate: DispatchSourceSignal?
@@ -73,8 +95,11 @@ extension TestLaunch {
     ///   `step-start:±1`, `step-end:±1`: its word buttons. `edge-reset`: Reset to Suggested.
     /// - `zoom:in|out|all|focus` or `zoom:FACTOR`, `scroll:S`, `nudge:S` (the arrow keys), `words` (Show Words, and
     ///   waits for them), `sheet` (the sheet's size, and whether it can be resized).
+    /// - `chapters` (the Chapters… button, and waits for the list), `chapter-title:N=TITLE`, `chapter-remove:N`,
+    ///   `chapters-reset`, `chapters-save:PATH`, `chapters-cancel` and `chapters-close` (its buttons). Each writes the list to the log.
     /// - `loudness:on|off`, `wait:SECONDS`, `save:PATH` (Export, without the save panel).
-    /// - `shot:NAME`: keeps the sheet as it looks now as `shot-NAME.png` in the frames folder.
+    /// - `shot:NAME`: keeps the sheet as it looks now as `shot-NAME.png` in the frames folder, and a sheet over it as
+    ///   `shot-NAME-2.png`.
     /// - `mute`: from here on the play buttons use the real output, turned down by 80 dB so that nobody hears it.
     /// - `press:play` (or `key:space`): the play button, as a click presses it. `original:N`, `with-cut:N`:
     ///   suggestion N's two listen buttons.
@@ -168,6 +193,26 @@ extension TestLaunch {
                 editor.showWords()
                 while editor.hearingWords != nil { try? await Task.sleep(for: .milliseconds(200)) }
                 log.append(String(format: "words: %d in %.0f s", editor.words.count, Date().timeIntervalSince(began)))
+            case "chapters":
+                let began = Date()
+                editor.openChapters()
+                while editor.showsChapters, editor.chapters == nil, !editor.heardNothing { try? await Task.sleep(for: .milliseconds(100)) }
+                log.append(String(format: "chapters: %.1f s%@", Date().timeIntervalSince(began), listed(editor)))
+            case "chapter-title":
+                let change = value.split(separator: "=", maxSplits: 1).map(String.init)
+                if change.count == 2, let c = chapter(change[0], editor) { editor.setChapterTitle(c.id, change[1]) }
+                log.append("\(step)\(listed(editor))")
+            case "chapter-remove":
+                if let c = chapter(value, editor) { editor.removeChapter(c.id) }
+                log.append("\(step)\(listed(editor))")
+            case "chapters-reset":
+                editor.resetChapters()
+                log.append("\(step)\(listed(editor))")
+            case "chapters-save":
+                do { try editor.saveChapters(to: URL(fileURLWithPath: value)); log.append("\(step)") } catch { log.append("\(step): \(error.localizedDescription)") }
+            case "chapters-cancel", "chapters-close":
+                editor.closeChapters(keeping: parts[0] == "chapters-close")
+                log.append("\(step)\(listed(editor))")
             case "sheet":
                 for w in NSApp.windows where w.isSheet {
                     log.append(String(format: "sheet: %.0f x %.0f, %@", w.frame.width, w.frame.height, w.styleMask.contains(.resizable) ? "can be resized" : "fixed size"))
@@ -215,14 +260,28 @@ extension TestLaunch {
                 log.append("save: \(editor.phase) \(editor.problem ?? "")")
             case "shot":
                 try? await Task.sleep(for: .milliseconds(1500))   // the sheet is saved twice a second
-                let to = dir.appendingPathComponent("shot-\(value).png")
-                try? FileManager.default.removeItem(at: to)
-                try? FileManager.default.copyItem(at: dir.appendingPathComponent("panel-1.png"), to: to)
+                for n in 1...(NSApp.windows.filter { $0.isSheet && $0.isVisible }.count > 1 ? 2 : 1) {
+                    let to = dir.appendingPathComponent("shot-\(value)\(n == 1 ? "" : "-\(n)").png")
+                    try? FileManager.default.removeItem(at: to)
+                    try? FileManager.default.copyItem(at: dir.appendingPathComponent("panel-\(n).png"), to: to)
+                }
             default: log.append("unknown step: \(step)")
             }
         }
         log.append(String(format: "main thread: longest wait %.0f ms", stalls.longest * 1000))
         try? (log.joined(separator: "\n") + "\n").write(to: dir.appendingPathComponent("steps.txt"), atomically: true, encoding: .utf8)
+    }
+
+    @MainActor
+    private static func chapter(_ n: String, _ editor: EpisodeEditor) -> Chapter? {
+        guard let i = Int(n), let all = editor.chapters, all.indices.contains(i - 1) else { return nil }
+        return all[i - 1]
+    }
+
+    @MainActor
+    private static func listed(_ editor: EpisodeEditor) -> String {
+        guard let all = editor.chapters else { return ": no list\(editor.heardNothing ? ", nothing heard" : "")" }
+        return all.map { "\n  \(ChapterList.stamp($0.seconds)) \($0.title)" }.joined()
     }
 
     /// What the play buttons show now.

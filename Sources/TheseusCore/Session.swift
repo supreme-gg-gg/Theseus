@@ -982,7 +982,7 @@ final class Session: ObservableObject {
         map = map.applyingStep(dto, upTo: upTo) { dropped.append($0) }
         lastMapLine = upTo
         if upTo > from, let t = map.activeTopic { topicLines[t, default: []].append(contentsOf: (from + 1)...upTo) }
-        log(call, commitMap(before, source: "live", route: dto.route), dropped: dropped.map(\.rawValue))
+        log(call, commitMap(before, source: "live", route: dto.route, from: from + 1), dropped: dropped.map(\.rawValue))
         if reasoning, let f = dto.reasoning_flag { raise(f, newFrom: from + 1) }
     }
 
@@ -1016,7 +1016,7 @@ final class Session: ObservableObject {
             if t != before.activeTopic { visitFrom = start }
         }
         log(call, dto.route ?? "")
-        _ = commitMap(before, source: "where", route: dto.route)
+        _ = commitMap(before, source: "where", route: dto.route, from: start)
         if reasoning, let f = dto.reasoning_flag { raise(f, newFrom: from + 1) }
     }
 
@@ -1166,8 +1166,9 @@ final class Session: ObservableObject {
     }
 
     /// Save the map, log what changed (with the old values, so it can be undone), tell listeners.
+    /// `from`: the first of the lines just read that is on the active topic.
     /// Returns what changed in a few words, for the call log: "2 added, 1 changed, 0 folded".
-    private func commitMap(_ before: ArgumentMap, source: String, route: String?) -> String {
+    private func commitMap(_ before: ArgumentMap, source: String, route: String?, from: Int? = nil) -> String {
         let changes = ArgumentMap.changes(from: before, to: map)
         func count(_ kind: String) -> Int { changes.filter { $0["change"] as? String == kind }.count }
         let oldParent = Dictionary(before.nodes.map { ($0.id, $0.parent) }, uniquingKeysWith: { a, _ in a })
@@ -1178,6 +1179,7 @@ final class Session: ObservableObject {
             if let route {
                 entry["route"] = route; entry["active_topic"] = map.activeTopic ?? ""
                 entry["current"] = map.currentNodeId   // so playback can show where the talk was
+                if let from { entry["from_line"] = from }   // where a chapter would start
             }
             if let data = try? JSONSerialization.data(withJSONObject: entry),
                let line = String(data: data, encoding: .utf8) {

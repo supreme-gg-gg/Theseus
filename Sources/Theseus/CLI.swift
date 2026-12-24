@@ -8,6 +8,7 @@ import Foundation
 ///   theseus transcribe <recording> [-o out.txt] [--speakers]     audio file -> text replay file (one utterance per line; --speakers adds "Speaker n:" labels)
 ///   theseus episode <session folder> [-o episode.m4a]             a podcast-mode recording -> the episode, as Export Episode saves it
 ///   theseus suggest-edits <session folder | recording>           the false starts Suggest Edits would offer to cut
+///   theseus chapters <session folder>                            the episode's chapters, made from the map's topics
 ///
 /// Replay writes to --out (default: ./runs/<name>-<time>/):
 ///   events.jsonl   one JSON object per line, call, card and map update, in order
@@ -57,13 +58,23 @@ enum CLI {
           --save-words FILE     save the timed transcript; --transcript FILE saves the text as Claude sees it
           --no-call             stop before calling Claude (free)
           --env-file FILE       read the API key from FILE (default: ./.env if present)
+
+      theseus chapters <session-dir> [-o chapters.txt] [--start S] [--end S] [--no-cuts]
+          Prints the episode's chapters (time and title, one a line, for Apple Podcasts and Spotify), made from the map's
+          topics as the Export Episode sheet makes them: with the suggestions cut there left out, and the titles edited
+          there. Transcribes on-device unless the session has its words saved. No model calls. Nothing in the session
+          folder is changed.
+          --start S, --end S    the trimmed ends, in seconds of the recording
+          --no-cuts             for an episode with nothing cut out, as `theseus episode` exports it
+          --words FILE          use a timed transcript saved earlier; --save-words FILE saves it
+          --explain             also print where each topic starts in the recording and the words said there
     """
 
     /// Returns true if the arguments asked for a CLI command (and it ran); false to start the app.
     static func runIfRequested() -> Bool {
         let args = Array(CommandLine.arguments.dropFirst())
-        guard let cmd = args.first, ["replay", "transcribe", "score", "episode", "suggest-edits", "help", "--help", "-h"].contains(cmd) else { return false }
-        if !["replay", "transcribe", "score", "episode", "suggest-edits"].contains(cmd) { print(usage); exit(0) }
+        guard let cmd = args.first, ["replay", "transcribe", "score", "episode", "suggest-edits", "chapters", "help", "--help", "-h"].contains(cmd) else { return false }
+        if !["replay", "transcribe", "score", "episode", "suggest-edits", "chapters"].contains(cmd) { print(usage); exit(0) }
 
         NSApplication.shared.setActivationPolicy(.prohibited)
         Credentials.useKeychain = false   // key comes from .env / the environment; never prompt for Keychain access
@@ -75,6 +86,7 @@ enum CLI {
                 case "score": APIKeys.loadDotEnv(URL(fileURLWithPath: FileManager.default.currentDirectoryPath).appendingPathComponent(".env")); code = try await score(Array(args.dropFirst()))
                 case "episode": code = try await episode(Array(args.dropFirst()))
                 case "suggest-edits": code = try await suggestEdits(Array(args.dropFirst()))
+                case "chapters": code = try await chapters(Array(args.dropFirst()))
                 default: code = try await transcribe(Array(args.dropFirst()))
                 }
             } catch {
@@ -205,6 +217,49 @@ enum CLI {
             print(String(format: "%@: %.2f s recorded, %.2f s cut, %.2f s exported", f, source.seconds,
                          found.suggestions.reduce(0) { $0 + $1.seconds }, Double(cut.count) / EpisodeLevels.sampleRate))
         }
+        return 0
+    }
+
+    // MARK: chapters
+
+    @MainActor
+    static func chapters(_ args: [String]) async throws -> Int32 {
+        let o = try parse(args, switches: ["no-cuts", "explain"])
+        guard let path = o.positional.first else { print(usage); return 2 }
+        let dir = URL(fileURLWithPath: path)
+        func note(_ s: String) { FileHandle.standardError.write(Data((s + "\n").utf8)) }   // only the list goes to standard output
+        guard let topics = ChapterTopics(session: dir) else { note("This session’s map has no topics to make chapters from."); return 2 }
+        let source = try await EpisodeSource.load(session: dir)
+        for name in source.unreadable { note("Skipped \(name): it can't be read.") }
+        let words: [TimedWord]
+        if let f = o.value("words") {
+            words = EditRules.tidied(try JSONDecoder().decode([TimedWord].self, from: Data(contentsOf: URL(fileURLWithPath: f))))
+        } else if let saved = SavedWords.load(in: dir) {
+            words = saved
+        } else {
+            note("Transcribing \(fmtTime(source.seconds)) of audio on-device…")
+            words = EditRules.tidied(try await source.words())
+        }
+        if let f = o.value("save-words") { try JSONEncoder().encode(words).write(to: URL(fileURLWithPath: f)) }
+
+        let plan = topics.plan(words: words, quiet: EpisodeQuiet(source.levels))
+        let edits = o.switches.contains("no-cuts") ? nil : SavedEdits.load(in: dir)
+        let removed = edits?.suggestions.filter { edits?.accepted.contains($0.id) ?? false }.map(\.range) ?? []
+        let cut = source.cut(from: o.value("start").flatMap(Double.init) ?? 0, to: o.value("end").flatMap(Double.init) ?? source.seconds,
+                             removing: removed, evenLoudness: false)
+        let changed = SavedChapters.load(in: dir)
+        let list = plan.chapters(in: cut, titles: changed.titles, removed: changed.removed)
+        if o.switches.contains("explain") {
+            for p in plan.parts {
+                let at = words.partitioningIndex { ($0.start + $0.end) / 2 >= p.start }
+                note("L\(p.visit.from)-\(p.visit.to) \(plan.map.node(p.visit.topic)?.label ?? p.visit.topic)\n   \(EpisodeEditor.time(p.start)) in the recording: "
+                    + words[max(0, at - 8)..<at].map(\.text).joined(separator: " ") + " ▸ " + words[at...].prefix(14).map(\.text).joined(separator: " "))
+            }
+            for n in plan.unplaced { note("L\(n): the place in the recording isn’t clear, so it gets no chapter") }
+        }
+        print(ChapterList.text(list), terminator: "")
+        if let f = o.value("o") ?? o.value("out") { try ChapterList.text(list).write(toFile: f, atomically: true, encoding: .utf8) }
+        if list.count < ChapterList.fewest { note("Apple Podcasts and Spotify need at least \(ChapterList.fewest) chapters.") }
         return 0
     }
 

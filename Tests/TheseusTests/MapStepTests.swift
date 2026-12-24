@@ -79,6 +79,20 @@ final class MapStepTests: SessionTestCase {
         XCTAssertTrue(s.map.children(of: "t-tax").isEmpty)
     }
 
+    /// The log says from which line the talk was on a topic, also when it comes back to one: an episode's chapter
+    /// starts there.
+    func testTheLogSaysWhereEachVisitBegan() async throws {
+        let s = mapped()
+        await talk(s, "One")
+        route = #"{"route": "new", "new_topic_id": "t-tax", "new_topic_label": "Property tax", "from_line": 2, "current_node_id": ""}"#
+        await talk(s, "Two")
+        s.addUtterance("Last word on tax" + String(repeating: " and so on", count: 20), source: .replay)
+        route = #"{"route": "switch", "route_topic_id": "t-rent", "from_line": 4, "current_node_id": ""}"#
+        await talk(s, "Rent again")
+        let visits = try XCTUnwrap(ChapterTopics(session: dir)).visits
+        XCTAssertEqual(visits, [TopicVisit(topic: "t-rent", from: 1, to: 1), TopicVisit(topic: "t-tax", from: 2, to: 3), TopicVisit(topic: "t-rent", from: 4, to: 4)])
+    }
+
     func testAFailedReadIsTriedAgainWithTheSameLines() async throws {
         let s = mapped()
         await talk(s, "One")

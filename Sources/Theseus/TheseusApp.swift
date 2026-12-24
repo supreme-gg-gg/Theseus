@@ -594,13 +594,33 @@ final class AppModel: ObservableObject {
 /// Developer tool for scripted demos: snapshots the app's main window to numbered PNGs.
 @MainActor final class FrameRecorder {
     static let shared = FrameRecorder()
-    private var timer: Timer?
+    private var timer: Timer?, filmTimer: Timer?
     private var n = 0
+    /// Compressing a picture takes longer than taking it, and the film can't wait for that.
+    private let disk = DispatchQueue(label: "film")
 
     func start(dir: URL) {
         try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         timer = Timer.scheduledTimer(withTimeInterval: 0.5, repeats: true) { _ in
             MainActor.assumeIsolated { FrameRecorder.shared.snap(dir) }
+        }
+        if let rate = TestLaunch.filmRate { film(dir.appendingPathComponent("sheet"), rate: rate) }
+    }
+
+    /// `--film-sheet <pictures a second>`: pictures of the open sheet, each named with its milliseconds since the start
+    /// and drawn as it looks in front.
+    private func film(_ dir: URL, rate: Double) {
+        try? FileManager.default.removeItem(at: dir)
+        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        let began = Date()
+        filmTimer = Timer.scheduledTimer(withTimeInterval: 1 / rate, repeats: true) { _ in
+            MainActor.assumeIsolated {
+                guard let sheet = NSApp.windows.last(where: { $0.isSheet && $0.isVisible }) else { return }
+                TestLaunch.drawInFront(sheet)
+                guard let picture = FrameRecorder.shared.picture(sheet) else { return }
+                let to = dir.appendingPathComponent(String(format: "%08d.png", Int(Date().timeIntervalSince(began) * 1000)))
+                FrameRecorder.shared.disk.async { Self.write(picture, to: to) }
+            }
         }
     }
 
@@ -614,6 +634,10 @@ final class AppModel: ObservableObject {
     }
 
     private func save(_ window: NSWindow, to url: URL) {
+        if let flat = picture(window) { Self.write(flat, to: url) }
+    }
+
+    private func picture(_ window: NSWindow) -> CGImage? {
         // Corners, and vibrant areas in a cached display, come out see-through; flatten onto the window's
         // plain colour so every frame is opaque (a GIF made from them otherwise shows holes).
         // Always the window's own size: while Mission Control shrinks the window, the window server's picture shrinks
@@ -622,15 +646,17 @@ final class AppModel: ObservableObject {
         guard let cg = (screenIsLocked ? nil : composited(window)) ?? cached(window),
               let ctx = CGContext(data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: 0,
                                   space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue)
-        else { return }
+        else { return nil }
         let dark = window.effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
         ctx.setFillColor(CGColor(gray: dark ? 0.12 : 1, alpha: 1))
         let whole = CGRect(x: 0, y: 0, width: width, height: height)
         ctx.fill(whole)
         ctx.draw(cg, in: whole)
-        guard let flat = ctx.makeImage(),
-              let png = NSBitmapImageRep(cgImage: flat).representation(using: .png, properties: [:]) else { return }
-        try? png.write(to: url)
+        return ctx.makeImage()
+    }
+
+    nonisolated private static func write(_ picture: CGImage, to url: URL) {
+        try? NSBitmapImageRep(cgImage: picture).representation(using: .png, properties: [:])?.write(to: url)
     }
 
     /// While the screen is locked the window server's picture of a window is blank, so the views are drawn instead.
