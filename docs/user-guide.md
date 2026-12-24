@@ -75,9 +75,9 @@ Podcast mode records a session on the Mac while Theseus listens, and afterwards 
 
 Theseus is not an audio editor. It gets a recording ready to upload and leaves real editing to other apps, which can open the untouched original.
 
-![Export Episode: Suggest Edits finds six false starts, one join is played, three are cut and the episode is saved](images/podcast-mode-demo.gif)
+![The Export Episode sheet on a made-up interview. Suggest Edits finds six false starts. One is played as recorded and with the cut, adjusted and cut, and the episode is saved.](images/podcast-mode-demo.gif)
 
-*Suggest Edits on a made-up interview of three and a half minutes. The search and the join are shown faster than they ran.*
+*Suggest Edits on a made-up interview of three and a half minutes. It finds six false starts. The fourth is chosen and played as recorded, then with the cut. Its end is moved a word earlier and back, it is cut, and the episode is played across the cut and saved. The search and the listening are shown faster than they ran.*
 
 ### Turn it on
 
@@ -87,7 +87,7 @@ A recording takes about 0.5 GB of disk space per hour for each microphone.
 
 ### Record
 
-With podcast mode on, **Listen** is called **Record**. Press it and talk: cards, the map and the transcript work as usual, and the microphone is saved as well.
+While podcast mode is on, the toolbar button reads **Record**. Press it and talk. Cards, the map and the transcript work as usual, and the microphone is saved as well.
 
 | What you see under the cards | What it means |
 |---|---|
@@ -115,10 +115,11 @@ The sheet first joins the takes into a working copy ("Preparing the recording…
 
 ### Listen and trim
 
-- **Play** (or the Space key) plays the episode as it will be saved, with your trim, loudness setting and cuts. The red line is the playhead.
-- **Click the waveform** to move the playhead there. If it is playing, it carries on from that point.
+- **Play Episode** (or the Space key) plays the episode as it will be saved, with your trim, loudness setting and cuts, from the red playhead. The line beside the button says so, with how many sections are cut and how long the episode is. A section that is cut is grey and hatched on the waveform, and the playhead jumps over it.
+- **Click the waveform** to put the playhead there. The time beside the play button shows where it is to a tenth of a second. The **left and right arrow keys**, or the two arrow buttons, move it by a tenth of a second, and by a whole second with Shift. If the episode is playing, it carries on from the new place.
+- **Zoom** with the two magnifier buttons, by pinching, or by scrolling up and down on the waveform. Zooming in goes around the playhead. Scrolling sideways moves along the recording, and the view follows the playhead while it plays. **Whole Episode** shows everything again. The ruler along the top gives the time.
 - **Trim** by dragging the dark handle at either end of the waveform, or with the **Start** and **End** steppers, which move by half a second. What is outside the handles is left out of the episode.
-- The line on the right shows where the playhead is and the **episode length** as it stands.
+- The sheet can be made larger: drag its edge.
 
 Changing the trim, the loudness switch or a cut stops playback. Press Play again to hear the result.
 
@@ -135,21 +136,28 @@ It works on the episode as a whole. Someone who sits far from the microphone is 
 Suggest Edits finds false starts: places where someone breaks off and starts the sentence again, or stumbles a sentence or two into a point and takes it again from the top.
 
 1. Press **Suggest Edits**. The recording is transcribed on your Mac, then the transcript is sent to Claude. Three and a half minutes took 14 seconds and 25 minutes took about 45 seconds in our tests.
-2. Each suggestion shows the words that would go, the words that follow ("Then: …"), where it is and how long it is. Suggested stretches are orange on the waveform.
-3. Press a suggestion's **play button** to hear the join: three seconds before the cut and three seconds after, with the cut made. Press it again to stop.
-4. Press **Cut** to take the stretch out. The words are struck through, the stretch turns grey on the waveform, and the episode length, playback and the exported file all follow. Press **Cut** again to put it back.
+2. The suggestions are listed on the left. Each is a line of talk with the words that would go struck through, so you can read what stays around them. Under it are its number, whether it is **Suggested** or **Cut from the episode**, where it is and how long it is. On the waveform a suggested stretch is orange, and one that is cut is grey and hatched.
+3. Choose a suggestion by clicking it, or with the up and down arrow keys. The waveform zooms to it, and the panel on the right shows it in full.
+4. **Listen to it both ways.** **Original** plays that place as it was recorded, with the struck-through words. **With Cut** plays the same seconds without them. The line under the buttons and the line beside the play button say which you are hearing, and the playhead runs through the shaded stretch or jumps it. **Either side** sets how much talk plays before and after: 3, 6 or 10 seconds. The O and W keys press the two buttons.
+5. Press **Cut** (or the C key) to take the stretch out. The row and the panel now say **Cut from the episode**, the stretch turns grey and hatched, and the episode gets shorter. **Put Back** puts the words back. To keep a suggestion's words, leave it as it is.
 
-Nothing is cut until you press Cut, one suggestion at a time. There is no "cut all".
+A suggestion does nothing until you press Cut on it. **Play Episode** always plays the episode as it stands: suggestions you have cut are skipped, and the rest are played as recorded. There is no "cut all".
 
-**What it suggests.** Only obvious restarts, between 2 and 60 words and at most 30 seconds long. Every suggestion is checked against the transcript before you see it: the words must be there, and the talk straight after must say them again.
+**Words under the waveform.** When the waveform shows about 24 seconds or less, the transcribed words are written under it where they are heard, and the ones a suggestion takes out are struck through. They are heard by machine and can be wrong. A dotted line under a word means the recognizer was unsure of it, and a wrong word in a row doesn't mean the cut is wrong, so listen. Suggestions found by version 1.0 have no words saved: press **Show Words** and the recording is transcribed again on your Mac. Nothing is sent and nothing is charged.
 
-**What it leaves alone.** Filler words, pauses, repetition for emphasis, corrections of a fact or a word, tangents, and one person cutting in on another. These are part of the talk and are never suggested.
+**What it suggests.** Only obvious restarts, between 2 and 60 words and at most 30 seconds long. Every suggestion is checked against the transcript before you see it: the words must be there, and the talk straight after must say them again. A phrase that was already said in full just before is being repeated, and is left alone.
+
+**What it leaves alone.** Filler words, pauses, repetition for emphasis, corrections of a fact or a word, tangents, and one person cutting in on another. These are part of the talk, and it is told not to suggest them.
+
+**What it can get wrong.** Now and then a suggestion takes a word too many, or a short remark from the other person that sits inside a restart. Nothing checks for that but you: read the struck-through words, listen both ways, and move an edge or leave the suggestion alone.
 
 **What it misses.** When it isn't sure, it suggests nothing, because cutting something good is worse than leaving a stumble in. So it misses some false starts, mostly short ones, and two runs on the same recording can differ by a few.
 
-**Listen before you cut.** A cut starts and ends in the quiet between words where there is any, and each join gets a short fade. Where people talk fast and the words run together, the edge comes from the speech recognizer's timing, which can be a syllable out. The play button lets you hear that before you decide.
+**Listen before you cut.** A cut starts and ends in the quiet between words where there is any, and each join gets a short fade. Where people talk fast and the words run together, the edge comes from the speech recognizer's timing, which can be a syllable out. **Original** and **With Cut** let you hear that before you decide.
 
-**You can't move an edge or add a cut of your own.** For that, use **Show Original in Finder** and an audio editor.
+**Move an edge that is nearly right.** With a suggestion chosen, drag either edge of its shaded stretch on the waveform, or use the **Starts** and **Ends** arrows in the panel, which move the edge a word at a time. A dragged edge settles in the quiet before a word when it comes close to one; zoom in to place it more finely. The struck-through words and the length follow, the suggestion is marked **Adjusted**, and the edges are saved with your choice and used in the export. **Reset to Suggested** puts them back. Without the recording's words (see **Show Words** above), the arrows move from one pause to the next and the struck-through text stays as it was suggested.
+
+**You can't add a cut of your own.** For that, use **Show Original in Finder** and an audio editor.
 
 **The messages you may see:**
 
@@ -184,7 +192,8 @@ Each session is a folder in `~/Documents/Theseus Sessions/`. Its recording is in
 | File | What it is |
 |---|---|
 | `take-01.caf`, `take-02.caf`, … | The recording as it came from the microphone (24-bit, 48 kHz), one file per take. |
-| `suggested-edits.json` | The suggestions and which ones you cut. |
+| `suggested-edits.json` | The suggestions, which ones you cut, and any edges you moved. |
+| `words.json` | The recording's words and when each is said, for showing them under the waveform. Made on your Mac. |
 
 **The original is never changed.** Trimming, loudness and cuts apply only to the exported copy. **Show Original in Finder** opens this folder, so you can edit the takes in another app such as Audacity.
 

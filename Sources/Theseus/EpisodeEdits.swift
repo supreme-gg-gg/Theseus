@@ -20,8 +20,24 @@ struct EditSuggestion: Codable, Identifiable, Equatable, Sendable {
     /// The words that would go, and the words that come after them.
     var removed: String
     var then: String
+    /// The words just before the cut, so that a row can show the cut in its sentence. Not in suggestions saved
+    /// before this was added.
+    var before: String? = nil
+    /// Where its edges were moved to by hand. nil while they are as suggested; `start` and `end` stay what was
+    /// suggested, so that it can be put back.
+    var adjusted: Edges? = nil
+
+    struct Edges: Codable, Equatable, Sendable {
+        var start: Double
+        var end: Double
+    }
 
     var seconds: Double { end - start }
+    /// The stretch it takes out of the recording: as suggested, or as adjusted.
+    var range: ClosedRange<Double> {
+        let from = adjusted?.start ?? start
+        return from...max(from, adjusted?.end ?? end)
+    }
 }
 
 /// What Suggest Edits found for a session and which of it was accepted, kept beside the takes so that opening the
@@ -54,6 +70,25 @@ struct SavedEdits: Codable, Equatable {
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
         try? encoder.encode(self).write(to: Self.url(in: session), options: .atomic)
+    }
+}
+
+/// The recording's words with their times, kept beside the takes once it has been transcribed, so that the waveform
+/// can show them. Like the suggestions, it only holds for the takes it was made from.
+struct SavedWords: Codable, Equatable {
+    var takes: [String]
+    var words: [TimedWord]
+
+    static func url(in session: URL) -> URL { EpisodeAudio.folder(in: session).appendingPathComponent("words.json") }
+
+    static func load(in session: URL) -> [TimedWord]? {
+        guard let data = try? Data(contentsOf: url(in: session)), let saved = try? JSONDecoder().decode(SavedWords.self, from: data),
+              saved.takes == SavedEdits.takes(in: session) else { return nil }
+        return saved.words
+    }
+
+    static func save(_ words: [TimedWord], in session: URL) {
+        try? JSONEncoder().encode(SavedWords(takes: SavedEdits.takes(in: session), words: words)).write(to: url(in: session), options: .atomic)
     }
 }
 
@@ -216,7 +251,9 @@ enum EditFinder {
         let end = min(length, quiet.edge(between: words[range.upperBound], and: words[range.upperBound + 1], keeping: .second))
         guard end - start >= 0.15 else { return nil }
         let after = words[(range.upperBound + 1)...].prefix(8).map(\.text).joined(separator: " ")
-        return EditSuggestion(id: id, start: start, end: end, removed: words[range].map(\.text).joined(separator: " "), then: after)
+        let before = words[max(0, range.lowerBound - 8)..<range.lowerBound].map(\.text).joined(separator: " ")
+        return EditSuggestion(id: id, start: start, end: end, removed: words[range].map(\.text).joined(separator: " "), then: after,
+                              before: before.isEmpty ? nil : before)
     }
 }
 
@@ -239,6 +276,7 @@ enum EditRules {
         case tooShort = "one word"
         case tooLong = "too long for a false start"
         case noRestart = "what follows doesn’t start the same phrase again"
+        case saidAlready = "the phrase was already said in full just before: a repetition, not a false start"
         case overlaps = "overlaps another cut"
     }
 
@@ -259,6 +297,7 @@ enum EditRules {
             if token(w.text).isEmpty, !out.isEmpty {
                 out[out.count - 1].text += w.text
                 out[out.count - 1].end = max(out[out.count - 1].end, w.end)
+                if let c = w.confidence { out[out.count - 1].confidence = min(out[out.count - 1].confidence ?? 1, c) }
             } else if !token(w.text).isEmpty {
                 out.append(w)
             }
@@ -345,15 +384,48 @@ enum EditRules {
     /// Whether the talk after a cut begins the cut words' phrase again: two words in a row of the cut stretch come
     /// again, in a row, within the first few words after it. A word broken off partway ("the gov", "the government")
     /// counts as the same word. A retake, being longer, needs four words in a row to come again.
+    ///
+    /// Words like "and the" or "it's not" come round again in any talk. A run made only of such words counts only
+    /// where both the cut and the talk after it begin with it ("but it's not, but it's not like work"); anywhere
+    /// else it shows nothing.
     static func startsAgain(removed: [String], after: [String]) -> Bool {
         let window = Array(after.prefix(max(6, min(removed.count + 3, 25))))
         let run = removed.count > falseStartWords ? 4 : 2
         guard removed.count >= run, window.count >= run else { return false }
-        func same(_ a: String, _ b: String) -> Bool {
-            a == b || (min(a.count, b.count) >= 3 && (a.hasPrefix(b) || b.hasPrefix(a)))
-        }
         for i in 0...(removed.count - run) {
-            for j in 0...(window.count - run) where (0..<run).allSatisfy({ same(removed[i + $0], window[j + $0]) }) { return true }
+            for j in 0...(window.count - run) where (0..<run).allSatisfy({ same(removed[i + $0], window[j + $0]) }) {
+                if (0..<run).contains(where: { !small.contains(removed[i + $0]) }) || (i <= 1 && j <= 1) { return true }
+            }
+        }
+        return false
+    }
+
+    /// The same word, or one of them broken off partway.
+    private static func same(_ a: String, _ b: String) -> Bool {
+        a == b || (min(a.count, b.count) >= 3 && (a.hasPrefix(b) || b.hasPrefix(a)))
+    }
+
+    /// Words that carry no meaning of their own, as `token` gives them.
+    static let small: Set<String> = [
+        "a", "an", "the", "and", "or", "but", "so", "of", "to", "in", "on", "at", "for", "with", "as", "if", "than",
+        "i", "im", "ive", "you", "youre", "we", "were", "he", "hes", "she", "shes", "they", "theyre", "it", "its", "me", "my",
+        "is", "was", "are", "be", "do", "does", "did", "have", "has", "had", "can", "will", "would",
+        "that", "thats", "this", "there", "theres", "not", "no", "yes", "yeah", "like", "um", "uh", "well", "just", "then",
+    ]
+
+    /// Whether a short cut only repeats something said in full just before it: "here we go. Here we, here we
+    /// go" has the whole phrase before the cut and again after it. That is saying it twice, for emphasis or
+    /// out of habit, and there is no broken-off attempt to take out.
+    static func saidAlready(removed: [String], before: [String], after: [String]) -> Bool {
+        guard removed.count <= falseStartWords, !removed.isEmpty else { return false }
+        let window = Array(after.prefix(removed.count + 4))
+        guard window.count > removed.count else { return false }
+        for j in 0...(window.count - removed.count - 1) where zip(removed, window[j...]).allSatisfy({ same($0, $1) }) {
+            // The phrase as it is finished after the cut: the cut words and the word that follows them there.
+            let whole = removed + [window[j + removed.count]]
+            let recent = Array(before.suffix(whole.count + 6))
+            guard recent.count >= whole.count else { continue }
+            for i in 0...(recent.count - whole.count) where zip(whole, recent[i...]).allSatisfy({ $0 == $1 }) { return true }
         }
         return false
     }
@@ -372,6 +444,8 @@ enum EditRules {
                 if r.count < minWords { dropped.append((p, .tooShort)) }
                 else if r.count > maxWords || words[r.upperBound].end - words[r.lowerBound].start > maxSeconds { dropped.append((p, .tooLong)) }
                 else if !startsAgain(removed: Array(tokens[r]), after: Array(tokens[(r.upperBound + 1)...].prefix(maxWords + 3))) { dropped.append((p, .noRestart)) }
+                else if saidAlready(removed: Array(tokens[r]), before: Array(tokens[..<r.lowerBound].suffix(falseStartWords + 8)),
+                                    after: Array(tokens[(r.upperBound + 1)...].prefix(falseStartWords + 6))) { dropped.append((p, .saidAlready)) }
                 else { placed.append((r, p)) }
             }
         }
@@ -420,6 +494,37 @@ struct EpisodeQuiet: Sendable {
     }
 
     private func isQuiet(_ i: Int) -> Bool { level[i] < threshold[i / Self.chunk] }
+
+    /// Where each of `words` begins for a listener: the quiet just before it is heard, which is where a cut that
+    /// starts with it would start. The recognizer's own time for a word's start is often in the pause before it,
+    /// or still inside the word before. Never earlier than the word before it.
+    func starts(of words: [TimedWord]) -> [Double] {
+        var out: [Double] = []
+        out.reserveCapacity(words.count)
+        for i in words.indices {
+            let at = i == 0 ? words[0].start : edge(between: words[i - 1], and: words[i], keeping: .first)
+            out.append(max(at, out.last ?? 0))
+        }
+        return out
+    }
+
+    /// The middle of every quiet moment in `range`, in seconds: places where a cut can start or end without
+    /// touching a sound. For moving an edge by hand when there are no words to go by.
+    func moments(in range: ClosedRange<Double>) -> [Double] {
+        guard !level.isEmpty else { return [] }
+        var out: [Double] = []
+        var from: Int?
+        for i in index(range.lowerBound)...index(range.upperBound) {
+            if isQuiet(i) {
+                if from == nil { from = i }
+            } else if let a = from {
+                if i - a >= 3 { out.append(Double(a + i) / 2 * Self.step) }
+                from = nil
+            }
+        }
+        if let a = from { out.append((Double(a + index(range.upperBound)) / 2 + 0.5) * Self.step) }
+        return out
+    }
     private func index(_ seconds: Double) -> Int { max(0, min(level.count - 1, Int(seconds / Self.step))) }
 
     /// The quiet stretch between two words that follow each other, in steps; nil when one runs into the other.

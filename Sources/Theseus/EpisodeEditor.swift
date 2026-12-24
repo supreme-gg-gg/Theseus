@@ -8,8 +8,8 @@ struct EpisodeTarget: Identifiable, Equatable {
     var id: String { dir.path }
 }
 
-/// What the Export Episode sheet works on: the joined takes, the trimmed ends, the suggested cuts, and playing or
-/// saving the result.
+/// What the Export Episode sheet works on: the joined takes, the trimmed ends, the suggestions and which of them are
+/// cut, the part of the waveform that shows, and playing or saving the result.
 @MainActor
 final class EpisodeEditor: ObservableObject {
     enum Phase: Equatable {
@@ -34,9 +34,12 @@ final class EpisodeEditor: ObservableObject {
 
     @Published private(set) var phase: Phase = .preparing(0)
     @Published private(set) var source: EpisodeSource?
-    /// The waveform as the episode will sound: the level in each of many equal stretches, 0...1 on a scale that
-    /// doesn't change, so evening out the loudness shows.
+    /// The waveform as the episode will sound, for the stretch `barsWindow`: the level in each of many equal pieces of
+    /// it, 0...1 on a scale that doesn't change, so evening out the loudness shows.
     @Published private(set) var bars: [Float] = []
+    private(set) var barsWindow: ClosedRange<Double> = 0...0
+    /// The part of the recording the waveform shows, in seconds. The whole of it to begin with.
+    @Published private(set) var visible: ClosedRange<Double> = 0...0
     /// The trimmed ends and where playing starts, in seconds.
     @Published private(set) var start = 0.0
     @Published private(set) var end = 0.0
@@ -49,19 +52,65 @@ final class EpisodeEditor: ObservableObject {
     @Published private(set) var suggestions: [EditSuggestion] = []
     /// The suggestions that Cut was pressed on. Only these are left out of the episode.
     @Published private(set) var accepted: Set<String> = []
-    /// What is playing, or about to once its sound is ready: the episode, or a few seconds around one suggestion.
-    /// Set the moment a play button is pressed, so the button answers at once.
-    enum Playing: Equatable { case episode, join(String) }
+    /// The suggestion being looked at: the waveform is zoomed to it and its before and after show.
+    @Published private(set) var focused: String?
+    /// How many seconds of talk are played on each side of a suggestion to judge it.
+    @Published var context = 3.0 {
+        didSet {
+            guard context != oldValue else { return }
+            halt()
+            showFocused()
+        }
+    }
+    /// The recording's words with their times, once it has been transcribed. They lie under the waveform.
+    @Published private(set) var words: [TimedWord] = []
+    /// Where each word begins for a listener, which is where it is written under the waveform. One for each of `words`.
+    private(set) var wordStarts: [Double] = []
+
+    /// Takes the recording's words, and works out off the main thread where each is heard: an hour has twelve
+    /// thousand of them.
+    private func take(_ heard: [TimedWord]) async {
+        let quiet = quiet
+        let starts = await Task.detached(priority: .userInitiated) { quiet?.starts(of: heard) ?? heard.map(\.start) }.value
+        wordStarts = starts
+        words = heard
+    }
+
+    /// The middle of word `i` as it is heard: a stretch that holds it takes the word out.
+    func middle(ofWord i: Int) -> Double {
+        let from = wordStarts[i]
+        return (from + (i + 1 < words.count ? max(from, wordStarts[i + 1]) : max(from, words[i].end))) / 2
+    }
+    /// Where the recording is quiet, for placing words and edges. Worked out when the recording is opened.
+    private var quiet: EpisodeQuiet?
+    /// Transcribing only to show the words, 0...1.
+    @Published private(set) var hearingWords: Double?
+
+    /// What is playing, or about to once its sound is ready. Set the moment a button is pressed, so it answers at once.
+    enum Playing: Equatable {
+        /// The episode as it will be saved.
+        case episode
+        /// The seconds around a suggestion as they were recorded, its words included.
+        case original(String)
+        /// The same seconds with its words left out.
+        case withCut(String)
+    }
     @Published private(set) var playing: Playing?
-    /// The suggestion being played to hear its join.
-    var previewing: String? { if case .join(let id) = playing { return id } else { return nil } }
+    /// The two ways to hear a suggestion.
+    enum Listen: Equatable { case original, withCut }
+    /// The listen button that was pressed, until what it started has played or is stopped.
+    @Published private(set) var listening: Listen?
 
     let target: EpisodeTarget
     let player: EpisodePlayer
     static let shortest = 1.0
-    nonisolated static let barCount = 150
-    /// How much is played on each side of a cut to judge it.
-    static let previewSeconds = 3.0
+    nonisolated static let barCount = 220
+    /// The waveform never shows less than this, however far it is zoomed in.
+    static let closest = 4.0
+    /// Under this many seconds on screen, the words fit beside each other under the waveform.
+    static let wordsFitUnder = 24.0
+    /// A word the recognizer gave less confidence than this is marked as unsure.
+    nonisolated static let unsure = 0.3
     /// Saving.
     private var work: Task<Void, Never>?
     /// A press on a play button, until its sound starts.
@@ -69,20 +118,23 @@ final class EpisodeEditor: ObservableObject {
     private var finder: Task<Void, Never>?
     private var redraw: Task<Void, Never>?
     private var cut: EpisodeSource.Cut?
-    /// Where the playhead was when a join began to play. It goes back there after: hearing a join is a look aside,
-    /// and Play carries on from where it was.
-    private var playheadBeforeJoin: Double?
+    /// Where the playhead was when a suggestion began to play. It goes back there after: hearing one is a look
+    /// aside, and Play carries on from where it was.
+    private var playheadBefore: Double?
     /// `cut` being worked out, and the state it is for.
     private var making: (revision: Int, task: Task<EpisodeSource.Cut?, Never>)?
     /// The waveform being drawn from `cut`.
     private var drawing: Task<Void, Never>?
+    /// What each block of the recording is multiplied by in `cut`, for drawing.
+    private var barGains: [Float]?
+    private var barsAsked = 0
     /// Goes up with every change to what is kept, so work on an older state is thrown away.
     private var revision = 0
 
     init(_ target: EpisodeTarget) {
         self.target = target
         player = EpisodePlayer()
-        player.onPosition = { [weak self] in self?.position = $0 }
+        player.onPosition = { [weak self] in self?.played(to: $0) }
         player.onStop = { [weak self] in self?.stopped() }
     }
 
@@ -95,12 +147,15 @@ final class EpisodeEditor: ObservableObject {
                 }
             }
             end = s.seconds
+            visible = 0...s.seconds
             source = s
             if let saved = SavedEdits.load(in: target.dir) {
                 suggestions = saved.suggestions
                 accepted = Set(saved.accepted).intersection(saved.suggestions.map(\.id))
                 finding = .found
             }
+            quiet = await Task.detached(priority: .userInitiated) { EpisodeQuiet(s.levels) }.value
+            await take(SavedWords.load(in: target.dir) ?? [])
             _ = await currentCut()
             await drawing?.value   // the sheet opens with its waveform drawn
             if !s.unreadable.isEmpty { problem = "Left out because it can’t be read: \(s.unreadable.joined(separator: ", "))" }
@@ -112,13 +167,17 @@ final class EpisodeEditor: ObservableObject {
     var length: Double { source?.seconds ?? 0 }
     var canEdit: Bool { switch phase { case .ready, .saved: return true; default: return false } }
 
-    /// The accepted cuts, as stretches of the recording.
-    var removed: [ClosedRange<Double>] { suggestions.filter { accepted.contains($0.id) }.map { $0.start...$0.end } }
+    /// The stretch of the recording a suggestion takes out: as suggested, or as its edges were moved.
+    func range(of s: EditSuggestion) -> ClosedRange<Double> { s.range }
 
-    /// How long the saved episode will be: between the trimmed ends, less the accepted cuts.
-    var episodeLength: Double {
-        removed.reduce(end - start) { $0 - max(0, min($1.upperBound, end) - max($1.lowerBound, start)) }
-    }
+    /// The stretches that are cut from the episode, in order.
+    var removed: [ClosedRange<Double>] { suggestions.filter { accepted.contains($0.id) }.map(range) }
+
+    /// How much of the episode the cuts take out, in seconds.
+    var removedSeconds: Double { removed.reduce(0) { $0 + max(0, min($1.upperBound, end) - max($1.lowerBound, start)) } }
+
+    /// How long the saved episode will be: between the trimmed ends, less what is cut.
+    var episodeLength: Double { end - start - removedSeconds }
 
     // MARK: Trim
 
@@ -136,12 +195,94 @@ final class EpisodeEditor: ObservableObject {
         position = max(start, end - 3)   // and the new ending
     }
 
+    // MARK: The playhead
+
+    /// Puts the playhead down: a click on the waveform. The episode goes on playing from there if it was playing.
+    /// Inside a stretch that is cut there is nothing to play, so it goes to where the talk carries on.
     func seek(_ s: Double) {
         let wasPlaying = playing == .episode
         halt()
-        position = max(start, min(s, end))
+        position = kept(max(start, min(s, end)))
         if wasPlaying { play() }
     }
+
+    /// Moves the playhead a little: the arrow keys.
+    func nudge(by seconds: Double) {
+        guard canEdit else { return }
+        var to = max(start, min(position + seconds, end))
+        // Stepping backwards into a cut would be pushed forwards out of it again.
+        if seconds < 0, let r = removed.first(where: { $0.lowerBound < to && to < $0.upperBound }) { to = max(start, r.lowerBound) }
+        seek(to)
+        show(position)
+    }
+
+    /// `s`, or the end of the cut stretch it is in.
+    private func kept(_ s: Double) -> Double {
+        removed.first { $0.lowerBound < s && s < $0.upperBound }.map { min(end, $0.upperBound) } ?? s
+    }
+
+    // MARK: What the waveform shows
+
+    var isZoomed: Bool { length > 0 && visible.upperBound - visible.lowerBound < length - 0.01 }
+    /// Whether the words under the waveform have room.
+    var wordsFit: Bool { length > 0 && visible.upperBound - visible.lowerBound <= Self.wordsFitUnder }
+
+    /// Shows `seconds` of the recording around `centre`, kept inside it.
+    private func show(around centre: Double, seconds: Double) {
+        guard length > 0 else { return }
+        let span = min(length, max(min(Self.closest, length), seconds))
+        let lower = max(0, min(centre - span / 2, length - span))
+        visible = lower...(lower + span)
+        drawBars()
+    }
+
+    /// Makes sure `s` is on screen, moving the view as little as it takes.
+    private func show(_ s: Double) {
+        let span = visible.upperBound - visible.lowerBound
+        if s < visible.lowerBound { show(around: s + span * 0.4, seconds: span) }
+        else if s > visible.upperBound { show(around: s - span * 0.4, seconds: span) }
+    }
+
+    /// Zooms in (`factor` over 1) or out, around the playhead when it is on screen and around the middle otherwise.
+    func zoom(by factor: Double, around point: Double? = nil) {
+        guard length > 0, factor > 0 else { return }
+        let span = visible.upperBound - visible.lowerBound
+        let anchor = point ?? (visible.contains(position) ? position : (visible.lowerBound + visible.upperBound) / 2)
+        let new = min(length, max(min(Self.closest, length), span / factor))
+        // The anchor stays where it is on screen.
+        let share = span > 0 ? (anchor - visible.lowerBound) / span : 0.5
+        show(around: anchor - share * new + new / 2, seconds: new)
+    }
+
+    func showWholeEpisode() {
+        guard length > 0 else { return }
+        visible = 0...length
+        drawBars()
+    }
+
+    /// The focused suggestion with the talk that is played either side of it, and a little more.
+    func showFocused() {
+        guard let s = focusedSuggestion else { return }
+        let r = range(of: s)
+        show(around: (r.lowerBound + r.upperBound) / 2, seconds: r.upperBound - r.lowerBound + 2 * context + 2)
+    }
+
+    /// Moves the view sideways: a scroll on the waveform.
+    func scroll(by seconds: Double) {
+        guard isZoomed else { return }
+        let span = visible.upperBound - visible.lowerBound
+        show(around: (visible.lowerBound + visible.upperBound) / 2 + seconds, seconds: span)
+    }
+
+    /// Where playing has got to. When zoomed in, the view turns the page as the playhead leaves it.
+    private func played(to s: Double) {
+        position = s
+        guard isZoomed, playing != nil, !visible.contains(s) else { return }
+        let span = visible.upperBound - visible.lowerBound
+        show(around: s + span * 0.4, seconds: span)
+    }
+
+    // MARK: Working out what is kept
 
     private func changed() {
         halt()
@@ -151,6 +292,7 @@ final class EpisodeEditor: ObservableObject {
         making = nil
         problem = nil
         if case .saved = phase { phase = .ready }
+        position = kept(position)
         // The waveform follows, once a drag has stopped changing it many times a second.
         redraw?.cancel()
         redraw = Task {
@@ -196,10 +338,32 @@ final class EpisodeEditor: ObservableObject {
         let mine = revision
         drawing?.cancel()
         drawing = Task {
+            let gains = await Task.detached(priority: .userInitiated) { cut.blockGains(count: source.levels.peak.count) }.value
+            guard mine == revision, !Task.isCancelled else { return }
+            barGains = gains
+            await drawBars().value
+        }
+    }
+
+    /// Draws the bars for what shows now. The newest request wins.
+    @discardableResult
+    private func drawBars() -> Task<Void, Never> {
+        barsAsked += 1
+        let mine = barsAsked
+        let window = visible, gains = barGains
+        return Task {
+            guard let source, window.upperBound > window.lowerBound else { return }
             let bars = await Task.detached(priority: .userInitiated) {
-                EpisodeEditor.bars(source.levels.peak, gains: cut.blockGains(count: source.levels.peak.count), count: EpisodeEditor.barCount)
+                let perSecond = EpisodeLevels.sampleRate / Double(EpisodeLevels.blockFrames)
+                let peaks = source.levels.peak
+                let a = max(0, min(peaks.count, Int(window.lowerBound * perSecond)))
+                let b = max(a, min(peaks.count, Int((window.upperBound * perSecond).rounded(.up))))
+                return EpisodeEditor.bars(peaks, gains: gains, in: a..<b, count: EpisodeEditor.barCount)
             }.value
-            if mine == revision { self.bars = bars }
+            if mine == barsAsked {
+                barsWindow = window
+                self.bars = bars
+            }
         }
     }
 
@@ -207,7 +371,7 @@ final class EpisodeEditor: ObservableObject {
 
     /// Transcribes the episode on this Mac and asks Claude where a speaker broke off and started again.
     func suggestEdits() {
-        guard let source, canEdit, !finding.isBusy else { return }
+        guard let source, canEdit, !finding.isBusy, hearingWords == nil else { return }
         finding = .listening(0)
         let dir = target.dir
         let heard: @Sendable (Double) -> Void = { [weak self] done in
@@ -224,11 +388,15 @@ final class EpisodeEditor: ObservableObject {
             do {
                 let found = try await EditFinder.find(in: source, heard: heard, asking: asking)
                 guard !Task.isCancelled else { return }
+                await take(found.words)
+                guard !Task.isCancelled else { return }
                 let before = removed
                 suggestions = found.suggestions
                 accepted = []
+                focused = nil
                 finding = .found
                 SavedEdits(takes: SavedEdits.takes(in: dir), suggestions: found.suggestions, model: found.model, cost: found.usage.cost).save(in: dir)
+                SavedWords.save(found.words, in: dir)
                 // Nothing is cut yet, so the episode is as it was and goes on playing, unless cuts from an earlier
                 // search have just gone.
                 if removed != before { changed() }
@@ -242,39 +410,201 @@ final class EpisodeEditor: ObservableObject {
         }
     }
 
+    /// Transcribes the recording on this Mac only to show its words under the waveform: for suggestions that were
+    /// saved before the words were kept. Nothing is sent anywhere.
+    func showWords() {
+        guard let source, canEdit, words.isEmpty, hearingWords == nil, !finding.isBusy else { return }
+        hearingWords = 0
+        let dir = target.dir
+        let heard: @Sendable (Double) -> Void = { [weak self] done in
+            Task { @MainActor [weak self] in
+                if let before = self?.hearingWords, done - before >= 0.01 { self?.hearingWords = done }
+            }
+        }
+        finder = Task {
+            defer { hearingWords = nil }
+            guard let heardWords = try? await source.words(progress: heard), !Task.isCancelled else { return }
+            await take(EditRules.tidied(heardWords))
+            SavedWords.save(words, in: dir)
+        }
+    }
+
     func isCut(_ s: EditSuggestion) -> Bool { accepted.contains(s.id) }
 
     /// Cut, or put back. The choice is saved with the suggestions.
     func setCut(_ s: EditSuggestion, _ on: Bool) {
         guard canEdit, on != accepted.contains(s.id) else { return }
         if on { accepted.insert(s.id) } else { accepted.remove(s.id) }
-        if var saved = SavedEdits.load(in: target.dir) {
-            saved.accepted = suggestions.map(\.id).filter(accepted.contains)
-            saved.save(in: target.dir)
-        }
+        persist()
         changed()
     }
 
-    /// Plays a few seconds up to the cut, steps over it, and plays a few seconds more: how the join will sound,
-    /// whether or not it is accepted yet. Pressed again, it stops.
-    func togglePreview(_ s: EditSuggestion) {
-        let wasThis = playing == .join(s.id)
+    private func persist() {
+        guard var saved = SavedEdits.load(in: target.dir) else { return }
+        saved.suggestions = suggestions
+        saved.accepted = suggestions.map(\.id).filter(accepted.contains)
+        saved.save(in: target.dir)
+    }
+
+    // MARK: Moving a suggestion's edges
+
+    enum Edge { case start, end }
+    /// A cut is never shorter than this, and two never closer.
+    static let shortestCut = 0.1, apart = 0.05
+
+    /// The places near `t` where this edge of a cut sits well: the quiet before each word, where the finder would
+    /// have put it, or without the words any quiet moment.
+    private func restingPlaces(for edge: Edge, near t: Double, within: Double) -> [Double] {
+        guard let quiet else { return [] }
+        if words.isEmpty { return quiet.moments(in: max(0, t - within)...min(length, t + within)) }
+        let first = max(1, words.partitioningIndex { $0.start >= t - within - 1 })
+        var out: [Double] = []
+        for i in first..<words.count {
+            if words[i].start > t + within + 1 { break }
+            let at = quiet.edge(between: words[i - 1], and: words[i], keeping: edge == .start ? .first : .second)
+            if abs(at - t) <= within { out.append(at) }
+        }
+        return out
+    }
+
+    /// Moves an edge of the chosen suggestion to `t`, or to a resting place within `snap` seconds of it. It stays
+    /// inside the recording, clear of its neighbours and on its own side of the other edge. Call `edgesMoved` when
+    /// the drag is over.
+    func moveEdge(_ edge: Edge, to t: Double, snap: Double = 0) {
+        guard canEdit, let i = suggestions.firstIndex(where: { $0.id == focused }) else { return }
+        let s = suggestions[i], now = s.range
+        var to = t
+        if snap > 0, let near = restingPlaces(for: edge, near: t, within: snap).min(by: { abs($0 - t) < abs($1 - t) }) { to = near }
+        let others = suggestions.filter { $0.id != s.id }.map(\.range)
+        var moved = EditSuggestion.Edges(start: now.lowerBound, end: now.upperBound)
+        switch edge {
+        case .start:
+            let floor = others.filter { $0.upperBound <= now.lowerBound + 0.001 }.map(\.upperBound).max().map { $0 + Self.apart } ?? 0
+            moved.start = max(floor, min(to, now.upperBound - Self.shortestCut))
+        case .end:
+            let ceiling = others.filter { $0.lowerBound >= now.upperBound - 0.001 }.map(\.lowerBound).min().map { $0 - Self.apart } ?? length
+            moved.end = min(ceiling, max(to, now.lowerBound + Self.shortestCut))
+        }
+        let asSuggested = abs(moved.start - s.start) < 0.001 && abs(moved.end - s.end) < 0.001
+        let adjusted = asSuggested ? nil : moved
+        guard adjusted != s.adjusted else { return }
+        suggestions[i].adjusted = adjusted
+        // What is cut has changed only if this one is cut; otherwise the episode plays on as it was.
+        if accepted.contains(s.id) { changed() } else { halt() }
+    }
+
+    /// A drag of an edge is over: the edges are saved with the choice.
+    func edgesMoved() { persist() }
+
+    /// Moves an edge to the next resting place (`by` 1) or the one before (−1): a word at a time where the words
+    /// are known.
+    func stepEdge(_ edge: Edge, by direction: Int) {
+        guard let s = focusedSuggestion else { return }
+        let at = edge == .start ? s.range.lowerBound : s.range.upperBound
+        let places = restingPlaces(for: edge, near: at, within: 3).filter { direction > 0 ? $0 > at + 0.02 : $0 < at - 0.02 }
+        let to = (direction > 0 ? places.min() : places.max()) ?? at + Double(direction) * 0.05
+        // A step that would leave nothing between the edges is not taken.
+        let other = edge == .start ? s.range.upperBound : s.range.lowerBound
+        guard abs(other - to) >= Self.shortestCut * 2, edge == .start ? to < other : to > other else { return }
+        moveEdge(edge, to: to)
+        persist()
+    }
+
+    /// Puts the chosen suggestion's edges back where they were suggested.
+    func resetEdges() {
+        guard canEdit, let i = suggestions.firstIndex(where: { $0.id == focused }), suggestions[i].adjusted != nil else { return }
+        suggestions[i].adjusted = nil
+        persist()
+        if accepted.contains(suggestions[i].id) { changed() } else { halt() }
+    }
+
+    // MARK: Looking at one suggestion
+
+    var focusedSuggestion: EditSuggestion? { focused.flatMap { id in suggestions.first { $0.id == id } } }
+
+    /// Chooses a suggestion to look at (nil: none). The waveform zooms to it and the playhead goes to just before it,
+    /// so that Play is also about this place.
+    /// A click on a suggestion's row: chooses it, or if it is the chosen one already, shows it on the waveform again.
+    func choose(_ id: String) {
+        if id == focused { showFocused() } else { focus(id) }
+    }
+
+    func focus(_ id: String?) {
+        guard id != focused else { return }
+        halt()
+        focused = suggestions.contains { $0.id == id } ? id : nil
+        guard let s = focusedSuggestion else { return }
+        showFocused()
+        position = kept(max(start, min(range(of: s).lowerBound - context, end)))
+    }
+
+    /// The suggestion after the focused one (`by` 1) or before it (−1); the first when none is focused.
+    func focusNext(by step: Int = 1) {
+        guard !suggestions.isEmpty else { return }
+        let at = suggestions.firstIndex { $0.id == focused }
+        let next = at.map { max(0, min(suggestions.count - 1, $0 + step)) } ?? 0
+        focus(suggestions[next].id)
+    }
+
+    /// A suggestion as a line of talk: the words before it, the words it takes out, and the words after.
+    func talk(around s: EditSuggestion) -> (before: String, removed: String, after: String) {
+        if s.adjusted != nil, !words.isEmpty {
+            // Its edges were moved: the words that go are the ones between them now.
+            let r = s.range
+            let from = Array(words.indices).partitioningIndex { middle(ofWord: $0) >= r.lowerBound }
+            let to = Array(words.indices).partitioningIndex { middle(ofWord: $0) > r.upperBound }
+            func text(_ part: ArraySlice<TimedWord>) -> String { part.map(\.text).joined(separator: " ") }
+            return (text(words[max(0, from - 8)..<from]), text(words[from..<max(from, to)]), text(words[max(from, to)...].prefix(8)))
+        }
+        var before = s.before ?? ""
+        if before.isEmpty, !words.isEmpty {
+            // Saved before the words before a cut were kept: found again by their times.
+            let upTo = words.partitioningIndex { ($0.start + $0.end) / 2 >= s.start }
+            before = words[max(0, upTo - 8)..<upTo].map(\.text).joined(separator: " ")
+        }
+        return (before, s.removed, s.then)
+    }
+
+    /// Plays a few seconds around a suggestion: as recorded, or with its words left out. The same button again
+    /// stops it.
+    func listen(to s: EditSuggestion, _ what: Listen) {
+        let wasThis = listening == what && playingSuggestion == s.id
         halt()
         guard !wasThis, source != nil else { return }
-        playing = .join(s.id)
-        playheadBeforeJoin = position
+        if focused != s.id { focus(s.id) }
+        listening = what
+        playheadBefore = position
+        begin(what == .withCut ? .withCut(s.id) : .original(s.id))
+    }
+
+    /// The suggestion being played, in either version.
+    var playingSuggestion: String? {
+        switch playing { case .original(let id), .withCut(let id): return id; default: return nil }
+    }
+
+    private func begin(_ version: Playing) {
+        playing = version
         starting = Task {
-            guard let source, let whole = await currentCut(), !Task.isCancelled else {
+            guard let id = playingSuggestion, let s = suggestions.first(where: { $0.id == id }),
+                  let source, let whole = await currentCut(), !Task.isCancelled else {
                 if !Task.isCancelled { stopped() }
                 return
             }
-            let from = max(start, s.start - Self.previewSeconds), to = min(end, s.end + Self.previewSeconds)
+            let r = range(of: s)
+            let from = max(start, r.lowerBound - context), to = min(end, r.upperBound + context)
             guard to > from else { stopped(); return }
-            // One not accepted yet is heard with just these seconds worked out, not the whole episode again: waiting
-            // for that on every press is what made this button seem dead.
-            let rate = EpisodeLevels.sampleRate
-            let cut = accepted.contains(s.id) ? whole
-                : source.join(in: whole, without: source.frames(s.start...s.end), from: Int(from * rate), to: Int((to * rate).rounded(.up)))
+            // Whichever version the episode already is plays as the episode does. The other has just these seconds
+            // worked out, not the whole episode again: waiting for that on every press made a button seem dead.
+            let original = version == .original(id)
+            let cut: EpisodeSource.Cut
+            if original != accepted.contains(id) {
+                cut = whole
+            } else {
+                let rate = EpisodeLevels.sampleRate
+                let others = suggestions.filter { accepted.contains($0.id) && $0.id != id }.map { source.frames(range(of: $0)) }
+                cut = source.part(of: whole, removing: original ? others : others + [source.frames(r)],
+                                  from: Int(from * rate), to: Int((to * rate).rounded(.up)))
+            }
             do { try player.play(source, cut, from: from, to: to) } catch {
                 problem = "Couldn’t play: \(error.localizedDescription)"
                 stopped()
@@ -284,14 +614,9 @@ final class EpisodeEditor: ObservableObject {
 
     // MARK: Play
 
-    /// The play button: starts the episode from the playhead, or stops it. While a suggestion's join is playing, that
-    /// suggestion's own button stops it.
+    /// The play button and the Space key: plays the episode from the playhead, or stops whatever is playing.
     func togglePlay() {
-        switch playing {
-        case .episode: halt()
-        case .join: break
-        case nil: play()
-        }
+        if playing != nil { halt() } else { play() }
     }
 
     private func play() {
@@ -315,6 +640,7 @@ final class EpisodeEditor: ObservableObject {
     func halt() {
         starting?.cancel()
         starting = nil
+        listening = nil
         player.stop()
         stopped()
     }
@@ -322,8 +648,9 @@ final class EpisodeEditor: ObservableObject {
     /// Nothing is playing any more: stopped, or played to its end.
     private func stopped() {
         playing = nil
-        if let before = playheadBeforeJoin { position = max(start, min(before, end)) }
-        playheadBeforeJoin = nil
+        listening = nil
+        if let before = playheadBefore { position = max(start, min(before, end)) }
+        playheadBefore = nil
     }
 
     // MARK: Save
@@ -362,15 +689,17 @@ final class EpisodeEditor: ObservableObject {
         making = nil
     }
 
-    /// The waveform's bars: the average level of each of `count` equal stretches with `gains` applied (one per level;
-    /// nil for the recording as it is), in dB on a fixed scale from −48 (0) to full level (1). The scale never follows
-    /// the recording, so turning Even Out Loudness on shows both the loud moments coming down and the whole episode
-    /// getting louder or quieter.
-    nonisolated static func bars(_ peaks: [Float], gains: [Float]? = nil, count: Int) -> [Float] {
-        guard !peaks.isEmpty, count > 0 else { return [] }
+    /// The waveform's bars: the average level of each of `count` equal pieces of `blocks` (all of it by default) with
+    /// `gains` applied (one per level; nil for the recording as it is), in dB on a fixed scale from −48 (0) to full
+    /// level (1). The scale never follows the recording, so turning Even Out Loudness on shows both the loud moments
+    /// coming down and the whole episode getting louder or quieter.
+    nonisolated static func bars(_ peaks: [Float], gains: [Float]? = nil, in blocks: Range<Int>? = nil, count: Int) -> [Float] {
+        let blocks = blocks ?? 0..<peaks.count
+        guard !blocks.isEmpty, count > 0 else { return [] }
         // The average, not the highest: in a long episode every stretch has a high peak, and pauses would not show.
         return (0..<count).map { i in
-            let a = i * peaks.count / count, b = min(max(a + 1, (i + 1) * peaks.count / count), peaks.count)
+            let a = blocks.lowerBound + i * blocks.count / count
+            let b = min(max(a + 1, blocks.lowerBound + (i + 1) * blocks.count / count), blocks.upperBound)
             var sum: Float = 0
             if let gains { for j in a..<b { sum += peaks[j] * gains[j] } } else { for j in a..<b { sum += peaks[j] } }
             let dB = 20 * log10(max(sum / Float(b - a), 1e-6))
@@ -387,6 +716,18 @@ final class EpisodeEditor: ObservableObject {
         let s = t / 10
         let clock = s >= 3600 ? String(format: "%d:%02d:%02d", s / 3600, s % 3600 / 60, s % 60) : String(format: "%d:%02d", s / 60, s % 60)
         return tenths ? clock + ".\(t % 10)" : clock
+    }
+}
+
+extension Array {
+    /// The index of the first element for which `belongs` is true, in an array where all those come after the rest.
+    func partitioningIndex(where belongs: (Element) -> Bool) -> Int {
+        var low = 0, high = count
+        while low < high {
+            let mid = (low + high) / 2
+            if belongs(self[mid]) { high = mid } else { low = mid + 1 }
+        }
+        return low
     }
 }
 

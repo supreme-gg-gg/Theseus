@@ -184,6 +184,27 @@ final class EpisodeEditsTests: XCTestCase {
         XCTAssertFalse(EditRules.startsAgain(removed: ["very"], after: ["very", "big"]))
     }
 
+    func testSmallWordsShowARestartOnlyWhereBothBegin() {
+        XCTAssertTrue(EditRules.startsAgain(removed: ["and", "i", "was"], after: ["and", "i", "was", "late", "again"]))
+        XCTAssertTrue(EditRules.startsAgain(removed: ["and", "the"], after: ["um", "and", "the", "river", "rose"]), "a filler first is still the start")
+        XCTAssertFalse(EditRules.startsAgain(removed: ["the", "bridge", "that", "we", "crossed", "and", "the"], after: ["second", "road", "is", "slower", "and", "the", "first"]),
+                       "'and the' comes round again in any talk")
+        XCTAssertTrue(EditRules.startsAgain(removed: ["we", "saw", "the", "numbers", "and", "the"], after: ["we", "saw", "the", "numbers", "fall"]),
+                      "words that mean something count anywhere")
+    }
+
+    func testAPhraseSaidTwiceIsNotAFalseStart() {
+        let (said, lines) = sentence("Okay, here we go. Here we, here we go with the first question.")
+        let twice = EditRules.check([proposal(1, "Here we,", "here we go with")], words: said, lines: lines)
+        XCTAssertEqual(twice.dropped.map(\.why), [.saidAlready], "the whole phrase came just before: it is being repeated")
+        XCTAssertTrue(twice.kept.isEmpty)
+        let (once, lines2) = sentence("We have an hour. Here we, here we go with the first question.")
+        XCTAssertEqual(EditRules.check([proposal(1, "Here we,", "here we go with")], words: once, lines: lines2).kept, [4...5], "the same words as a real false start")
+        XCTAssertFalse(EditRules.saidAlready(removed: ["the", "reason", "that", "the"], before: ["well"], after: ["the", "reason", "that", "we", "left"]))
+        XCTAssertFalse(EditRules.saidAlready(removed: ["here", "we"], before: ["okay", "here", "we", "are"], after: ["here", "we", "go"]),
+                       "what was said before has to be the phrase as it is finished")
+    }
+
     func testARetakeMustSayItAgain() {
         let first = "so the second thing i wanted to raise is the cost of of the whole hmm let me start that again".split(separator: " ").map(String.init)
         XCTAssertTrue(EditRules.startsAgain(removed: first, after: "so the second thing i wanted to raise is the cost of upkeep".split(separator: " ").map(String.init)))
@@ -231,6 +252,14 @@ final class EpisodeEditsTests: XCTestCase {
         XCTAssertEqual(w[1].end, 1.68, accuracy: 0.01, "two words with one time share it by their length")
         XCTAssertEqual(w[3].end, 2.2, accuracy: 0.01, "a word in two pieces is one word")
         XCTAssertEqual(w[4].end, 2.4, accuracy: 0.01, "never past the end of the phrase")
+        XCTAssertNil(w[0].confidence, "the recognizer said nothing about it")
+
+        var unsure = part("too ", 3.0, 3.2), sure = part("creatively", 3.2, 3.9)
+        unsure.transcriptionConfidence = 0.2
+        sure.transcriptionConfidence = 0.9
+        let heard = Transcriber.words(of: unsure + sure, from: 3.0, to: 3.9)
+        XCTAssertEqual(heard.map(\.confidence), [0.2, 0.9], "how sure it was of each word is kept")
+        XCTAssertEqual(EditRules.tidied(heard + [TimedWord(text: "–", start: 3.9, end: 4, confidence: 0.1)]).last?.confidence, 0.1)
     }
 
     // MARK: The finder, with a stand-in for Claude
@@ -254,6 +283,7 @@ final class EpisodeEditsTests: XCTestCase {
         let s = try XCTUnwrap(found.suggestions.first)
         XCTAssertEqual(s.removed, "what I think")
         XCTAssertEqual(s.then, "what I think we should.")
+        XCTAssertEqual(s.before, "So", "the words before it, to show it in its sentence")
         XCTAssertTrue(s.start > 0.70 && s.start < 0.75 && s.end > 2.05 && s.end < 2.20, "\(s.start) to \(s.end)")
         XCTAssertEqual(found.dropped.map(\.why), [.notFollowed, .tooShort])
         XCTAssertGreaterThan(found.usage.cost, 0)
@@ -398,7 +428,7 @@ final class EpisodeEditsTests: XCTestCase {
     /// A suggestion's play button works out the loudness for the few seconds it plays, not for the whole episode
     /// again: that took seconds on a long recording, and the button seemed dead. What is heard is still what the
     /// episode will sound like once the cut is made.
-    func testAJoinIsHeardAsItWillBeSavedWithoutWorkingOutTheWholeEpisode() async throws {
+    func testAPlaceIsHeardBothWaysWithoutWorkingOutTheWholeEpisode() async throws {
         // Quiet talk, one loud second just before the stretch to cut, and another loud one much later.
         try take(seconds: 60) { ($0 >= 19 && $0 < 20) || ($0 >= 40 && $0 < 41) ? -8 : -28 }
         let s = try await EpisodeSource.load(session: dir)
@@ -415,7 +445,8 @@ final class EpisodeEditsTests: XCTestCase {
         for already in [[], [30.0...31.0]] {   // nothing cut yet, and with another cut made
             let whole = s.cut(from: 0, to: 60, removing: already, evenLoudness: true)
             let made = s.cut(from: 0, to: 60, removing: already + [20...22], evenLoudness: true)   // once it is cut
-            let join = s.join(in: whole, without: s.frames(20...22), from: 17 * 48_000, to: 25 * 48_000)
+            let others = already.map(s.frames)
+            let join = s.part(of: whole, removing: others + [s.frames(20...22)], from: 17 * 48_000, to: 25 * 48_000)
             XCTAssertEqual(join.setting, whole.setting, "what the episode settled on is kept")
             XCTAssertLessThan(try XCTUnwrap(join.gains).count, 20 * 750, "and only these seconds are worked out")
             let a = try heard(made, from: 17, to: 25), b = try heard(join, from: 17, to: 25)
@@ -426,12 +457,19 @@ final class EpisodeEditsTests: XCTestCase {
             XCTAssertEqual(b.last, 0, "it ends without a click")
             XCTAssertEqual(b[3 * 48_000 - 1], 0, "faded out at the join")
             XCTAssertEqual(b[3 * 48_000], 0, "and in again")
+
+            // And once it is cut, the same place as it was recorded, its two seconds back in.
+            let original = s.part(of: made, removing: others, from: 17 * 48_000, to: 25 * 48_000)
+            let c = try heard(whole, from: 17, to: 25), d = try heard(original, from: 17, to: 25)
+            XCTAssertEqual(d.count, 8 * 48_000, "nothing is stepped over")
+            XCTAssertEqual(d.count, c.count)
+            XCTAssertLessThan(zip(c, d).dropLast(480).map { abs($0 - $1) }.max()!, 0.004, "the same sound as before it was cut")
         }
         let asRecorded = s.cut(from: 0, to: 60, evenLoudness: false)
-        let plain = s.join(in: asRecorded, without: s.frames(20...22), from: 17 * 48_000, to: 25 * 48_000)
+        let plain = s.part(of: asRecorded, removing: [s.frames(20...22)], from: 17 * 48_000, to: 25 * 48_000)
         XCTAssertNil(plain.gains, "with the loudness left alone it is left alone here too")
         XCTAssertEqual(try heard(plain, from: 17, to: 25).count, 6 * 48_000)
-        XCTAssertEqual(s.join(in: asRecorded, without: 0..<2_880_000, from: 17 * 48_000, to: 25 * 48_000).count, 0, "everything left out plays nothing")
+        XCTAssertEqual(s.part(of: asRecorded, removing: [0..<2_880_000], from: 17 * 48_000, to: 25 * 48_000).count, 0, "everything left out plays nothing")
     }
 
     /// A press shows on the button before the sound is ready, a second press takes it back, and a press straight
@@ -451,31 +489,71 @@ final class EpisodeEditsTests: XCTestCase {
             return editor.player.isPlaying
         }
         let one = editor.suggestions[0], two = editor.suggestions[1]
+        let b = AVAudioPCMBuffer(pcmFormat: editor.player.engine.manualRenderingFormat, frameCapacity: 4800)!
+        /// Lets what is playing play to its end, a tenth of a second at a time, and says how long that took and
+        /// whether the playhead was seen between `through`. The player looks every tenth of a real second, so the
+        /// length is a few tenths over.
+        func playOut(_ version: EpisodeEditor.Playing, through: ClosedRange<Double> = 10.05...10.95) async throws -> (seconds: Double, passed: Bool) {
+            var seconds = 0.0, passed = false
+            while editor.playing == version, editor.player.isPlaying, seconds < 30 {
+                _ = try editor.player.engine.renderOffline(4800, to: b)
+                seconds += 0.1
+                try await Task.sleep(for: .milliseconds(30))   // the next stretch is scheduled, the playhead reported
+                if through.contains(editor.position) { passed = true }
+            }
+            return (seconds, passed)
+        }
 
-        editor.togglePreview(one)
-        XCTAssertEqual(editor.playing, .join("1"), "its button shows Stop from the press on")
+        editor.listen(to: one, .withCut)
+        XCTAssertEqual(editor.playing, .withCut("1"), "its button shows Stop from the press on")
+        XCTAssertEqual(editor.focused, "1", "and the suggestion is the one being looked at")
         let itSounds = try await sounds()
         XCTAssertTrue(itSounds)
-        let b = AVAudioPCMBuffer(pcmFormat: editor.player.engine.manualRenderingFormat, frameCapacity: 4800)!
         _ = try editor.player.engine.renderOffline(4800, to: b)
         try await Task.sleep(for: .milliseconds(250))
-        XCTAssertEqual(editor.position, 7.1, accuracy: 0.05, "the playhead shows where the join is")
-        editor.togglePreview(two)   // another one while the first plays
-        XCTAssertEqual(editor.playing, .join("2"))
+        XCTAssertEqual(editor.position, 7.1, accuracy: 0.05, "the playhead shows where it is playing")
+        editor.listen(to: two, .original)   // another one while the first plays
+        XCTAssertEqual(editor.playing, .original("2"))
+        XCTAssertEqual(editor.focused, "2")
         let theOtherSounds = try await sounds()
         XCTAssertTrue(theOtherSounds)
-        editor.togglePlay()         // the play button is off while a join plays
-        XCTAssertEqual(editor.playing, .join("2"))
-        editor.togglePreview(two)   // its own button stops it
+        editor.togglePlay()         // the play button, or Space, stops whatever is playing
         XCTAssertNil(editor.playing)
+        XCTAssertNil(editor.listening)
         XCTAssertFalse(editor.player.isPlaying)
-        XCTAssertEqual(editor.position, 0, "and the playhead is back where Play will start")
+        XCTAssertEqual(editor.position, 17, accuracy: 0.001, "and the playhead is back just before the suggestion")
 
-        editor.togglePreview(one)
-        editor.togglePreview(one)   // pressed again before any sound: taken back, not started twice
+        editor.listen(to: one, .original)
+        editor.listen(to: one, .original)   // pressed again before any sound: taken back, not started twice
         try await Task.sleep(for: .milliseconds(300))
         XCTAssertNil(editor.playing)
         XCTAssertFalse(editor.player.isPlaying)
+
+        // The place as recorded, 3 s either side of its 1 s, and then the same without it.
+        editor.listen(to: one, .original)
+        XCTAssertEqual(editor.playing, .original("1"))
+        XCTAssertEqual(editor.listening, .original)
+        let originalSounds = try await sounds()
+        XCTAssertTrue(originalSounds)
+        let asRecorded = try await playOut(.original("1"))
+        XCTAssertEqual(asRecorded.seconds, 7.2, accuracy: 0.4, "3 s, the second that would go, 3 s")
+        XCTAssertTrue(asRecorded.passed, "the playhead runs through the stretch")
+        XCTAssertNil(editor.playing, "it stops by itself, and nothing follows")
+        XCTAssertNil(editor.listening)
+        XCTAssertEqual(editor.position, 7, accuracy: 0.001, "the playhead is back where the listening began")
+        editor.listen(to: one, .withCut)
+        XCTAssertEqual(editor.listening, .withCut)
+        let withCutSounds = try await sounds()
+        XCTAssertTrue(withCutSounds)
+        let without = try await playOut(.withCut("1"))
+        XCTAssertEqual(without.seconds, 6.2, accuracy: 0.4, "the same seconds with the second left out")
+        XCTAssertFalse(without.passed, "the playhead jumps the stretch")
+        XCTAssertNil(editor.playing)
+        XCTAssertNil(editor.listening)
+        XCTAssertEqual(editor.position, 7, accuracy: 0.001)
+
+        editor.focus(nil)
+        editor.seek(0)
 
         editor.setCut(one, true)    // the loudness has to be worked out again
         editor.togglePlay()
@@ -485,6 +563,13 @@ final class EpisodeEditsTests: XCTestCase {
         editor.setCut(two, true)    // a change stops what is playing: it is no longer what will be saved
         XCTAssertNil(editor.playing)
         XCTAssertFalse(editor.player.isPlaying)
+
+        editor.listen(to: one, .original)   // a suggestion that is cut can still be heard as it was recorded
+        let cutSounds = try await sounds()
+        XCTAssertTrue(cutSounds)
+        let back = try await playOut(.original("1"))
+        XCTAssertEqual(back.seconds, 7.2, accuracy: 0.4, "its second is played, though the episode leaves it out")
+        XCTAssertTrue(back.passed)
 
         editor.setStart(1); editor.setStart(2); editor.setCut(two, false); editor.evenLoudness = false
         editor.togglePlay()         // after several changes in a row, the last state is what plays
@@ -506,6 +591,191 @@ final class EpisodeEditsTests: XCTestCase {
         XCTAssertFalse(editor.player.isPlaying)
     }
 
+    /// The waveform shows any part of the recording, and the playhead is never left inside a stretch that is cut.
+    @MainActor
+    func testTheWaveformZoomsAndThePlayheadKeepsOutOfCuts() async throws {
+        try take(seconds: 60) { _ in -20 }
+        SavedEdits(takes: SavedEdits.takes(in: dir), suggestions: [
+            EditSuggestion(id: "1", start: 10, end: 11, removed: "what I think", then: "what I think we should"),
+            EditSuggestion(id: "2", start: 20, end: 21.5, removed: "and then", then: "and then we left", before: "we packed"),
+        ], accepted: ["2"], model: "claude-opus-5-5", cost: 0).save(in: dir)
+        SavedWords.save("so here is what I think what I think we should".split(separator: " ").enumerated().map {
+            TimedWord(text: String($1), start: 8.5 + Double($0) * 0.5, end: 9 + Double($0) * 0.5)
+        }, in: dir)
+        let editor = EpisodeEditor(EpisodeTarget(dir: dir, title: "T"))
+        await editor.load()
+        XCTAssertEqual(editor.visible, 0...60, "the whole recording to begin with")
+        XCTAssertFalse(editor.isZoomed)
+        XCTAssertEqual(editor.bars.count, EpisodeEditor.barCount)
+        XCTAssertEqual(editor.words.count, 11)
+
+        editor.focus("1")
+        XCTAssertEqual(editor.focused, "1")
+        XCTAssertEqual(editor.visible.lowerBound, 6, accuracy: 0.001, "the suggestion, the 3 s played either side and a little more")
+        XCTAssertEqual(editor.visible.upperBound, 15, accuracy: 0.001)
+        XCTAssertEqual(editor.position, 7, accuracy: 0.001, "the playhead is where listening starts")
+        XCTAssertTrue(editor.wordsFit)
+        XCTAssertEqual(editor.talk(around: editor.suggestions[0]).before, "so here is", "saved without the words before it: found by their times")
+        XCTAssertEqual(editor.talk(around: editor.suggestions[1]).before, "we packed")
+        editor.context = 10
+        XCTAssertEqual(editor.visible.upperBound - editor.visible.lowerBound, 23, accuracy: 0.001)
+        editor.context = 3
+
+        editor.zoom(by: 2)
+        XCTAssertEqual(editor.visible.upperBound - editor.visible.lowerBound, 4.5, accuracy: 0.001)
+        XCTAssertEqual(editor.visible.lowerBound, 6.5, accuracy: 0.001, "around the playhead, which stays where it is on screen")
+        editor.zoom(by: 1000)
+        XCTAssertEqual(editor.visible.upperBound - editor.visible.lowerBound, EpisodeEditor.closest, accuracy: 0.001, "no closer than this")
+        editor.scroll(by: 10)
+        XCTAssertEqual(editor.visible.lowerBound, 16.5, accuracy: 0.6)
+        editor.scroll(by: 1000)
+        XCTAssertEqual(editor.visible.upperBound, 60, accuracy: 0.001, "never past the end")
+        editor.zoom(by: 0.5, around: 59)
+        XCTAssertEqual(editor.visible.upperBound, 60, accuracy: 0.001)
+        editor.showFocused()
+        XCTAssertEqual(editor.visible.lowerBound, 6, accuracy: 0.001)
+        try await Task.sleep(for: .milliseconds(200))
+        XCTAssertEqual(editor.barsWindow, editor.visible, "the level is drawn again for what shows")
+        editor.showWholeEpisode()
+        XCTAssertEqual(editor.visible, 0...60)
+        XCTAssertFalse(editor.wordsFit)
+        editor.seek(40)
+        editor.choose("1")          // a click on the row that is already chosen
+        XCTAssertEqual(editor.focused, "1")
+        XCTAssertEqual(editor.visible.lowerBound, 6, accuracy: 0.001, "the waveform comes back to it")
+        XCTAssertEqual(editor.visible.upperBound, 15, accuracy: 0.001)
+        XCTAssertEqual(editor.position, 40, accuracy: 0.001, "and the playhead stays where it was put")
+        editor.choose("2")          // a click on another row chooses it
+        XCTAssertEqual(editor.focused, "2")
+        editor.choose("1")
+        XCTAssertEqual(editor.position, 7, accuracy: 0.001)
+        editor.showWholeEpisode()
+
+        editor.seek(20.5)           // a click inside what is cut
+        XCTAssertEqual(editor.position, 21.5, accuracy: 0.001, "goes to where the talk carries on")
+        editor.nudge(by: -0.1)      // the left arrow
+        XCTAssertEqual(editor.position, 20, accuracy: 0.001, "back over the cut, not into it")
+        editor.nudge(by: 0.1)
+        XCTAssertEqual(editor.position, 21.5, accuracy: 0.001, "and forwards over it")
+        editor.nudge(by: 1)
+        XCTAssertEqual(editor.position, 22.5, accuracy: 0.001)
+        editor.seek(10.5)           // inside one that is only suggested: it is still in the episode
+        XCTAssertEqual(editor.position, 10.5, accuracy: 0.001)
+        editor.setCut(editor.suggestions[0], true)
+        XCTAssertEqual(editor.position, 11, accuracy: 0.001, "once it is cut the playhead is out of it")
+
+        editor.focusNext()
+        XCTAssertEqual(editor.focused, "2")
+        editor.focusNext()
+        XCTAssertEqual(editor.focused, "2", "the last one stays")
+        editor.focusNext(by: -1)
+        XCTAssertEqual(editor.focused, "1")
+        editor.focus(nil)
+        editor.focusNext()
+        XCTAssertEqual(editor.focused, "1", "with none chosen, the first")
+        editor.focus("9")
+        XCTAssertNil(editor.focused)
+    }
+
+    /// Either edge of the chosen suggestion can be moved, a word at a time or freely, and put back. What is cut,
+    /// what the words show and what is saved all follow.
+    @MainActor
+    func testACutsEdgesCanBeMovedAndPutBack() async throws {
+        let source = try await talk()
+        let quiet = EpisodeQuiet(source.levels)
+        let suggested = try XCTUnwrap(EditFinder.suggestion(id: "1", 1...3, words: words, quiet: quiet, length: 4))
+        let later = EditSuggestion(id: "2", start: 3.3, end: 3.6, removed: "should.", then: "")
+        SavedEdits(takes: SavedEdits.takes(in: dir), suggestions: [suggested, later], accepted: ["1"], model: "claude-opus-5-5", cost: 0).save(in: dir)
+        SavedWords.save(words, in: dir)
+        let editor = EpisodeEditor(EpisodeTarget(dir: dir, title: "T"))
+        await editor.load()
+        editor.stepEdge(.end, by: 1)
+        XCTAssertNil(editor.suggestions[0].adjusted, "nothing moves until a suggestion is chosen")
+        editor.focus("1")
+        XCTAssertEqual(editor.talk(around: editor.suggestions[0]).removed, "what I think")
+        let length = editor.episodeLength
+
+        editor.stepEdge(.end, by: 1)        // a word more
+        var s = editor.suggestions[0]
+        XCTAssertEqual(s.range.upperBound, quiet.edge(between: words[4], and: words[5], keeping: .second), accuracy: 0.001, "to the quiet before the next word")
+        XCTAssertEqual(s.range.lowerBound, suggested.start, accuracy: 0.001)
+        XCTAssertEqual(s.start, suggested.start, "what was suggested is kept")
+        XCTAssertEqual(s.end, suggested.end)
+        XCTAssertEqual(editor.talk(around: s).removed, "what I think what", "the words follow the edges")
+        XCTAssertEqual(editor.talk(around: s).before, "So")
+        XCTAssertEqual(editor.talk(around: s).after, "I think we should.")
+        XCTAssertEqual(editor.episodeLength, length - (s.range.upperBound - suggested.end), accuracy: 0.001, "it is cut, so the episode is shorter")
+        XCTAssertEqual(editor.removed, [s.range, later.range].filter { $0 == s.range }, "and the export leaves out the stretch as it is now")
+        XCTAssertEqual(SavedEdits.load(in: dir)?.suggestions.first?.adjusted, s.adjusted, "saved with the choice")
+
+        // The sheet opened again: the moved edges are still there.
+        let again = EpisodeEditor(EpisodeTarget(dir: dir, title: "T"))
+        await again.load()
+        XCTAssertEqual(again.suggestions[0].range, s.range)
+        XCTAssertEqual(again.episodeLength, editor.episodeLength, accuracy: 0.001)
+        let cut = source.cut(from: 0, to: 4, removing: again.removed, evenLoudness: false)
+        XCTAssertEqual(Double(cut.count) / 48_000, again.episodeLength, accuracy: 0.001, "what is saved is as long as the sheet says")
+
+        editor.stepEdge(.start, by: 1)      // and a word less at the front
+        s = editor.suggestions[0]
+        XCTAssertEqual(s.range.lowerBound, quiet.edge(between: words[1], and: words[2], keeping: .first), accuracy: 0.001)
+        XCTAssertEqual(editor.talk(around: s).removed, "I think what")
+        editor.stepEdge(.start, by: -1)
+        editor.stepEdge(.end, by: -1)
+        XCTAssertNil(editor.suggestions[0].adjusted, "back where it was suggested is not adjusted")
+        for _ in 0..<6 { editor.stepEdge(.start, by: 1) }
+        XCTAssertEqual(editor.talk(around: editor.suggestions[0]).removed, "think", "the steps stop while a word is still left between the edges")
+        editor.resetEdges()
+        XCTAssertEqual(editor.episodeLength, length, accuracy: 0.001)
+
+        editor.moveEdge(.end, to: 2.52, snap: 0.08)     // a drag that ends near a word's start settles before it
+        XCTAssertEqual(editor.suggestions[0].range.upperBound, quiet.edge(between: words[4], and: words[5], keeping: .second), accuracy: 0.001)
+        editor.moveEdge(.end, to: 2.80, snap: 0.02)     // and away from one it stays where it was put
+        XCTAssertEqual(editor.suggestions[0].range.upperBound, 2.80, accuracy: 0.001)
+        editor.moveEdge(.end, to: 0.2)                  // never past the other edge
+        XCTAssertEqual(editor.suggestions[0].range.upperBound, suggested.start + EpisodeEditor.shortestCut, accuracy: 0.001)
+        editor.moveEdge(.end, to: 3.9)                  // nor into the next suggestion
+        XCTAssertEqual(editor.suggestions[0].range.upperBound, 3.3 - EpisodeEditor.apart, accuracy: 0.001)
+        editor.moveEdge(.start, to: -1)
+        XCTAssertEqual(editor.suggestions[0].range.lowerBound, 0, accuracy: 0.001)
+        editor.edgesMoved()
+        XCTAssertEqual(SavedEdits.load(in: dir)?.suggestions.first?.range, 0...(3.3 - EpisodeEditor.apart))
+
+        editor.resetEdges()
+        XCTAssertNil(editor.suggestions[0].adjusted)
+        XCTAssertEqual(editor.suggestions[0].range, suggested.start...suggested.end)
+        XCTAssertEqual(editor.talk(around: editor.suggestions[0]).removed, "what I think")
+        XCTAssertEqual(editor.episodeLength, length, accuracy: 0.001)
+        XCTAssertNil(SavedEdits.load(in: dir)?.suggestions.first?.adjusted)
+
+        // One that is only suggested: moving its edges changes nothing in the episode until it is cut.
+        editor.focus("2")
+        editor.moveEdge(.start, to: 3.2)
+        XCTAssertEqual(editor.episodeLength, length, accuracy: 0.001)
+        editor.setCut(editor.suggestions[1], true)
+        XCTAssertEqual(editor.episodeLength, length - 0.4, accuracy: 0.001)
+
+        // A file from before edges could be moved opens as it was suggested.
+        let old = #"{"id": "1", "start": 2, "end": 3.5, "removed": "what I think", "then": "what I think we"}"#
+        XCTAssertEqual(try JSONDecoder().decode(EditSuggestion.self, from: Data(old.utf8)).range, 2...3.5)
+    }
+
+    /// Without the recording's words, an edge steps from one pause to the next.
+    @MainActor
+    func testWithoutWordsAnEdgeGoesFromPauseToPause() async throws {
+        _ = try await talk()
+        SavedEdits(takes: SavedEdits.takes(in: dir), suggestions: [EditSuggestion(id: "1", start: 0.72, end: 2.1, removed: "what I think", then: "what I think we")],
+                   model: "claude-opus-5-5", cost: 0).save(in: dir)
+        let editor = EpisodeEditor(EpisodeTarget(dir: dir, title: "T"))
+        await editor.load()
+        editor.focus("1")
+        editor.stepEdge(.end, by: 1)
+        XCTAssertEqual(editor.suggestions[0].range.upperBound, 3.75, accuracy: 0.05, "the silence after the last word")
+        editor.stepEdge(.end, by: -1)
+        XCTAssertEqual(editor.suggestions[0].range.upperBound, 1.85, accuracy: 0.05, "the pause where the speaker broke off")
+        XCTAssertEqual(editor.talk(around: editor.suggestions[0]).removed, "what I think", "with no words to go by, the text stays as suggested")
+    }
+
     // MARK: What is kept beside the session
 
     func testSuggestionsAreKeptUntilTheTakesChange() async throws {
@@ -518,6 +788,21 @@ final class EpisodeEditsTests: XCTestCase {
         saved.save(in: dir)
         XCTAssertEqual(SavedEdits.load(in: dir), saved)
         XCTAssertEqual(EpisodeAudio.takes(in: dir).count, 1, "it is not taken for a take")
+
+        // The recording's words are kept the same way, and so is a file from before they had a confidence.
+        XCTAssertNil(SavedWords.load(in: dir))
+        let words = [TimedWord(text: "what", start: 2, end: 2.4, confidence: 0.4), TimedWord(text: "I", start: 2.4, end: 2.5)]
+        SavedWords.save(words, in: dir)
+        XCTAssertEqual(SavedWords.load(in: dir), words)
+        XCTAssertEqual(EpisodeAudio.takes(in: dir).count, 1)
+        let plain = try JSONDecoder().decode([TimedWord].self, from: Data(#"[{"text": "what", "start": 2, "end": 2.4}]"#.utf8))
+        XCTAssertNil(plain[0].confidence)
+
+        // A file saved by version 1.0, before a suggestion kept the words before it.
+        let old = #"{"takes": [], "suggestions": [{"id": "1", "start": 2, "end": 3.5, "removed": "what I think", "then": "what I think we"}], "accepted": ["1"], "model": "claude-opus-5-5", "cost": 0.05}"#
+        let opened = try JSONDecoder().decode(SavedEdits.self, from: Data(old.utf8))
+        XCTAssertEqual(opened.suggestions.first?.removed, "what I think")
+        XCTAssertNil(opened.suggestions.first?.before)
 
         // Opening the sheet again shows them, with the choices made, and calls nothing.
         ClaudeClient.standIn = { _ in XCTFail("nothing is sent until Suggest Edits is pressed"); throw StandInClaude.offline }
@@ -539,6 +824,7 @@ final class EpisodeEditsTests: XCTestCase {
         // Recorded some more: the old suggestions are about another episode.
         try take(2, seconds: 1) { _ in -20 }
         XCTAssertNil(SavedEdits.load(in: dir))
+        XCTAssertNil(SavedWords.load(in: dir))
         let later = await EpisodeEditor(EpisodeTarget(dir: dir, title: "T"))
         await later.load()
         await MainActor.run {
