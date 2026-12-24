@@ -1382,6 +1382,8 @@ final class Session: ObservableObject {
                 return CardSource(title: title, url: url, fromSearch: true)
             }.prefix(3).map { $0 }
             var confidence = Confidence(rawValue: c.confidence ?? "") ?? .low
+            // A question Claude was sure of and didn't look up: the card says so, instead of "couldn't verify".
+            let unsearched = origin == .direct && confidence == .high && sources.isEmpty && res.usage.searches == 0
             // A card with no source from a real search this turn can't be shown as confident.
             if sources.isEmpty { confidence = .low }
             let verdict = Verdict(rawValue: c.verdict ?? "") ?? .unclear
@@ -1400,7 +1402,8 @@ final class Session: ObservableObject {
                         kind: CardKind(rawValue: c.kind ?? "") ?? (origin == .direct ? .answer : .factCheck),
                         about: c.about ?? "", headline: headline, detail: c.detail ?? "",
                         verdict: verdict, confidence: confidence, sources: sources,
-                        mapNodeId: nodeId.isEmpty ? nil : nodeId)
+                        // The map's badges mean a point was researched.
+                        mapNodeId: nodeId.isEmpty || unsearched ? nil : nodeId, unsearched: unsearched ? true : nil)
         }
         return (cards, dropped)
     }
