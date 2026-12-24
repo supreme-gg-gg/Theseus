@@ -29,6 +29,36 @@ extension ArgumentMap {
         return nodes.filter { $0.parent == root && $0.type == .thread }
     }
 
+    /// Every topic (thread) under `id`, at any depth.
+    func nestedTopics(of id: String) -> [MapNode] {
+        let ids = subtree(id)
+        return nodes.filter { $0.id != id && $0.type == .thread && ids.contains($0.id) }
+    }
+
+    /// The points of a topic, without those of the topics nested in it. Includes the topic itself.
+    func ownPoints(of id: String) -> [String] {
+        let nested = nestedTopics(of: id).reduce(into: Set<String>()) { $0.formUnion(subtree($1.id)) }
+        let ids = subtree(id).subtracting(nested)
+        return nodes.map(\.id).filter { ids.contains($0) }
+    }
+
+    /// Where a topic was first taken up: its own first line, else the first of anything under it. nil when nobody did.
+    func firstDiscussed(_ id: String) -> Int? {
+        if let own = node(id)?.firstLine, own > 0 { return own }
+        return subtree(id).compactMap { node($0)?.firstLine }.filter { $0 > 0 }.min()
+    }
+
+    /// The labels for the session list: the topics that were discussed, the top level first, then those nested in them.
+    /// "Earlier topics" is a drawer, not a topic.
+    var discussedTopics: [MapNode] {
+        (topics + topics.flatMap { nestedTopics(of: $0.id) }).filter { $0.id != Self.earlierTopicsId && firstDiscussed($0.id) != nil }
+    }
+
+    /// Outline topics nobody took up, wherever the global pass has put them; not a heading over several of them.
+    var undiscussedTopics: [MapNode] {
+        nodes.filter { $0.type == .thread && firstDiscussed($0.id) == nil && nestedTopics(of: $0.id).isEmpty }
+    }
+
     /// Long-term memory: every topic in one or two lines, in the order they came up.
     var topicOutline: String {
         guard let root = rootId else { return "(no topics yet)" }
@@ -48,7 +78,7 @@ extension ArgumentMap {
             if !t.summary.isEmpty { out += " — \(t.summary)" }
             out += "\n"
             for sub in children(of: t.id) where sub.type == .thread {
-                out += "  - \(sub.id) [sub-topic] \(sub.label)\n"
+                out += "  - \(sub.id) [sub-topic\(firstDiscussed(sub.id) == nil ? ", not discussed yet" : "")] \(sub.label)\n"
             }
         }
         return out
@@ -93,16 +123,12 @@ extension ArgumentMap {
         let firstNew = dto.from_line ?? max(1, lastLine)
         switch decision {
         case "switch", "continue":
-            if let t = m.reopenTopic(of: target) {
-                m.activeTopic = t
-                // An outline topic reached for the first time.
-                if let i = m.nodes.firstIndex(where: { $0.id == target }), m.nodes[i].firstLine == 0 { m.nodes[i].firstLine = firstNew }
-            }
+            if let t = m.takeUp(target, from: firstNew) { m.activeTopic = t }
         case "new", "tangent":
             let label = Self.readable(dto.new_topic_label)
             var id = clean(dto.new_topic_id)
             if label.count >= 3 {
-                if let dup = m.duplicate(of: label, type: .thread), let t = m.reopenTopic(of: dup) {
+                if let dup = m.duplicate(of: label, type: .thread), let t = m.takeUp(dup, from: firstNew) {
                     m.activeTopic = t   // a "new" topic that already exists is a return to it
                 } else {
                     if id.isEmpty || m.node(id) != nil { id = "t-" + String(label.lowercased().filter { $0.isLetter || $0 == " " }
@@ -136,6 +162,17 @@ extension ArgumentMap {
         var m = applying(dto, upTo: lastLine, scope: subtree(topic), home: topic, maxNew: maxNew, onDrop: onDrop)
         m.setSummary(of: topic, dto.topic_summary)
         return m
+    }
+
+    /// The talk is on this topic: returns the top-level topic its points go to. An outline topic reached for the first
+    /// time is discussed from `line` on, and gets a place of its own: the global pass may have put it under another
+    /// topic before anyone spoke about it, and everything said on it would be filed there.
+    private mutating func takeUp(_ id: String, from line: Int) -> String? {
+        if let i = nodes.firstIndex(where: { $0.id == id }), nodes[i].type == .thread, nodes[i].firstLine == 0 {
+            if id != Self.earlierTopicsId, firstDiscussed(id) == nil, let rootId { nodes[i].parent = rootId }
+            nodes[i].firstLine = line
+        }
+        return reopenTopic(of: id)
     }
 
     private mutating func setSummary(of topic: String, _ raw: String?) {
@@ -178,6 +215,54 @@ extension ArgumentMap {
         return (archive ?? []).filter { al[$0.id] == id }.sorted { $0.firstLine < $1.firstLine }
     }
 
+    /// Folds a node into another: its children move over, and it goes to the archive with an alias. Nothing if that
+    /// would fold a node into itself or into something under it.
+    mutating func fold(_ id: String, into target: String) {
+        guard id != target, node(target) != nil, !subtree(id).contains(target),
+              let i = nodes.firstIndex(where: { $0.id == id }) else { return }
+        let gone = nodes.remove(at: i)
+        for j in nodes.indices where nodes[j].parent == id {
+            nodes[j].parent = target
+            // What answered an objection backs the point the objection was to.
+            if gone.type == .con, gone.parent == target { nodes[j].type = nodes[j].type.otherSide }
+        }
+        if let t = nodes.firstIndex(where: { $0.id == target }) {
+            // The card comes along (`byNode`), its verdict doesn't: the target may say something else, or more.
+            if nodes[t].cardId.isEmpty { nodes[t].cardId = gone.cardId }
+            if nodes[t].firstLine == 0 || (gone.firstLine > 0 && gone.firstLine < nodes[t].firstLine) { nodes[t].firstLine = gone.firstLine }
+        }
+        archive = (archive ?? []) + [gone]
+        var al = aliases ?? [:]
+        al[id] = target
+        for (k, v) in al where v == id { al[k] = target }
+        aliases = al
+        if currentNodeId == id { currentNodeId = target }
+    }
+
+    /// "for" or "against": which side of its direct parent a reason is on. Anything else, or a node that isn't a reason: no change.
+    private mutating func setSide(of id: String, _ side: String) {
+        guard let i = nodes.firstIndex(where: { $0.id == id }), [.pro, .con].contains(nodes[i].type) else { return }
+        if side == "for" { nodes[i].type = .pro } else if side == "against" { nodes[i].type = .con }
+    }
+
+    /// Links a card to the point it names. Its verdict becomes the point's badge only when the card checked that very
+    /// claim: a true fact mentioned beside an opinion says nothing about the opinion. A card that is only about the
+    /// point leaves an earned badge, and the card behind it, alone. Returns whether the map changed.
+    mutating func link(_ card: Card) -> Bool {
+        guard let id = card.mapNodeId, let i = nodes.firstIndex(where: { $0.id == id }),
+              [.claim, .pro, .con, .question].contains(nodes[i].type) else { return false }
+        let before = nodes[i]
+        if card.checksNode == true, card.confidence != .low, nodes[i].type != .question, let badge = EvidenceStatus(card.verdict) {
+            nodes[i].evidence = badge
+            nodes[i].cardId = card.id
+        } else if !nodes[i].evidence.isVerdict {
+            // Plain data and answers give no verdict, but the point is no longer "not checked yet".
+            if card.verdict == .na { nodes[i].evidence = .none }
+            nodes[i].cardId = card.id
+        }
+        return nodes[i] != before
+    }
+
     /// Apply the per-topic merger, only inside `topic`.
     /// - saidFrom: the first line the merger was shown, when the topic's earlier lines were left out: it can't
     ///   check a point from before that, so it doesn't correct one.
@@ -193,32 +278,24 @@ extension ArgumentMap {
             let target = resolve(clean(op.target))
             switch clean(op.op) {
             case "merge":
-                // Fold a duplicate into the node it repeats: its children move over, the node goes to the archive.
-                guard id != topic, id != target, scope.contains(id), scope.contains(target),
-                      !m.subtree(id).contains(target), let i = m.nodes.firstIndex(where: { $0.id == id }) else { continue }
-                let gone = m.nodes.remove(at: i)
-                for j in m.nodes.indices where m.nodes[j].parent == id { m.nodes[j].parent = target }
-                if let t = m.nodes.firstIndex(where: { $0.id == target }) {
-                    if m.nodes[t].cardId.isEmpty && !gone.cardId.isEmpty { m.nodes[t].cardId = gone.cardId; m.nodes[t].evidence = gone.evidence }
-                    if m.nodes[t].firstLine == 0 || (gone.firstLine > 0 && gone.firstLine < m.nodes[t].firstLine) { m.nodes[t].firstLine = gone.firstLine }
-                }
-                m.archive = (m.archive ?? []) + [gone]
-                var al = m.aliases ?? [:]
-                al[id] = target
-                for (k, v) in al where v == id { al[k] = target }
-                m.aliases = al
-                if m.currentNodeId == id { m.currentNodeId = target }
+                guard id != topic, scope.contains(id), scope.contains(target) else { continue }
+                m.fold(id, into: target)
             case "move":
                 guard id != topic, scope.contains(id), scope.contains(target), !m.subtree(id).contains(target),
                       let i = m.nodes.firstIndex(where: { $0.id == id }) else { continue }
                 m.nodes[i].parent = target
+                // Under another parent a reason can change sides.
+                m.setSide(of: id, clean(op.side))
+            case "side":
+                guard scope.contains(id) else { continue }
+                m.setSide(of: id, clean(op.side))
             case "relabel":
                 guard scope.contains(id), Self.readable(op.label).count >= 3, let i = m.nodes.firstIndex(where: { $0.id == id }) else { continue }
                 m.nodes[i].label = Self.readable(op.label)
             case "correct":
                 guard id != topic, scope.contains(id), let i = m.nodes.firstIndex(where: { $0.id == id }) else { continue }
                 // A card's verdict is on the point as it stood, and a point from before the lines shown can't be checked.
-                guard m.nodes[i].cardId.isEmpty, saidFrom == 0 || m.nodes[i].firstLine >= saidFrom else { continue }
+                guard !m.nodes[i].evidence.isVerdict, saidFrom == 0 || m.nodes[i].firstLine >= saidFrom else { continue }
                 let label = Self.readable(op.label), summary = Self.readable(op.summary)
                 if label.count >= 3 { m.nodes[i].label = label }
                 if !summary.isEmpty { m.nodes[i].summary = summary }

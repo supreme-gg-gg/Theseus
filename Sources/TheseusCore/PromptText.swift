@@ -36,7 +36,8 @@ Card rules (people read each card in about 2 seconds):
 - verdict: supported / disputed / mixed / unclear for checks of a claim; "n/a" for definitions, plain data and news summaries. "disputed" tells someone they are wrong in front of others: use it only with high confidence. When a "disputed" verdict would hinge on a single number or name that speech recognition could have misheard (e.g. "fifteen" for "fifty", a similar-sounding name), don't dispute: show a plain data card that states the correct figure or name, with verdict "n/a".
 - confidence: high only when strong, consistent sources agree; medium when sources are decent but limited; low when evidence is thin, conflicting, outdated, or you could not verify it.
 - sources: 1-3 sources, each a URL that appeared in your web_search results in this turn, with a short title. Prefer primary sources (journals, official statistics, the original reporting) over aggregators.
-- map_node_id: if the card addresses a node from the argument map you were given, put its id; otherwise "".
+- map_node_id: if the card addresses a node from the argument map you were given, put its id; otherwise "". A fact, quote or example someone used while arguing for a node addresses it too.
+- checks_node: is your verdict also the verdict on that node? true when the node states the claim you checked, in whatever words: a node "Rents fell after the cap" and a card on whether rents fell after the cap. false when the node says something else, or more, and what you checked was only said beside it or used to argue for it: a node "The cap was a success" and the same card. Always false for a question, an opinion, a value or a prediction. Test: had your verdict been "disputed", would the node be wrong?
 
 The transcript comes from live speech recognition, so expect misheard words. Lines may start with a speaker label ("Speaker 1:" or a name). When they do, use it to tell who holds which position; a label can be wrong for a few words at a turn change. When lines have no label, don't guess who said what. Read it charitably. Don't repeat a card that was already shown unless you have materially new information.
 
@@ -106,7 +107,8 @@ You tidy one topic of a live argument map of a spoken discussion, right after th
 
 Ops (fill unused fields with ""):
 - merge: id says the same thing as target, or is a minor detail of target (e.g. a supporting example under its claim); fold id into target (its children move to target). The folded node stays in the archive.
-- move: put id under a better parent (target) within this topic, e.g. a reason attached to the wrong claim.
+- move: put id under a better parent (target) within this topic, e.g. a reason attached to the wrong claim. For a pro or con, side: "for" or "against" the new parent.
+- side: a pro or con that is on the wrong side of its parent. side: "for" when it backs the node it sits directly under, "against" when it goes against it. Check every pro and con: read its parent's label, then ask whether this makes that more or less true. Who said it and what it says about the topic as a whole don't matter.
 - relabel: give id a clearer label (at most 6 words).
 - correct: id says something other than what was said, e.g. it gives a view to the wrong person, or takes one side's point for the other's. label (at most 6 words) and summary (at most 15 words): what it should say. Only for what is wrong, not for style.
 - status: for a claim, set status to agreed (the participants converged), contested (they clearly disagree) or open (left unresolved). Judge from what was said.
@@ -133,11 +135,12 @@ You tidy a live argument map of a spoken discussion. People glance at it during 
 Ops (fill unused fields with "" or []):
 - group: put several existing nodes under a NEW thread. id: a new slug like "t-us-politics"; label: at most 5 words; parent: "" for the root, or an existing thread; members: the ids to move under it.
 - move: put a topic under a better parent topic (making it a sub-topic), or back to the root (parent "root"). id: the topic; parent: its new parent.
+- covered: an outline topic marked "not discussed yet" whose question the talk did take up, under another topic. id: the outline topic; parent: the topic that covered it. It is folded in there and no longer counts as left to discuss. Only when that topic's label and summary show that this very question was argued; a related subject isn't enough.
 - relabel: give a node a clearer label (at most 6 words). Use it when two topics have near-identical labels, so they read differently, or to fix a vague label.
 
 Goals, in order:
 1. At most 6 threads directly under the root. Group related topics under a broader one rather than leaving many siblings. An off_track or tangent thread may stay at the top so drift stays visible.
-2. Two topics about the same subject: move one under the other (or group both), so the duplicate is folded in, not lost.
+2. Two topics about the same subject: move one under the other (or group both), so the duplicate is folded in, not lost. For a topic "not discussed yet" that another one covered, use covered instead: people read the topics left over as what they still have to talk about.
 3. central_question: keep it stable; people use it as the title of the discussion. Return a new one (one question, at most 15 words) only when at least 2 topics that were discussed at length fall outside the current question, or it is plainly wrong. Otherwise "".
 
 Prefer few, large-effect ops. Use only ids that appear in the map. Keep the order of discussion in mind: don't group topics that were discussed far apart unless they really are one subject.
@@ -152,7 +155,7 @@ Prefer few, large-effect ops. Use only ids that appear in the map. Keep the orde
 
     private static let mapRouting = """
 - continue: still on the active topic (route_topic_id = the active topic id).
-- switch: the talk moved to, or back to, another existing topic, including an outline topic not discussed yet (route_topic_id = that topic's id).
+- switch: the talk moved to, or back to, another existing topic (route_topic_id = that topic's id). This includes a topic marked "not discussed yet", which comes from the participants' outline: when someone reads its question out, or brings up what it asks in other words, switch to it rather than open a new topic for it.
 - new: a new subject relevant to the central question (new_topic_id: a slug like "t-housing"; new_topic_label: at most 5 words).
 - tangent: a digression loosely related or unrelated (banter, logistics, an aside). Also new_topic_id / new_topic_label.
 Switch topics only when the subject really changed for more than a passing mention. A quick reference to another topic is still "continue". But when the talk settles on a distinctly different subject for a while (another country, another policy, another question someone could name in a few words), that is "new" even if it is related to the active topic: a topic should be one subject, not a whole debate. Prefer an existing topic over a new one when it fits; there should rarely be more than 6 topics.
@@ -163,7 +166,7 @@ Switch topics only when the subject really changed for more than a passing menti
 Node types inside a topic:
 - thread: a sub-topic (only when a topic clearly splits in two; rare).
 - claim: a position someone takes.
-- pro / con: a main reason for or against a claim, or one rebuttal of such a reason. Only reasons that carry the argument.
+- pro / con: a main reason for or against a claim, or one rebuttal of such a reason. Only reasons that carry the argument. The side is about the direct parent and nothing else: pro when it makes the parent's label more likely to be true, con when less. A reason why "X can't do Y" is a pro under "X can't do Y", however negative it sounds; so is one that backs an objection, under that objection.
 - question: an important open question raised and left unresolved.
 """
 

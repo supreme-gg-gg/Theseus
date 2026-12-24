@@ -29,7 +29,7 @@ extension Prompts {
                 "items": [
                     "type": "object",
                     "additionalProperties": false,
-                    "required": ["kind", "about", "headline", "detail", "verdict", "confidence", "map_node_id", "sources"],
+                    "required": ["kind", "about", "headline", "detail", "verdict", "confidence", "map_node_id", "checks_node", "sources"],
                     "properties": [
                         "kind": ["type": "string", "enum": CardKind.allCases.map(\.rawValue)] as [String: Any],
                         "about": ["type": "string"],
@@ -38,6 +38,7 @@ extension Prompts {
                         "verdict": ["type": "string", "enum": Verdict.allCases.map(\.rawValue)] as [String: Any],
                         "confidence": ["type": "string", "enum": Confidence.allCases.map(\.rawValue)] as [String: Any],
                         "map_node_id": ["type": "string"],
+                        "checks_node": ["type": "boolean"],
                         "sources": [
                             "type": "array",
                             "items": [
@@ -189,7 +190,7 @@ extension Prompts {
                     "additionalProperties": false,
                     "required": ["op", "id", "parent", "label", "members"],
                     "properties": [
-                        "op": ["type": "string", "enum": ["group", "move", "relabel"]] as [String: Any],
+                        "op": ["type": "string", "enum": ["group", "move", "covered", "relabel"]] as [String: Any],
                         "id": ["type": "string"],
                         "parent": ["type": "string"],
                         "label": ["type": "string"],
@@ -211,14 +212,15 @@ extension Prompts {
                 "items": [
                     "type": "object",
                     "additionalProperties": false,
-                    "required": ["op", "id", "target", "label", "summary", "status"],
+                    "required": ["op", "id", "target", "label", "summary", "status", "side"],
                     "properties": [
-                        "op": ["type": "string", "enum": ["merge", "move", "relabel", "correct", "status", "gap", "split"]] as [String: Any],
+                        "op": ["type": "string", "enum": ["merge", "move", "side", "relabel", "correct", "status", "gap", "split"]] as [String: Any],
                         "id": ["type": "string"],
                         "target": ["type": "string"],
                         "label": ["type": "string"],
                         "summary": ["type": "string"],
                         "status": ["type": "string", "enum": ["agreed", "contested", "open", ""]] as [String: Any],
+                        "side": ["type": "string", "enum": ["for", "against", ""]] as [String: Any],
                     ] as [String: Any],
                 ] as [String: Any],
             ] as [String: Any],
