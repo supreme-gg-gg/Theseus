@@ -76,10 +76,9 @@ extension TestLaunch {
     /// - `loudness:on|off`, `wait:SECONDS`, `save:PATH` (Export, without the save panel).
     /// - `shot:NAME`: keeps the sheet as it looks now as `shot-NAME.png` in the frames folder.
     /// - `mute`: from here on the play buttons use the real output, turned down by 80 dB so that nobody hears it.
-    /// - `press:play` (or `key:space`): the play button, as a click presses it. `original:N`, `with-cut:N`, `both:N`:
-    ///   suggestion N's three listen buttons.
+    /// - `press:play` (or `key:space`): the play button, as a click presses it. `original:N`, `with-cut:N`:
+    ///   suggestion N's two listen buttons.
     /// - `sound`: waits for sound to reach the output and says how long after the last press that was.
-    ///   `second`: after `both:N`, waits for With Cut to follow Original and says when its sound came.
     ///   `ended`: waits for it to stop by itself. All take a limit in seconds (30).
     /// - `seek:S` (a click on the waveform at S), `trim-start:S`, `trim-end:S`, `suggest-start` (Suggest Edits, without waiting),
     ///   `save-start:PATH` (Export, without waiting), `close` (as when the sheet closes), `state`.
@@ -173,26 +172,11 @@ extension TestLaunch {
                 for w in NSApp.windows where w.isSheet {
                     log.append(String(format: "sheet: %.0f x %.0f, %@", w.frame.width, w.frame.height, w.styleMask.contains(.resizable) ? "can be resized" : "fixed size"))
                 }
-            case "original", "with-cut", "both":
+            case "original", "with-cut":
                 pressed = Date()
-                let what: EpisodeEditor.Listen = parts[0] == "original" ? .original : parts[0] == "both" ? .both : .withCut
+                let what: EpisodeEditor.Listen = parts[0] == "original" ? .original : .withCut
                 for s in pick(value) { editor.listen(to: s, what) }
                 log.append("\(step): \(shown(editor))")
-            case "second":
-                // After Both: Original has played and With Cut follows it.
-                let limit = Double(value) ?? 30
-                var turned: Date?
-                while Date().timeIntervalSince(pressed) < limit, turned == nil {
-                    if case .withCut = editor.playing { turned = Date() } else if editor.playing == nil { break }
-                    try? await Task.sleep(for: .milliseconds(5))
-                }
-                if let turned {
-                    while Date().timeIntervalSince(turned) < 10, heard.first(after: turned) == nil { try? await Task.sleep(for: .milliseconds(5)) }
-                    let gap = heard.first(after: turned).map { String(format: "its sound %.2f s later", $0.timeIntervalSince(turned)) } ?? "NO SOUND"
-                    log.append(String(format: "second: With Cut followed %.2f s after the press, %@ (%@)", turned.timeIntervalSince(pressed), gap, shown(editor)))
-                } else {
-                    log.append("second: With Cut NEVER FOLLOWED (\(shown(editor)))")
-                }
             case "mute":
                 heard.listen(to: editor.player.engine)
                 log.append("mute: real output, turned down 80 dB")
@@ -246,8 +230,8 @@ extension TestLaunch {
     private static func shown(_ editor: EpisodeEditor) -> String {
         switch editor.playing {
         case .episode: return "Pause on the play button"
-        case .original(let id): return "Stop: Original of suggestion \(id)" + (editor.listening == .both ? " (Both, 1 of 2)" : "")
-        case .withCut(let id): return "Stop: With Cut of suggestion \(id)" + (editor.listening == .both ? " (Both, 2 of 2)" : "")
+        case .original(let id): return "Stop: Original of suggestion \(id)"
+        case .withCut(let id): return "Stop: With Cut of suggestion \(id)"
         case nil: return "nothing playing"
         }
     }

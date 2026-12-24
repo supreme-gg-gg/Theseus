@@ -440,7 +440,6 @@ private struct BeforeAndAfter: View {
             HStack(spacing: Space.small) {
                 listen(s, .original, "Original", key: "o", help: "Plays this place as recorded, with the struck-through words (O)")
                 listen(s, .withCut, "With Cut", key: "w", help: "Plays the same seconds with the struck-through words left out (W)")
-                listen(s, .both, "Both", key: "b", help: "Plays Original, then With Cut (B)")
                 Spacer(minLength: Space.medium)
                 Button { editor.setCut(s, !cut) } label: { Text(cut ? "Put Back" : "Cut").frame(minWidth: decideWidth) }
                     .keyboardShortcut("c", modifiers: [])
@@ -501,10 +500,9 @@ private struct BeforeAndAfter: View {
     /// Which version is playing now, always on the same line.
     private func playing(_ s: EditSuggestion) -> String {
         guard editor.playingSuggestion == s.id else { return "Original has the words. With Cut leaves them out." }
-        let both = editor.listening == .both
         switch editor.playing {
-        case .original: return both ? "Playing Original (1 of 2): as recorded" : "Playing Original: as recorded"
-        default: return both ? "Playing With Cut (2 of 2): the words left out" : "Playing With Cut: the words left out"
+        case .original: return "Playing Original: as recorded"
+        default: return "Playing With Cut: the words left out"
         }
     }
 }

@@ -96,8 +96,8 @@ final class EpisodeEditor: ObservableObject {
         case withCut(String)
     }
     @Published private(set) var playing: Playing?
-    /// The three ways to hear a suggestion.
-    enum Listen: Equatable { case original, withCut, both }
+    /// The two ways to hear a suggestion.
+    enum Listen: Equatable { case original, withCut }
     /// The listen button that was pressed, until what it started has played or is stopped.
     @Published private(set) var listening: Listen?
 
@@ -560,8 +560,8 @@ final class EpisodeEditor: ObservableObject {
         return (before, s.removed, s.then)
     }
 
-    /// Plays a few seconds around a suggestion: as recorded, with its words left out, or one after the other. The
-    /// same button again stops it.
+    /// Plays a few seconds around a suggestion: as recorded, or with its words left out. The same button again
+    /// stops it.
     func listen(to s: EditSuggestion, _ what: Listen) {
         let wasThis = listening == what && playingSuggestion == s.id
         halt()
@@ -577,10 +577,9 @@ final class EpisodeEditor: ObservableObject {
         switch playing { case .original(let id), .withCut(let id): return id; default: return nil }
     }
 
-    private func begin(_ version: Playing, after wait: Duration = .zero) {
+    private func begin(_ version: Playing) {
         playing = version
         starting = Task {
-            if wait > .zero { try? await Task.sleep(for: wait) }
             guard let id = playingSuggestion, let s = suggestions.first(where: { $0.id == id }),
                   let source, let whole = await currentCut(), !Task.isCancelled else {
                 if !Task.isCancelled { stopped() }
@@ -643,11 +642,6 @@ final class EpisodeEditor: ObservableObject {
 
     /// Nothing is playing any more: stopped, or played to its end.
     private func stopped() {
-        // The original has played to its end and the version with the cut comes next.
-        if listening == .both, case .original(let id) = playing, !player.isPlaying, starting != nil {
-            begin(.withCut(id), after: .milliseconds(400))
-            return
-        }
         playing = nil
         listening = nil
         if let before = playheadBefore { position = max(start, min(before, end)) }
