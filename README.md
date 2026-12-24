@@ -44,7 +44,7 @@ Podcast mode (Mac only, off until you turn it on in Settings) records a session 
 
 - **Record:** **Listen** becomes **Record**, and the audio is saved on your Mac beside the session's cards and map.
 - **Export Episode…:** listen back, trim the start and end, and save an M4A file at the loudness podcast apps expect.
-- **Suggest Edits:** finds false starts. Play each join, then press **Cut** to take it out, or leave it in.
+- **Suggest Edits:** finds false starts. See each one in its sentence, hear it as recorded and with the cut, then press **Cut** or leave it in.
 - **Private:** the audio never leaves your Mac. Suggest Edits sends only a transcript to Claude.
 - **Safe:** the original recording is never changed.
 

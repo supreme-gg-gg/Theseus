@@ -63,7 +63,19 @@ final class EpisodeEditor: ObservableObject {
         }
     }
     /// The recording's words with their times, once it has been transcribed. They lie under the waveform.
-    @Published private(set) var words: [TimedWord] = []
+    @Published private(set) var words: [TimedWord] = [] {
+        didSet { wordStarts = quiet?.starts(of: words) ?? words.map(\.start) }
+    }
+    /// Where each word begins for a listener, which is where it is written under the waveform.
+    private(set) var wordStarts: [Double] = []
+
+    /// The middle of word `i` as it is heard: a stretch that holds it takes the word out.
+    func middle(ofWord i: Int) -> Double {
+        let from = wordStarts[i]
+        return (from + (i + 1 < words.count ? max(from, wordStarts[i + 1]) : max(from, words[i].end))) / 2
+    }
+    /// Where the recording is quiet. Worked out the first time it is needed.
+    private lazy var quiet: EpisodeQuiet? = source.map { EpisodeQuiet($0.levels) }
     /// Transcribing only to show the words, 0...1.
     @Published private(set) var hearingWords: Double?
 

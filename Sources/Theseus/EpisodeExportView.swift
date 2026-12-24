@@ -48,6 +48,8 @@ private struct EpisodeSheet: View {
             await TestLaunch.runExportSteps(editor)
         }
         .defaultFocus($playFocused, true)
+        // The play button isn't there yet while the recording is prepared.
+        .onChange(of: editor.canEdit) { _, ready in if ready { playFocused = true } }
         .onDisappear { editor.close() }
     }
 
@@ -705,15 +707,17 @@ private struct Waveform: View {
         guard editor.wordsFit, !all.isEmpty else { return }
         let first = all.partitioningIndex { $0.end >= editor.visible.lowerBound }
         var free: [CGFloat] = [-.infinity, -.infinity]   // where each row's last word ends
-        for w in all[first...] {
+        let starts = editor.wordStarts
+        for i in first..<all.count {
+            let w = all[i]
             if w.start > editor.visible.upperBound { break }
-            let middle = (w.start + w.end) / 2
+            let middle = i < starts.count ? editor.middle(ofWord: i) : (w.start + w.end) / 2
             let gone = editor.suggestions.contains { editor.range(of: $0).contains(middle) }
             var text = Text(w.text).font(.caption).foregroundStyle(gone ? .secondary : .primary)
             if gone { text = text.strikethrough() }
             if let sure = w.confidence, sure < EpisodeEditor.unsure { text = text.underline(pattern: .dot) }
             let label = ctx.resolve(text)
-            let from = x(w.start, size.width), width = label.measure(in: size).width
+            let from = x(i < starts.count ? starts[i] : w.start, size.width), width = label.measure(in: size).width
             ctx.fill(Path(CGRect(x: from, y: top - 3, width: 1, height: 3)), with: .style(.tertiary))
             guard let row = free.indices.first(where: { free[$0] + 4 <= from }) else { continue }
             free[row] = from + width

@@ -481,6 +481,19 @@ struct EpisodeQuiet: Sendable {
     }
 
     private func isQuiet(_ i: Int) -> Bool { level[i] < threshold[i / Self.chunk] }
+
+    /// Where each of `words` begins for a listener: the quiet just before it is heard, which is where a cut that
+    /// starts with it would start. The recognizer's own time for a word's start is often in the pause before it,
+    /// or still inside the word before. Never earlier than the word before it.
+    func starts(of words: [TimedWord]) -> [Double] {
+        var out: [Double] = []
+        out.reserveCapacity(words.count)
+        for i in words.indices {
+            let at = i == 0 ? words[0].start : edge(between: words[i - 1], and: words[i], keeping: .first)
+            out.append(max(at, out.last ?? 0))
+        }
+        return out
+    }
     private func index(_ seconds: Double) -> Int { max(0, min(level.count - 1, Int(seconds / Self.step))) }
 
     /// The quiet stretch between two words that follow each other, in steps; nil when one runs into the other.

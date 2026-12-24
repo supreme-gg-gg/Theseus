@@ -126,6 +126,7 @@ Each session is a folder: `~/Documents/Theseus Sessions/<id>/` on the Mac, and t
 | `summary.json` | The small entry the session list reads: title, length, card count, topics, cost |
 | `audio/take-01.caf`, … | Mac, podcast mode only: the microphone as recorded, 24-bit, a new take after each pause or microphone change. Not part of a shared session |
 | `audio/suggested-edits.json` | Mac, podcast mode only: what Suggest Edits found for these takes, which of them are cut, and what the call cost. Thrown away when the takes change. Not part of a shared session |
+| `audio/words.json` | Mac, podcast mode only: the recording's words with their times and the recognizer's confidence, for the Export Episode waveform. Made on the Mac and never sent. Thrown away when the takes change |
 
 The recap is built from these files with no model call. A file that can't be read is renamed `*.bad` and reported, never overwritten. CLI runs (`make replay`) also write `events.jsonl` and `summary.md` for tests.
 
