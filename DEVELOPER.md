@@ -16,7 +16,7 @@ Everything goes through `make`. Run `make` alone to list the targets.
 | `make replay FILE=<file> [OUT=<dir>] [ARGS="…"]` | Replay a transcript or recording (below). |
 | `make score RUN=<dir> REF=<reference.md>` | Score a run's map against a reference tree (below). |
 | `make ios` | Build the iPhone app for the Simulator (below). |
-| `make ios-device` | Build, install and open the app on an iPhone connected by cable. Keeps its chats and API key. `tools/ios-device.sh --check` does everything but install. |
+| `make ios-device` | Build, install and open the app on an iPhone connected by cable. Keeps its chats and API key, and prints the day it stops opening (below). `tools/ios-device.sh --check` does everything but install. |
 | `make test-ios` / `make test-live-phone` | iPhone tests (see Testing). |
 | `make icon` | Rebuild `Resources/AppIcon.icns` from `Resources/Icon/AppIcon-1024.png`. |
 | `make clean` | Remove build outputs. Keeps `runs/`. |
@@ -87,6 +87,7 @@ To try it without AirDrop: `open -a "$PWD/$(tools/build-label.sh path)" file.the
 
 - **Simulator:** `make ios` builds; `make test-ios [FILE=transcript.txt]` replays a transcript through the live screen, ends the chat and saves screenshots of every screen to `runs/test-ios-<stamp>/` with the session folder. The Simulator has no on-device speech recognition, so listening and speaker labels need a real iPhone. For layout changes, a debug build launched with `-showLive <session folder>` shows a saved session as the live screen without any API calls (Pause and Resume work; don't End it, which runs the final pass); add `-showResearching YES` to show a card on its way.
 - **Your iPhone:** open `iOS/Theseus.xcodeproj` in Xcode, pick your team under Signing & Capabilities, choose the phone and Run. Turn on Developer Mode on the phone (Settings → Privacy & Security). The API key is pasted in the app's Settings and kept in the phone's Keychain.
+- **How long it opens:** an app signed with a free Apple account stops opening after 7 days; its chats stay, and installing again brings it back. `make ios-device` prints the date. It asks Apple for a new profile when the saved one has under 3 days left (the old one moves to `Provisioning Profiles (set aside)` beside Xcode's folder), signs the app from scratch, and installs nothing if the signature or the profile is wrong (`tools/ios-signing.py`).
 - **Debug launch arguments** (Debug builds only): `-replay <file>` plays a transcript into a new chat, `-replaySpeed N`, `-endAfterReplay`; `-showSettings`; `-openLatest recap|map|cards|transcript`; `-library <dir>`. The key can come from `ANTHROPIC_API_KEY` in the launch environment (`SIMCTL_CHILD_ANTHROPIC_API_KEY` with `simctl launch`), which `tools/ios-sim.sh` does from `.env`.
 
 ## Credentials
