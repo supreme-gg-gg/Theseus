@@ -51,6 +51,9 @@ private struct EpisodeSheet: View {
         // The play button isn't there yet while the recording is prepared.
         .onChange(of: editor.canEdit) { _, ready in if ready { playFocused = true } }
         .onDisappear { editor.close() }
+        .sheet(isPresented: Binding(get: { editor.showsChapters }, set: { if !$0 { editor.closeChapters() } })) {
+            EpisodeChaptersView(editor: editor)
+        }
     }
 
     private func progress(_ text: String, _ done: Double) -> some View {
@@ -103,6 +106,10 @@ private struct EpisodeSheet: View {
                 NSWorkspace.shared.activateFileViewerSelecting(EpisodeAudio.takes(in: editor.target.dir))
             }
             .help("The untouched recording, to edit in another app such as Audacity")
+            Button("Chapters…") { editor.openChapters() }
+                .disabled(!editor.canEdit || editor.chapterTopics == nil)
+                .help(editor.canEdit && editor.chapterTopics == nil ? "This session’s map has no topics to make chapters from"
+                      : "A list of times and titles from the map’s topics, for the episode’s description in podcast apps")
             Spacer()
             if case .saved = editor.phase {
                 Button("Export Again…", action: export)

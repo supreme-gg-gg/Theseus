@@ -53,7 +53,8 @@ App launch flags (after `open "$(tools/build-label.sh path)" --args`):
   - Listening through the real output without anyone hearing it: `mute` first (turns the output down by 80 dB, which is silence to a person and still a signal to measure), then `press:play` or `key:space` (the play button), `original:N`, `with-cut:N` (a suggestion's two listen buttons), `sound` (waits for sound to reach the output and writes how long after the last press that was) and `ended` (waits for it to stop by itself). **A step that plays without `mute` before it is heard on the Mac.**
   - The waveform: `seek:S` (a click at S seconds), `nudge:S`, `key:left`, `key:right`, `zoom:in|out|all|focus` or `zoom:FACTOR`, `scroll:S`, `trim-start:S`, `trim-end:S`.
   - A suggestion's edges (choose it first): `edge-start:S`, `edge-end:S` (a drag to S seconds, snapping as a drag does), `step-start:±1`, `step-end:±1` (the word arrows), `edge-reset`.
-  - The rest: `loudness:on|off`, `save:<path>` (exports), `save-start:<path>` and `suggest-start` (without waiting), `shot:<name>` (copies the sheet to `shot-<name>.png`), `wait:<seconds>`, `sheet` (its size, and whether it can be resized), `close` and `state` (what the buttons show, the playhead, the trimmed ends, the episode length). `steps.txt` ends with the longest the main thread made anything wait; the twice-a-second screenshots themselves hold it for 0.2 to 0.4 s.
+  - Chapters: `chapters` (opens the sheet and waits for the list), `chapter-title:N=TITLE`, `chapter-remove:N`, `chapters-reset`, `chapters-save:<path>`, `chapters-cancel` and `chapters-close` (Done). Each writes the list to `steps.txt`. Steps are separated by commas, so a title can't have one.
+  - The rest: `loudness:on|off`, `save:<path>` (exports), `save-start:<path>` and `suggest-start` (without waiting), `shot:<name>` (copies the sheet to `shot-<name>.png`, and a sheet over it to `shot-<name>-2.png`), `wait:<seconds>`, `sheet` (its size, and whether it can be resized), `close` and `state` (what the buttons show, the playhead, the trimmed ends, the episode length). `steps.txt` ends with the longest the main thread made anything wait; the twice-a-second screenshots themselves hold it for 0.2 to 0.4 s.
   - **Run this after changing playback or loudness**, on a recording of 20 minutes or more with saved suggestions: `--export-steps "mute,original:1,sound,ended,with-cut:1,sound,ended,cut:1,press:play,sound,press:play,loudness:off,press:play,sound"`. Every `sound` line should be under a second in a debug build and about 0.15 s in a release build. The unit tests use a few seconds of audio and can't show a press that waits for a whole episode to be worked out: that is how a play button that took 5 s to answer got through.
 - `--playback <run folder>` shows a saved run as if it were happening: its lines, cards and map edits arrive at their recorded times, and the "Discussing now" outline follows the talk (`--playback-speed N`, default 2). There are no API calls and no microphone. Use it with `--record-frames` for the README GIF, which is ten minutes of talk at 24 times its speed. Frames are saved opaque and the GIF uses no transparency, so it shows the same in every viewer; 64 colours and no dithering keep it under 5 MB:
 
@@ -149,6 +150,8 @@ make replay FILE=samples/external/shapiro-destiny-35min.txt OUT=runs/my-test ARG
 
 `.build/debug/Theseus suggest-edits <session folder or audio file>` runs Suggest Edits as the Export Episode sheet does: it transcribes on-device, sends the transcript to Claude, checks the answers and prints each suggestion (time, length, the words to cut, the words after) with the ones the rules dropped and the cost, about $0.20 for 25 minutes. `-o out.m4a` writes the episode with every suggestion cut, to listen to or to transcribe again. `--save-words FILE` and `--words FILE` save and reuse the timed transcript, `--no-call --transcript FILE` stops before the call and writes the text Claude would see (free), and `--json FILE` saves the suggestions. Nothing in a session folder is changed.
 
+`.build/debug/Theseus chapters <session folder>` prints the chapters the Chapters sheet would show, with the session's saved cuts and titles. It is free: it transcribes on-device when the session has no saved words. `--start S`, `--end S` and `--no-cuts` try another trim, `-o FILE` writes the list, `--save-words FILE` and `--words FILE` save and reuse the timed transcript, and `--explain` shows each topic visit, the lines it covers and where it was found. Nothing in the session folder is changed.
+
 To test it on a recording with known answers, `tools/make-edit-test.sh` reads `samples/edit-test.txt` aloud with two of the Mac's voices (free, needs `sox`), and `samples/reference/edit-test.md` lists the six planted false starts and the decoys that must stay. Then transcribe the `-o` file again and read the joins: a count of suggestions doesn't show a cut that leaves a word behind. On real talk, read every suggestion against the transcript.
 
 The run report also gives the median card latency: seconds from the end of the oldest line the look hadn't read yet to the card, so the longest the claim can have waited. (Before December 22 it counted from the newest line, which left out the wait for the look.) Step mode leaves out the time the calls take; use `--speed` or a live run for the real figure.
@@ -163,7 +166,7 @@ Each run folder (`runs/` is gitignored) holds:
 - `summary.md`: every card with its line, verdict, confidence and sources; every claim that was looked up without giving a card; every reasoning note; every flag with its outcome and the reviewer's reason; the final map as an outline; time and cost of each step, what came of its calls, and why the rules dropped anything; errors. **Start here.**
 - `events.jsonl`: every call start and end, card and map update, in order.
 - `calls.jsonl`: one line per model call: the step, model, tokens, seconds, cost, what came of it and why the rules dropped anything from it. The apps write it for real sessions too. The names are OpenTelemetry's for generative AI (`gen_ai.*`, ours are `theseus.*`), so that a trace exporter could send the lines as they are. As there, `gen_ai.usage.input_tokens` includes the cached ones.
-- `map-edits.jsonl`: every map change with the node before and after, and for each quick step the topic and point the talk was on.
+- `map-edits.jsonl`: every map change with the node before and after, and for each quick step the topic and point the talk was on and the first line on it.
 - `transcript.jsonl`, `cards.json`, `notes.json` (reasoning notes), `map.json`, `meta.json`, `summary.json`: the same session files the app writes.
 
 In the app, **Developer → Open Run Folder… (⇧⌘O)** or `make open RUN=…` shows a run as it ended. Nothing calls the model unless you add lines.
@@ -224,7 +227,7 @@ The map and card design is in [docs/design.md](docs/design.md).
 | `ClaudeClient.swift` | Claude HTTP client: search, cards, JSON output, caching, retries, credentials. |
 | `Transcriber.swift` | Mic and audio files through SpeechAnalyzer, one recognizer per mic channel, utterance and sentence splitting, audio replay. |
 | `Speakers.swift` | On-device speaker labels for a shared mic (FluidAudio Sortformer). |
-| `CLI.swift`, `MapScore.swift` | `replay`, `transcribe`, `episode`, `suggest-edits` and `score` commands. |
+| `CLI.swift`, `MapScore.swift` | `replay`, `transcribe`, `episode`, `suggest-edits`, `chapters` and `score` commands. |
 | `Recap.swift` | Session list entries and the recap. |
 | `SessionFile.swift` | The `.theseus` file that moves a session between devices: format, export, and saving a received one. |
 | `Shared.swift` | Keychain, `.env`-style replay text parsing and small helpers. |
@@ -239,6 +242,7 @@ The map and card design is in [docs/design.md](docs/design.md).
 | `EpisodeSource.swift`, `EpisodeLoudness.swift` | Joins the takes, steps over the stretches that are cut, evens out the loudness of what is left (−16 LUFS, as podcast apps expect) and writes the M4A. |
 | `EpisodeEdits.swift` | Suggest Edits: the prompt and schema (`EditFinder`), the rules that check each answer against the transcript (`EditRules`), where a cut's edges go (`EpisodeQuiet`), and the file that keeps suggestions with the session. **Tunables are at the top of `EditRules` and `EpisodeQuiet`.** |
 | `EpisodeEditor.swift`, `EpisodeExportView.swift` | The Export Episode sheet: playback, trimming, suggested edits, saving. |
+| `EpisodeChapters.swift`, `EpisodeChaptersView.swift` | Chapters: which topic each line was on (`TopicVisits`), where those lines are in the recording (`WordMatch`), the list for the episode as it is trimmed and cut (`ChapterPlan`, **tunables at its top**), and the sheet. No model calls. |
 | `Support.swift` | The Mac's global hotkey. |
 | `Tests/TheseusTests/` | Offline unit tests (`make test`). |
 

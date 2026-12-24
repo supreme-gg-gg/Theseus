@@ -173,9 +173,32 @@ Press **Export…** and choose where to save. The episode is an M4A file (AAC, 1
 
 A bar shows progress. If you cancel, no half-written file is left behind. When it is done, **Show in Finder** takes you to the file, and **Export Again…** saves another version, for example with a different trim.
 
+### Chapters
+
+Apple Podcasts and Spotify can show chapters when the episode's description has a list of times and titles in it. **Chapters…**, at the bottom of the Export Episode sheet, makes that list from the topics on the session's map:
+
+```
+00:00:00 City Trees and Summer Heat
+00:14:20 Who Pays for Watering?
+00:31:05 Paris and Its Schoolyards
+```
+
+1. Trim the episode and make your cuts first. The times fit the episode as it stands now, so if you change the trim or a cut later, open Chapters again and copy the new list.
+2. Press **Chapters…**. The first time, the recording is transcribed on your Mac to find where each topic starts, which takes about a minute for an hour of talk. After Suggest Edits or Show Words it is ready at once.
+3. **Check the titles.** They are the map's names for the topics, so a name can be misheard, and one that made sense on the map may not to a listener. Click a title to change it. The minus button removes a chapter, and the one before it then runs on.
+4. **Copy** the list, or **Save…** it as a text file named after the episode.
+
+**Done** keeps your changes with the session, **Cancel** forgets them, and **Reset to Suggested** goes back to the map's own titles and brings back the chapters you removed.
+
+**Where to paste it.** Paste the list into the episode's description where you publish it, as plain text with one chapter on each line. Spotify can take a few hours to show them. If your show is hosted somewhere other than Spotify and the chapters don't appear there, enter the same list in your host's chapter editor.
+
+**What Apple and Spotify need.** The first chapter has to start at 00:00:00, and there have to be at least three. Spotify also wants them in order and at least 30 seconds apart. The list always fits this, except that a short episode, or one that stays on a single topic, may not have three topics. The sheet says so when that happens.
+
+**What it can get wrong.** A chapter can start a few seconds before or after the moment the topic really changes, so play that place if it matters. A topic discussed for less than about two minutes usually joins the chapter before it. The button is unavailable when the session's map has no topics.
+
 ### What it costs
 
-Recording, trimming, loudness and exporting are free: they run on your Mac.
+Recording, trimming, loudness, chapters and exporting are free: they run on your Mac.
 
 Suggest Edits uses your Claude API key. It cost 4 cents for three and a half minutes and about 20 cents for 25 minutes in our tests. The suggestions and your cuts are saved with the session, so opening the sheet again does not ask Claude again. If you record more in that session, the old suggestions no longer fit: they are discarded and you can ask again.
 
@@ -183,6 +206,7 @@ Suggest Edits uses your Claude API key. It cost 4 cents for three and a half min
 
 - **The audio never leaves your Mac.** It is recorded, transcribed, trimmed and exported there.
 - **Suggest Edits sends a transcript of the recording to Claude**, and nothing else. It is sent when you press the button, not before.
+- **Chapters send nothing.** They are made on your Mac from the map the session already has.
 - **Sharing a session** with AirDrop sends the transcript, cards and map. It does not include the recording.
 
 ### Where things are kept
@@ -193,7 +217,8 @@ Each session is a folder in `~/Documents/Theseus Sessions/`. Its recording is in
 |---|---|
 | `take-01.caf`, `take-02.caf`, … | The recording as it came from the microphone (24-bit, 48 kHz), one file per take. |
 | `suggested-edits.json` | The suggestions, which ones you cut, and any edges you moved. |
-| `words.json` | The recording's words and when each is said, for showing them under the waveform. Made on your Mac. |
+| `words.json` | The recording's words and when each is said, for showing them under the waveform and timing the chapters. Made on your Mac. |
+| `chapters.json` | The chapter titles you changed and the chapters you removed. |
 
 **The original is never changed.** Trimming, loudness and cuts apply only to the exported copy. **Show Original in Finder** opens this folder, so you can edit the takes in another app such as Audacity.
 

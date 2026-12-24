@@ -1,5 +1,5 @@
 import AVFoundation
-import Foundation
+import AppKit
 
 /// The session an episode is exported from.
 struct EpisodeTarget: Identifiable, Equatable {
@@ -74,6 +74,8 @@ final class EpisodeEditor: ObservableObject {
         let starts = await Task.detached(priority: .userInitiated) { quiet?.starts(of: heard) ?? heard.map(\.start) }.value
         wordStarts = starts
         words = heard
+        chapterPlan = nil
+        if showsChapters { makeChapters() }
     }
 
     /// The middle of word `i` as it is heard: a stretch that holds it takes the word out.
@@ -83,8 +85,21 @@ final class EpisodeEditor: ObservableObject {
     }
     /// Where the recording is quiet, for placing words and edges. Worked out when the recording is opened.
     private var quiet: EpisodeQuiet?
-    /// Transcribing only to show the words, 0...1.
+    /// Transcribing only for the words, 0...1: Show Words, or the chapters.
     @Published private(set) var hearingWords: Double?
+    /// Transcribing for the words gave none.
+    @Published private(set) var heardNothing = false
+
+    /// The Chapters sheet, over this one.
+    @Published private(set) var showsChapters = false
+    /// Where the map's topics start in the recording; nil until the Chapters sheet has asked for it.
+    @Published private(set) var chapterPlan: ChapterPlan?
+    /// Titles edited and chapters taken out by hand.
+    @Published private(set) var chapterChanges = SavedChapters(takes: [])
+    /// The topics of the session's map. nil when it has none.
+    @Published private(set) var chapterTopics: ChapterTopics?
+    private var chaptersBefore: SavedChapters?
+    private var planning: Task<Void, Never>?
 
     /// What is playing, or about to once its sound is ready. Set the moment a button is pressed, so it answers at once.
     enum Playing: Equatable {
@@ -155,6 +170,9 @@ final class EpisodeEditor: ObservableObject {
                 finding = .found
             }
             quiet = await Task.detached(priority: .userInitiated) { EpisodeQuiet(s.levels) }.value
+            let dir = target.dir
+            chapterTopics = await Task.detached(priority: .userInitiated) { ChapterTopics(session: dir) }.value
+            chapterChanges = SavedChapters.load(in: dir)
             await take(SavedWords.load(in: target.dir) ?? [])
             _ = await currentCut()
             await drawing?.value   // the sheet opens with its waveform drawn
@@ -415,6 +433,7 @@ final class EpisodeEditor: ObservableObject {
     func showWords() {
         guard let source, canEdit, words.isEmpty, hearingWords == nil, !finding.isBusy else { return }
         hearingWords = 0
+        heardNothing = false
         let dir = target.dir
         let heard: @Sendable (Double) -> Void = { [weak self] done in
             Task { @MainActor [weak self] in
@@ -423,10 +442,83 @@ final class EpisodeEditor: ObservableObject {
         }
         finder = Task {
             defer { hearingWords = nil }
-            guard let heardWords = try? await source.words(progress: heard), !Task.isCancelled else { return }
-            await take(EditRules.tidied(heardWords))
+            let heardWords = EditRules.tidied((try? await source.words(progress: heard)) ?? [])
+            guard !Task.isCancelled else { return }
+            guard !heardWords.isEmpty else { heardNothing = true; return }
+            await take(heardWords)
             SavedWords.save(words, in: dir)
         }
+    }
+
+    // MARK: Chapters
+
+    /// Opens the list of chapters, and makes it the first time.
+    func openChapters() {
+        guard canEdit, chapterTopics != nil else { return }
+        halt()
+        chaptersBefore = chapterChanges
+        showsChapters = true
+        makeChapters()
+    }
+
+    /// Closes it. `keeping` false: titles and chapters are as they were when it opened.
+    func closeChapters(keeping: Bool = true) {
+        if !keeping, let chaptersBefore, chaptersBefore != chapterChanges {
+            chapterChanges = chaptersBefore
+            chapterChanges.save(in: target.dir)
+        }
+        chaptersBefore = nil
+        showsChapters = false
+    }
+
+    /// Finds the map's topics in the recording's words, which are transcribed first if they haven't been. Does nothing
+    /// when that is done or going on.
+    func makeChapters() {
+        guard chapterPlan == nil, planning == nil, let chapterTopics else { return }
+        guard !words.isEmpty else { showWords(); return }
+        let words = words, quiet = quiet
+        planning = Task {
+            let plan = await Task.detached(priority: .userInitiated) { chapterTopics.plan(words: words, quiet: quiet) }.value
+            planning = nil
+            if self.words == words { chapterPlan = plan } else { makeChapters() }
+        }
+    }
+
+    /// The chapters of the episode as it is trimmed and cut now; nil until they are made.
+    var chapters: [Chapter]? {
+        guard let chapterPlan, let source else { return nil }
+        let now = source.cut(from: start, to: end, removing: removed, evenLoudness: false)
+        return chapterPlan.chapters(in: now, titles: chapterChanges.titles, removed: chapterChanges.removed)
+    }
+
+    /// An empty title is the suggested one again.
+    func setChapterTitle(_ id: Int, _ title: String) {
+        let title = ChapterTitle.line(title)
+        chapterChanges.titles[id] = title.isEmpty ? nil : title
+        chapterChanges.save(in: target.dir)
+    }
+
+    /// Takes a chapter out of the list: its talk joins the chapter before.
+    func removeChapter(_ id: Int) {
+        chapterChanges.removed.insert(id)
+        chapterChanges.save(in: target.dir)
+    }
+
+    var chaptersAreChanged: Bool { !chapterChanges.titles.isEmpty || !chapterChanges.removed.isEmpty }
+
+    /// Puts back every chapter and title as they were made from the map.
+    func resetChapters() {
+        chapterChanges = SavedChapters(takes: SavedEdits.takes(in: target.dir))
+        chapterChanges.save(in: target.dir)
+    }
+
+    func copyChapters(to board: NSPasteboard = .general) {
+        board.clearContents()
+        board.setString(ChapterList.text(chapters ?? []), forType: .string)
+    }
+
+    func saveChapters(to url: URL) throws {
+        try ChapterList.text(chapters ?? []).write(to: url, atomically: true, encoding: .utf8)
     }
 
     func isCut(_ s: EditSuggestion) -> Bool { accepted.contains(s.id) }
@@ -682,6 +774,7 @@ final class EpisodeEditor: ObservableObject {
     func close() {
         work?.cancel()
         finder?.cancel()
+        planning?.cancel()
         redraw?.cancel()
         drawing?.cancel()
         halt()
