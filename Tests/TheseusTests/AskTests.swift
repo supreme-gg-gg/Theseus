@@ -25,14 +25,14 @@ import XCTest
     private func say(_ text: String) { session.addUtterance(text, source: .mic) }
 
     func testHeldSpeechIsOneQuestionAndLaterTalkIsNot() async {
-        say("We were talking about school.")
-        session.beginAsk { say("Yeah I'm also wondering about student health.") }   // the line in progress when pressed
-        say("How many hours of sleep")
-        let sent = await session.endAsk(tail: 0) { say("do students get every night?") }   // the last words, on release
+        say("The line to the coast is slow.")
+        session.beginAsk { say("Right, and the bridges are old too.") }   // the line in progress when pressed
+        say("How many bridges cross")
+        let sent = await session.endAsk(tail: 0) { say("the Danube in Budapest?") }   // the last words, on release
         XCTAssertTrue(sent)
         XCTAssertFalse(session.askHeld)
-        say("Oh, it works. I need to change the hotkey a little bit.")
-        XCTAssertEqual(asked, ["How many hours of sleep do students get every night?"])
+        say("Good, that went through. Back to the timetable for a moment.")
+        XCTAssertEqual(asked, ["How many bridges cross the Danube in Budapest?"])
         XCTAssertEqual(session.lines.map(\.ask), [false, false, true, true, false])
     }
 
@@ -68,10 +68,10 @@ import XCTest
     func testWakePhraseWithAQuestionLeavesNothingWaiting() {
         say("Hey Theseus")              // waits for the question's line
         XCTAssertNotNil(session.askArmedUntil)
-        say("Hey Theseus, how many hours of sleep do students get?")
+        say("Hey Theseus, how many bridges cross the Danube?")
         XCTAssertNil(session.askArmedUntil)
-        say("Oh, I say it works.")
-        XCTAssertEqual(asked, ["how many hours of sleep do students get?"])
+        say("Right, back to the trains.")
+        XCTAssertEqual(asked, ["how many bridges cross the Danube?"])
     }
 
     /// Ten seconds to start the question, however long it takes to say.
@@ -110,7 +110,7 @@ import XCTest
 
     func testPressingAskWhileTheWakePhraseWaitsDoesNotSendTheLineInProgress() async {
         say("Hey Theseus")
-        session.beginAsk { say("Oh, I say it works.") }
+        session.beginAsk { say("Right, back to the trains.") }
         XCTAssertTrue(asked.isEmpty)
         await session.endAsk(tail: 0) {}
         XCTAssertTrue(asked.isEmpty)
@@ -139,11 +139,11 @@ import XCTest
             return a
         }
         var text = AttributedString()
-        for (i, w) in ["Oh, ", "I'll ", "say ", "it ", "works. ", "I ", "need ", "to ", "change ", "it."].enumerated() {
+        for (i, w) in ["So, ", "we'll ", "take ", "the ", "train. ", "It ", "leaves ", "at ", "ten ", "sharp."].enumerated() {
             text.append(word(w, Double(i) * 0.5))
         }
         // The first five words (through 2.4 s) were already committed when Ask was pressed.
-        XCTAssertEqual(Transcriber.words(of: text, after: 2.4), "I need to change it.")
+        XCTAssertEqual(Transcriber.words(of: text, after: 2.4), "It leaves at ten sharp.")
         XCTAssertEqual(Transcriber.words(of: AttributedString("no times"), after: 2.4), "no times")
     }
 }

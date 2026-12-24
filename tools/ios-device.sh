@@ -5,6 +5,9 @@
 #   tools/ios-device.sh            build, install, open
 #   tools/ios-device.sh --check    build and find the iPhone, but install nothing
 #
+# A free Apple account's signing lasts 7 days, so this gets a new profile when the saved one has under 3 days left, and it
+# checks the signature and the profile before installing (tools/ios-signing.py).
+#
 # DEVELOPMENT_TEAM=<id> picks the signing team (default: the one of this Mac's Apple Development certificate).
 # IPHONE=<UDID> picks the phone when several are connected (xcrun devicectl list devices).
 set -euo pipefail
@@ -12,12 +15,7 @@ cd "$(dirname "$0")/.."
 DD=build/ios-device
 BUNDLE=app.theseus.phone
 
-TEAM="${DEVELOPMENT_TEAM:-}"
-if [ -z "$TEAM" ]; then
-  NAME=$(security find-identity -v -p codesigning | sed -nE 's/.*"(Apple Development: .*)"$/\1/p' | head -1)
-  [ -n "$NAME" ] || { echo "No signing certificate: open iOS/Theseus.xcodeproj in Xcode once and pick your team under Signing & Capabilities."; exit 2; }
-  TEAM=$(security find-certificate -c "$NAME" -p | openssl x509 -noout -subject -nameopt multiline | sed -nE 's/^ *organizationalUnitName *= *//p' | head -1)
-fi
+TEAM=$(tools/ios-signing.py team ${DEVELOPMENT_TEAM:-})
 
 JSON=$(mktemp); trap 'rm -f "$JSON"' EXIT
 if [ -z "${IPHONE:-}" ]; then
@@ -38,21 +36,33 @@ PY
 fi
 [ -n "$IPHONE" ] || { echo "No single iPhone found on a cable. Plug it in, unlock it, tap Trust if asked, and run this again."; exit 2; }
 
-echo "Building for $IPHONE (team $TEAM)…"
-build() {
-  xcodebuild -project iOS/Theseus.xcodeproj -scheme Theseus -destination 'generic/platform=iOS' -derivedDataPath "$DD" \
-    DEVELOPMENT_TEAM="$TEAM" build -quiet "$@"
-}
-# Signing needs the Apple account only when the saved profile is missing or has expired.
-if ! build; then
-  echo "Trying again with your Apple account, in case the signing needs renewing…"
-  build -allowProvisioningUpdates || { echo "The build failed. If the errors above are about signing or your account: Xcode > Settings > Accounts, sign in again, then rerun."; exit 1; }
-fi
+echo "Building for the iPhone (team $TEAM)…"
 APP="$DD/Build/Products/Debug-iphoneos/Theseus.app"
-UNTIL=$(security cms -D -i "$APP/embedded.mobileprovision" 2>/dev/null | plutil -extract ExpirationDate raw - || true)
-[ "${1:-}" = "--check" ] && { echo "Ready: $APP (opens until $UNTIL). Nothing was installed."; exit 0; }
+build() {
+  # Start from no app: when only the profile has changed, Xcode copies it in without signing the app again.
+  rm -rf "$APP"
+  xcodebuild -project iOS/Theseus.xcodeproj -scheme Theseus -destination 'generic/platform=iOS' -derivedDataPath "$DD" \
+    DEVELOPMENT_TEAM="$TEAM" $(tools/build-label.sh xcode) build -quiet "$@"
+}
+FAILED="The build failed. If the errors above are about signing or your account: Xcode > Settings > Accounts, sign in again, then rerun."
+# Signing needs the Apple account only when the saved profile is missing, has expired or is about to.
+RENEWING=$(tools/ios-signing.py set-aside "$TEAM" "$BUNDLE")
+if [ -n "$RENEWING" ]; then
+  echo "$RENEWING"
+  if ! build -allowProvisioningUpdates; then
+    tools/ios-signing.py restore || { echo "$FAILED"; exit 1; }
+    echo "Couldn't get a new profile, so this build uses the old one, which hasn't expired yet."
+    build || { echo "$FAILED"; exit 1; }
+  fi
+elif ! build; then
+  echo "Trying again with your Apple account, in case the signing needs renewing…"
+  build -allowProvisioningUpdates || { echo "$FAILED"; exit 1; }
+fi
+UNTIL=$(tools/ios-signing.py check "$APP" "$TEAM" "$BUNDLE" "$IPHONE")
+VERSION="$(plutil -extract CFBundleShortVersionString raw "$APP/Info.plist") ($(plutil -extract CFBundleVersion raw "$APP/Info.plist"))"
+[ "${1:-}" = "--check" ] && { echo "Ready: Theseus $VERSION in $APP, opens until $UNTIL. Nothing was installed."; exit 0; }
 
 xcrun devicectl device install app --device "$IPHONE" "$APP"
-echo "Installed. This build opens until $UNTIL; after that, run this again."
+echo "Installed Theseus $VERSION. It opens until $UNTIL. Run this again before then; your chats stay."
 xcrun devicectl device process launch --device "$IPHONE" "$BUNDLE" \
   || echo "Installed, but it couldn't be opened: unlock the phone, or trust your Apple ID under Settings > General > VPN & Device Management."

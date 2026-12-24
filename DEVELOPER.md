@@ -16,7 +16,7 @@ Everything goes through `make`. Run `make` alone to list the targets.
 | `make replay FILE=<file> [OUT=<dir>] [ARGS="…"]` | Replay a transcript or recording (below). |
 | `make score RUN=<dir> REF=<reference.md>` | Score a run's map against a reference tree (below). |
 | `make ios` | Build the iPhone app for the Simulator (below). |
-| `make ios-device` | Build, install and open the app on an iPhone connected by cable. Keeps its chats and API key. `tools/ios-device.sh --check` does everything but install. |
+| `make ios-device` | Build, install and open the app on an iPhone connected by cable. Keeps its chats and API key, and prints the day it stops opening (below). `tools/ios-device.sh --check` does everything but install. |
 | `make test-ios` / `make test-live-phone` | iPhone tests (see Testing). |
 | `make icon` | Rebuild `Resources/AppIcon.icns` from `Resources/Icon/AppIcon-1024.png`. |
 | `make clean` | Remove build outputs. Keeps `runs/`. |
@@ -25,9 +25,20 @@ Use `make app` rather than Run in Xcode: the app needs its `Info.plist`, which h
 
 Dev builds are signed ad hoc, so macOS may ask for Microphone or Documents access again after a rebuild. If the session sidebar comes up empty, the rebuilt app may have lost Documents access; allow it in System Settings → Privacy & Security.
 
+### Installing it on your own Mac
+
+For a copy to keep in Applications, sign it with an Apple Development certificate. A free Apple account is enough: make the certificate in Xcode → Settings → Accounts → Manage Certificates.
+
+```bash
+security find-identity -v -p codesigning                       # prints the certificate's name
+SIGN_IDENTITY="<that name>" make dmg VERSION=<version>         # then move build/release/Theseus.app to Applications
+```
+
+An ad hoc signature is different for every build, so macOS sees each update as a new app and asks for its permissions again. With a certificate the identity stays the same, so an update keeps them. **Don't share this app or its DMG:** the signature contains the certificate's name, which can include your name or email address. To share, use `make dmg` without `SIGN_IDENTITY`, or the Release workflow ([docs/releasing.md](docs/releasing.md)). For the iPhone, see "How long it opens" below.
+
 ### Telling copies apart
 
-A build from a clean `main` is called "Theseus". Any other build carries its branch in the file name and in Finder, Spotlight, the Dock and the menu bar, such as `build/Theseus (review-edits).app`; on a detached HEAD it carries the commit, and changed files on `main` make it "Theseus (main)". **Theseus → About** shows the branch, commit, build date and whether there were uncommitted changes. `tools/build-label.sh` does the naming (`tools/build-label.sh path` prints where `make app` puts the app). Releases (`make dmg` and the Release workflow) are always plain "Theseus". All builds share one bundle identifier, so they share sessions, settings, the saved key and the microphone permission.
+A build from a clean `main` is called "Theseus". Any other build carries its branch in the file name and in Finder, Spotlight, the Dock and the menu bar, such as `build/Theseus (review-edits).app`; on a detached HEAD it carries the commit, and changed files on `main` make it "Theseus (main)". **Theseus → About** shows the branch, commit, build date and whether there were uncommitted changes. `tools/build-label.sh` does the naming (`tools/build-label.sh path` prints where `make app` puts the app). Releases (`make dmg` and the Release workflow) are always plain "Theseus". All Mac builds share one bundle identifier, so they share sessions, settings, the saved key and the microphone permission. iPhone builds made with `make` carry the same details in their `Info.plist`, and the number of commits as the build number; the app's name stays "Theseus".
 
 `make apps` lists every copy with its branch, commit, build date and size, and changes nothing. A copy is stale when its branch is merged into `origin/main` or gone, or a newer build of the same branch exists, so run `git fetch` first.
 
@@ -87,6 +98,7 @@ To try it without AirDrop: `open -a "$PWD/$(tools/build-label.sh path)" file.the
 
 - **Simulator:** `make ios` builds; `make test-ios [FILE=transcript.txt]` replays a transcript through the live screen, ends the chat and saves screenshots of every screen to `runs/test-ios-<stamp>/` with the session folder. The Simulator has no on-device speech recognition, so listening and speaker labels need a real iPhone. For layout changes, a debug build launched with `-showLive <session folder>` shows a saved session as the live screen without any API calls (Pause and Resume work; don't End it, which runs the final pass); add `-showResearching YES` to show a card on its way.
 - **Your iPhone:** open `iOS/Theseus.xcodeproj` in Xcode, pick your team under Signing & Capabilities, choose the phone and Run. Turn on Developer Mode on the phone (Settings → Privacy & Security). The API key is pasted in the app's Settings and kept in the phone's Keychain.
+- **How long it opens:** an app signed with a free Apple account stops opening after 7 days; its chats stay, and installing again brings it back. `make ios-device` prints the date. It asks Apple for a new profile when the saved one has under 3 days left (the old one moves to `Provisioning Profiles (set aside)` beside Xcode's folder), signs the app from scratch, and installs nothing if the signature or the profile is wrong (`tools/ios-signing.py`).
 - **Debug launch arguments** (Debug builds only): `-replay <file>` plays a transcript into a new chat, `-replaySpeed N`, `-endAfterReplay`; `-showSettings`; `-openLatest recap|map|cards|transcript`; `-library <dir>`. The key can come from `ANTHROPIC_API_KEY` in the launch environment (`SIMCTL_CHILD_ANTHROPIC_API_KEY` with `simctl launch`), which `tools/ios-sim.sh` does from `.env`.
 
 ## Credentials
@@ -114,11 +126,11 @@ Testing has a free tier 0 and four paid tiers, plus iPhone checks that reuse the
 | 1b. iPhone replay | `make test-ios` | The engine with the short-chat profile, through the iPhone app in the Simulator: live screen, recap, map, cards and transcript tabs, as screenshots. | ~3 min, ~$0.20 |
 | 2p. Phone settings, live | `make test-live-phone` | Tier 2 with the phone's profile (`--profile short`): the shared speech, speaker-label and line-splitting code with the phone's pacing, on the Mac's audio path. | ~6 min, ~$0.25 |
 | 4p. On the phone | By hand, on your iPhone | First-run download, a 5-minute two-person chat, a minute with the screen locked (transcription goes on; cards and the map pause until it is unlocked), a call partway through, plugging in or connecting a headset partway through, then the recap. The Simulator can't do any of this. | 15 min |
-| Card check | `python3 tools/judge-cards.py runs/<run> …`, then `make test-report RUN=…` | Opus with web search re-checks every card in one or more runs and counts wrong ones; the report then fails on any wrong card. Part of every release candidate (on the tier 1–3 runs), and used when comparing card models or prompts. | ~$0.08 a card |
+| Card check | `python3 tools/judge-cards.py runs/<run> …`, then `make test-report RUN=…` | Opus with web search re-checks every card in one or more runs and counts wrong ones; the report then lists them, and fails on more than two. Part of every release candidate (on the tier 1–3 runs), and used when comparing card models or prompts. | ~$0.08 a card |
 
 `replay --profile short` runs the CLI with the phone's settings, and `--card-model M` swaps the unprompted-card model. `summary.md` breaks the time and cost down by step, from the run's `calls.jsonl`.
 
-**Release targets** (checked in the report; set in `TARGETS` at the top of `tools/test-report.py`): at most $2 per hour of talk on the Mac (on the iPhone, under $0.80 per 20-minute chat); no failed model calls; an easy question answered within 10 s without a search, and one about a figure searched (sample discussion); live median card latency at most 45 s; live median line at most 60 words; the central question changes at most once per 10 minutes of talk; no card the card judge marks wrong (n/a until `tools/judge-cards.py` has been run on the run). The map score from `FULL=1` (coverage, wrong nodes, wordiness) has no hard target yet: compare it with the previous version's score. The latest scores on the Shapiro debate are in [docs/design.md](docs/design.md), under "Why two calls".
+**Release targets** (checked in the report; set in `TARGETS` at the top of `tools/test-report.py`): at most $2 per hour of talk on the Mac (on the iPhone, under $0.80 per 20-minute chat); no failed model calls; an easy question answered within 10 s without a search, and one about a figure searched (sample discussion); live median card latency at most 45 s; live median line at most 60 words; the central question changes at most once per 10 minutes of talk; at most two cards the card judge marks wrong (n/a until `tools/judge-cards.py` has been run on the run). That is the accuracy target for a long discussion of 30 to 40 cards. It isn't scaled down: with fewer than 30 cards, one or two wrong ones show as YOUR CALL. The report lists every card marked wrong with the reason, whatever the result. The map score from `FULL=1` (coverage, wrong nodes, wordiness) has no hard target yet: compare it with the previous version's score. The latest scores on the Shapiro debate are in [docs/design.md](docs/design.md), under "Why two calls".
 
 **Setup, once:**
 
@@ -128,7 +140,7 @@ Testing has a free tier 0 and four paid tiers, plus iPhone checks that reuse the
 
 **How the live tiers work** (`tools/live-test.sh`): the clip is sped up to 1.5x (recognition holds up at 1.5x and garbles at 2x) and played into BlackHole with `sox`. The app is launched with `--input-device "BlackHole 2ch" --listen --record-frames`, so it hears the clip exactly as it would hear a mic, with no room noise, and saves its window twice a second. After the clip the app keeps running for a minute so the last cards land, then it is quit, and the frames and audio become `video.mp4`. Nothing else may use the app while it runs: the script refuses to start if Theseus is already open.
 
-**Reading a report:** start with the PASS / FAIL line. For live runs, watch `video.mp4` and check that the map stays readable and follows the talk, the cards are right, and speakers land on the right people. A wrong card is a release blocker even when every check passes. Keep each version's `REPORT.md`, so the next version has numbers to compare with.
+**Reading a report:** start with the PASS / FAIL line. For live runs, watch `video.mp4` and check that the map stays readable and follows the talk, the cards are right, and speakers land on the right people. More wrong cards than the accuracy target allows (one or two in a long discussion of 30 to 40) block a release even when every check passes. Keep each version's `REPORT.md`, so the next version has numbers to compare with.
 
 `make test-report RUN=runs/<test dir>` rebuilds a report, for example after scoring a run by hand.
 

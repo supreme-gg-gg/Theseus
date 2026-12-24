@@ -386,7 +386,7 @@ enum EditRules {
     /// counts as the same word. A retake, being longer, needs four words in a row to come again.
     ///
     /// Words like "and the" or "it's not" come round again in any talk. A run made only of such words counts only
-    /// where both the cut and the talk after it begin with it ("but it's not, but it's not like work"); anywhere
+    /// where both the cut and the talk after it begin with it ("but it's not, but it's not that cold"); anywhere
     /// else it shows nothing.
     static func startsAgain(removed: [String], after: [String]) -> Bool {
         let window = Array(after.prefix(max(6, min(removed.count + 3, 25))))

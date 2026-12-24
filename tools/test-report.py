@@ -7,7 +7,7 @@ A run dir is a CLI replay folder (runs/<name>) or a live-test folder (tools/live
 whose session is under library/). For each run the report gives the talk length, line lengths,
 speakers, cards with verdict and latency, cost per hour of talk, the map, central-question
 changes, call errors and the map score when score.md exists. It then checks the release targets
-in TARGETS and marks each PASS, FAIL or n/a, and ends with the human test checklist.
+in TARGETS and marks each PASS, FAIL, n/a or YOUR CALL (a wrong card in a short run), and ends with the human test checklist.
 
 Reads only local files; makes no model calls.
 """
@@ -26,6 +26,8 @@ TARGETS = {
     "live_words_median": 60,      # words per transcript line (live runs)
     "question_changes_per_10min": 1,
     "easy_answer": 10,            # s to answer EASY_QUESTION, which needs no search
+    "wrong_cards": 2,             # cards the judge marks wrong in a long discussion of 30 to 40; never scaled to the run
+    "min_cards_for_accuracy": 30, # with fewer cards, one or two wrong ones are left to the person reading the report
     "min_minutes_for_cost": 8,    # shorter talks are dominated by fixed costs; cost is not judged
 }
 
@@ -127,7 +129,7 @@ def analyse(run: Path, live: bool, speed: float):
 def checks(r):
     out = []
     def add(name, ok, detail):
-        out.append((name, "n/a" if ok is None else ("PASS" if ok else "FAIL"), detail))
+        out.append((name, ok if isinstance(ok, str) else "n/a" if ok is None else ("PASS" if ok else "FAIL"), detail))
     ph = r["per_hour"]
     short = r["minutes"] < TARGETS["min_minutes_for_cost"]
     add(f"Cost at most ${TARGETS['cost_per_hour']:.2f} per hour",
@@ -160,14 +162,22 @@ def checks(r):
         else:
             add("Question about a figure is searched", searches > 0, f"{secs:.0f} s, {searches} searches")
     judged = r["judged"]
+    name = f"At most {TARGETS['wrong_cards']} wrong cards (card judge)"
     if judged is None:
-        add("No wrong cards (card judge)", None, "judge not run: python3 tools/judge-cards.py " + str(r["session"]))
+        add(name, None, "judge not run: python3 tools/judge-cards.py " + str(r["session"]))
     else:
-        wrong = [j for j in judged if j.get("verdict") == "wrong"]
+        wrong = wrong_cards(r)
+        ok = len(wrong) <= TARGETS["wrong_cards"]
+        short = bool(ok and wrong and len(judged) < TARGETS["min_cards_for_accuracy"])
         unsure = sum(1 for j in judged if j.get("verdict") in ("unsure", "error"))
-        add("No wrong cards (card judge)", not wrong,
-            f"{len(wrong)} wrong of {len(judged)} judged" + (f", {unsure} unsure" if unsure else ""))
+        add(name, "YOUR CALL" if short else ok,
+            f"{len(wrong)} wrong of {len(judged)} judged" + (f", {unsure} unsure" if unsure else "")
+            + (f"; the target is for {TARGETS['min_cards_for_accuracy']} to 40 cards, so read them below and decide" if short else ""))
     return out
+
+
+def wrong_cards(r):
+    return [j for j in r["judged"] or [] if j.get("verdict") == "wrong"]
 
 
 def steps(r):
@@ -205,6 +215,9 @@ def section(r):
     md.append(f"- Session files: `{r['session']}`")
     md += ["", "| Check | Result | Detail |", "|---|---|---|"]
     md += [f"| {a} | {b} | {c} |" for a, b, c in checks(r)]
+    if wrong_cards(r):
+        md += ["", "**Cards the judge marked wrong** (it can be mistaken, so check each one):", ""]
+        md += [f"- {j.get('headline')}: {j.get('reason')}" for j in wrong_cards(r)]
     md += steps(r)
     md += ["", f"Cards ({len(r['cards'])}):", ""]
     for c in r["cards"]:
@@ -226,7 +239,8 @@ Theseus listening on the Mac's microphone (Settings > Microphones: one shared mi
 
 - [ ] Before: add a short outline; check Settings > Microphones and that the level meter moves.
 - [ ] During: is the map readable without touching it? Does it follow the topic you are on?
-- [ ] During: are cards on time and correct? Any card you would call wrong is a release blocker.
+- [ ] During: are cards on time and correct? Note every card you would call wrong. One or two
+  in a long discussion of 30 to 40 cards is acceptable, more blocks the release, and in a shorter one it is your call.
 - [ ] During: ask one question with "Hey Theseus" and one with the hotkey. Did both answer?
 - [ ] During: are Speaker 1 and Speaker 2 on the right people? Rename them in the transcript.
 - [ ] After: open the recap. Does it match what you discussed? What is missing or wrong?
@@ -244,14 +258,17 @@ def main():
     runs = [analyse(Path(p), a.live or (Path(p) / "library").exists(), a.speed) for p in a.runs]
     all_checks = [x for r in runs for x in checks(r)]
     fails = [x for x in all_checks if x[1] == "FAIL"]
+    calls = [x for x in all_checks if x[1] == "YOUR CALL"]
+    result = "FAIL" if fails else "YOUR CALL" if calls else "PASS"
     out = Path(a.out) if a.out else Path(a.runs[0]) / "REPORT.md"
     md = ["# Theseus test report", "",
-          f"**{'FAIL' if fails else 'PASS'}**: {len(all_checks) - len(fails)} of {len(all_checks)} checks passed or n/a"
-          + (" (failed: " + "; ".join(f"{f[0]} ({f[2]})" for f in fails) + ")" if fails else "") + ".", ""]
+          f"**{result}**: {len(all_checks) - len(fails) - len(calls)} of {len(all_checks)} checks passed or n/a"
+          + (" (failed: " + "; ".join(f"{f[0]} ({f[2]})" for f in fails) + ")" if fails else "")
+          + (" (for you to decide: " + "; ".join(f"{c[0]} ({c[2]})" for c in calls) + ")" if calls else "") + ".", ""]
     md += [section(r) + "\n" for r in runs]
     md.append(HUMAN)
     out.write_text("\n".join(md))
-    print(f"Wrote {out}: {'FAIL' if fails else 'PASS'}")
+    print(f"Wrote {out}: {result}")
 
 
 if __name__ == "__main__":

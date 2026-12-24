@@ -55,7 +55,7 @@ make test-live-long         # release candidates only
 make test-ios               # iPhone app in the Simulator: FILE=<transcript> to replay another one
 make test-live-phone        # tier 2 with the phone's settings
 python3 tools/judge-cards.py runs/<run> [runs/<run> …]   # Opus re-checks every card (~$0.08 each)
-make test-report RUN=runs/<test dir>                      # rebuild REPORT.md: it now fails on any card judged wrong
+make test-report RUN=runs/<test dir>                      # rebuild REPORT.md with the cards judged wrong
 ```
 
 The Simulator has no speech recognition: never report live listening or speaker labels on the iPhone as
@@ -79,20 +79,24 @@ The checks can't judge everything. For each live run, open 4–6 frames spread o
 - The status line and Listen button look right. (Known capture artifacts, not bugs: the Listen
   button can render blank and the selected sidebar row black in recorded frames.)
 
-For iPhone screenshots (`runs/test-ios-<stamp>/`), check: the live screen's Now panel (latest points, All points), the
+For iPhone screenshots (`runs/test-ios-<stamp>/`), check: the live screen's Now panel (latest points, Show All Points), the
 "Researching" placeholder and cards; the earlier-topics list shows Agreed / Contested / Unresolved; the recap, Map
 (root visible), Cards and Transcript tabs; nothing clipped in portrait.
 
 For every card in the reports, judge whether it is correct given its sources. For a release candidate,
-run `tools/judge-cards.py` on the runs and rebuild the reports: the "No wrong cards" check fails on any card
-it marks wrong. **A wrong card is a release blocker even if every other check passes.** For speaker labels, read 5–10 transcript lines from
-`library/<session>/transcript.jsonl` and check the speaker changes match the turns.
+run `tools/judge-cards.py` on the runs and rebuild the reports: each one lists the cards it marks wrong. Read them
+and say whether each really is wrong. One or two wrong cards in a long discussion of 30 to 40 is within the target
+(AGENTS.md, "Rules"). **More than that blocks the release, even if every other check passes.** In a run with fewer
+than 30 cards the report says YOUR CALL for one or two: give the user the count and the cards, and let them decide.
+
+For speaker labels, read 5–10 transcript lines from `library/<session>/transcript.jsonl` and check the speaker
+changes match the turns.
 
 ## 4. Report back
 
 Write a short summary for the user, in this order:
 
-1. PASS or FAIL, the commit tested, and which tiers ran.
+1. PASS, FAIL or YOUR CALL, the commit tested, and which tiers ran.
 2. The numbers that moved compared with the previous version's report: cost per
    hour, card count and latency, line length, central-question changes, map score.
 3. Anything wrong you saw in the frames or cards, with the frame or card.

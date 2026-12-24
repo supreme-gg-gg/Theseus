@@ -6,6 +6,7 @@
 #   tools/build-label.sh stamp <Info.plist> [--release]
 #                                                write the name, branch, commit, uncommitted-changes flag and build
 #                                                date into the plist; --release keeps the plain name (package-mac.sh)
+#   tools/build-label.sh xcode                   the same details as xcodebuild settings, for the iPhone app
 #
 # The bundle identifier never changes: sessions, settings, the saved key and the microphone permission go with it.
 set -euo pipefail
@@ -17,7 +18,9 @@ if [ "$(git rev-parse --show-toplevel 2>/dev/null)" = "$(pwd -P)" ]; then
   COMMIT=$(git rev-parse --short=7 HEAD 2>/dev/null || true)
   BRANCH=$(git symbolic-ref --quiet --short HEAD || true)   # empty on a detached HEAD
   # What goes into the app. Notes and docs lying around don't make it a different build.
-  [ -z "$(git status --porcelain -- Sources Resources Package.swift Package.resolved)" ] || CHANGED=true
+  INPUTS="Sources Resources Package.swift Package.resolved"
+  [ "${1:-}" = xcode ] && INPUTS="Sources iOS"
+  [ -z "$(git status --porcelain -- $INPUTS)" ] || CHANGED=true
 fi
 
 # A branch name as part of a file name: letters, digits, dot, dash and underscore, 32 characters at most.
@@ -49,5 +52,11 @@ case "${1:-}" in
     plutil -replace TheseusCommit -string "$COMMIT" "$PLIST"
     plutil -replace TheseusUncommittedChanges -bool $CHANGED "$PLIST"
     plutil -replace TheseusBuildDate -string "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$PLIST" ;;
-  *) sed -n '2,11p' "$0" | sed -E 's/^# ?//'; exit 2 ;;
+  xcode)      # one setting per word: none can hold a space. iOS/Info.plist picks them up.
+    echo "CURRENT_PROJECT_VERSION=$(git rev-list --count HEAD 2>/dev/null || echo 1)"
+    echo "THESEUS_BRANCH=$BRANCH"
+    echo "THESEUS_COMMIT=$COMMIT"
+    echo "THESEUS_UNCOMMITTED_CHANGES=$CHANGED"
+    echo "THESEUS_BUILD_DATE=$(date -u +%Y-%m-%dT%H:%M:%SZ)" ;;
+  *) sed -n '2,12p' "$0" | sed -E 's/^# ?//'; exit 2 ;;
 esac
