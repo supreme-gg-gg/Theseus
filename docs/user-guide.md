@@ -19,7 +19,7 @@ You need macOS 27 on Apple silicon and a Claude API key.
 1. **Install it.** Download `Theseus-<version>-mac.dmg` from the [Releases page](https://github.com/supreme-gg-gg/Theseus/releases/latest), open it and drag Theseus to Applications. If macOS says it can't check the app, see the release notes for the one-time step. To build it from source instead, install Xcode 27 or its Command Line Tools (`xcode-select --install`) and run `make run`.
 2. **Add your API key.** Open **Theseus → Settings… (⌘,)**, paste the key and click **Save and Test**. An `ant auth login` sign-in or `ANTHROPIC_API_KEY` in the environment also work.
 3. **Press Listen.** macOS asks for Microphone access the first time. Speech-to-text runs on your Mac, and the first run downloads Apple's English speech model.
-4. **Optionally paste an outline** with the **Outline** button. It sets the central question and makes the off-track judgement sharper.
+4. **Optionally paste an outline** with the **Outline** button. It sets the central question and makes the off-track judgement sharper. Each line at the left edge becomes a topic to discuss, up to 8; from a line over 80 characters only its question is used, and a long note without one is left to Claude to read.
 
 To try it without talking, turn on **Show developer tools** in Settings, then open **Developer → Replay Transcript File…** and pick `samples/sample-discussion.txt` from this repository.
 
@@ -55,7 +55,7 @@ On the Mac, change it at any time in the menu beside **Cards**. On the iPhone, i
 - **Cards:** Theseus looks for checkable claims every 15 to 20 seconds while people talk. A card usually arrives 10 to 40 seconds after the claim, with a verdict (supported, mixed, disputed) and its sources. Hide a card you don't need; **All Cards** brings it back.
 - **Card frequency:** The menu beside **Cards** changes the [level](#card-levels) at any time. Claims that weren't checked are listed under **Worth Checking**; press **Check** on one to look it up.
 - **Ask Theseus:** Hold **⌃⌥Space** while you speak and let go to send, say "Hey Theseus, …", or type in the field under the cards (**⌘K**). A general knowledge question is answered at once, and the card says there was no web search; anything else is searched first.
-- **Map:** It builds itself as you talk. A new topic shows within about 15 seconds, and a point about half a minute after it is argued. A blue outline marks what is being discussed, and other topics fold to `+N`. Click a point for its summary, the line it came from and its card; a small symbol marks the points that have a card. Drag to pan, pinch to zoom, **Zoom to Fit** (⌘0).
+- **Map:** It builds itself as you talk. A new topic shows within about 15 seconds, and a point about half a minute after it is argued. A blue outline marks what is being discussed, and other topics fold to `+N`. Click a point for its summary, the line it came from and its card; a small symbol marks the points that have a card, and ✓, ✗ or ± a point whose own claim was checked. Drag to pan, pinch to zoom, **Zoom to Fit** (⌘0).
 - **Reasoning notes:** On **Eager** only. A purple note beside the cards names the step that doesn't follow and quotes it, and the point gets a purple mark on the map. Dismiss any you don't find useful, or turn notes off in Settings.
 - **Microphones:** Settings → Microphones. With one shared microphone, voices are told apart on your Mac as Speaker 1, Speaker 2, … (up to 4). With an audio interface, each person's microphone is transcribed on its own. Click a name in the transcript to rename it.
 - **Status:** The line under the cards shows what the microphone is doing, and "Researching" or "Answering" while a card may be on its way.
@@ -63,7 +63,7 @@ On the Mac, change it at any time in the menu beside **Cards**. On the iPhone, i
 ### Afterwards
 
 - **End (⇧⌘E):** Stops listening, tidies the map and shows the recap. Press it when you finish: quitting without it skips the final tidy. **Listen** continues the session later.
-- **Recap (⌘R):** One screen per session: the central question, each topic with what was agreed, contested and open, and every checked claim. **Copy as Markdown** for notes.
+- **Recap (⌘R):** One screen per session: the central question, each topic and the topics grouped under it with what was agreed, contested and open, and every checked claim. **Copy as Markdown** for notes.
 - **Past sessions:** The sidebar lists them by day. Search, click to reopen, right-click to rename or delete.
 - **Share:** In the recap, the Session menu, or by right-clicking a session: AirDrop the whole session to your iPhone or another Mac and continue it there.
 

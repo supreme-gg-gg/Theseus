@@ -108,18 +108,8 @@ struct RecapView: View {
             }
             ForEach(recap.topics) { t in
                 Section {
-                    VStack(alignment: .leading, spacing: Space.small) {
-                        HStack {
-                            Text(t.label).font(.headline)
-                            DriftLabel(drift: t.drift)
-                        }
-                        if !t.summary.isEmpty { Text(t.summary).font(.subheadline) }
-                        ForEach(t.agreed, id: \.self) { RecapPoint(status: .agreed, text: $0) }
-                        ForEach(t.contested, id: \.self) { RecapPoint(status: .contested, text: $0) }
-                        ForEach(t.open, id: \.self) { RecapPoint(status: .unresolved, text: $0) }
-                        ForEach(t.gaps, id: \.self) { RecapPoint(status: .notExplored, text: "Not explored: \($0)") }
-                    }
-                    .padding(.vertical, 4)
+                    RecapTopic(topic: t, title: .headline)
+                    ForEach(t.subtopics) { RecapTopic(topic: $0, title: .subheadline.weight(.semibold)) }
                 }
             }
             if !recap.notDiscussed.isEmpty {
@@ -179,6 +169,27 @@ struct ContinueRow: View {
             Button { app.startListening(continuing: dir) } label: { Label("Continue This Chat", systemImage: "waveform") }
             if let e = app.setupError { ErrorLabel(text: e) }
         }
+    }
+}
+
+/// One topic of the recap. The topics grouped under it follow as rows of the same section.
+struct RecapTopic: View {
+    let topic: Recap.Topic
+    var title: Font
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: Space.small) {
+            HStack {
+                Text(topic.label).font(title)
+                DriftLabel(drift: topic.drift)
+            }
+            if !topic.summary.isEmpty { Text(topic.summary).font(.subheadline) }
+            ForEach(topic.agreed, id: \.self) { RecapPoint(status: .agreed, text: $0) }
+            ForEach(topic.contested, id: \.self) { RecapPoint(status: .contested, text: $0) }
+            ForEach(topic.open, id: \.self) { RecapPoint(status: .unresolved, text: $0) }
+            ForEach(topic.gaps, id: \.self) { RecapPoint(status: .notExplored, text: "Not explored: \($0)") }
+        }
+        .padding(.vertical, 4)
     }
 }
 

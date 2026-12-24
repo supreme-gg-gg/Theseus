@@ -1192,16 +1192,7 @@ final class Session: ObservableObject {
     /// With an outline and no topics yet, its top-level items become topics "not discussed yet".
     private func seedOutlineTopics() {
         guard map.topics.isEmpty, !meta.outline.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
-        var items: [String] = []
-        for raw in meta.outline.split(separator: "\n") {
-            let line = String(raw)
-            guard !line.hasPrefix(" "), !line.hasPrefix("\t") else { continue }   // top level only
-            var t = line.trimmingCharacters(in: .whitespaces)
-            for prefix in ["### ", "## ", "# ", "- ", "* ", "• "] where t.hasPrefix(prefix) { t = String(t.dropFirst(prefix.count)) }
-            if let r = t.range(of: #"^\d+[.)]\s+"#, options: .regularExpression) { t = String(t[r.upperBound...]) }
-            t = t.trimmingCharacters(in: .whitespaces)
-            if t.count >= 3, t.count <= 80 { items.append(t) }
-        }
+        let items = Outline.topics(meta.outline)
         guard !items.isEmpty else { return }
         var m = map
         if m.rootId == nil {
@@ -1333,7 +1324,7 @@ final class Session: ObservableObject {
             guard let dto = try? JSONDecoder().decode(ReasoningNoteDTO.self, from: data) else {
                 throw invalid(call, "The reasoning note came back as invalid JSON.")
             }
-            switch ReasoningRules.note(from: dto, lines: lines, existing: notes, at: clock.now()) {
+            switch ReasoningRules.note(from: dto, lines: lines, names: meta.speakerNames ?? [:], existing: notes, at: clock.now()) {
             case .note(var note):
                 log(call, "note")
                 let node = note.mapNodeId.map { map.aliases?[$0] ?? $0 }
@@ -1403,7 +1394,8 @@ final class Session: ObservableObject {
                         about: c.about ?? "", headline: headline, detail: c.detail ?? "",
                         verdict: verdict, confidence: confidence, sources: sources,
                         // The map's badges mean a point was researched.
-                        mapNodeId: nodeId.isEmpty || unsearched ? nil : nodeId, unsearched: unsearched ? true : nil)
+                        mapNodeId: nodeId.isEmpty || unsearched ? nil : nodeId, unsearched: unsearched ? true : nil,
+                        checksNode: c.checks_node == true && !nodeId.isEmpty && !unsearched ? true : nil)
         }
         return (cards, dropped)
     }
@@ -1416,19 +1408,7 @@ final class Session: ObservableObject {
         saveCards()
         onEvent?(.card(card, atLine: lines.count))
         // Link the evidence into the map right away; the next map refresh keeps it.
-        if let nodeId = card.mapNodeId, let i = map.nodes.firstIndex(where: { $0.id == nodeId }),
-           [.claim, .pro, .con, .question].contains(map.nodes[i].type) {
-            switch card.verdict {
-            case .supported: map.nodes[i].evidence = .supported
-            case .disputed: map.nodes[i].evidence = .disputed
-            case .mixed: map.nodes[i].evidence = .mixed
-            // Plain data and answers give no verdict, but the point is no longer "not checked yet".
-            case .na: if map.nodes[i].evidence == .unverified { map.nodes[i].evidence = .none }
-            case .unclear: break
-            }
-            map.nodes[i].cardId = card.id
-            saveMap()
-        }
+        if map.link(card) { saveMap() }
         mapDirty = true
     }
 

@@ -25,8 +25,9 @@ final class ReasoningRulesTests: XCTestCase {
         return d
     }
 
-    private func note(_ d: ReasoningNoteDTO, _ l: [TranscriptLine]? = nil, existing: [ReasoningNote] = []) -> ReasoningNote? {
-        if case .note(let n) = ReasoningRules.note(from: d, lines: l ?? talk, existing: existing, at: Date()) { return n }
+    private func note(_ d: ReasoningNoteDTO, _ l: [TranscriptLine]? = nil, names: [String: String] = [:],
+                      existing: [ReasoningNote] = []) -> ReasoningNote? {
+        if case .note(let n) = ReasoningRules.note(from: d, lines: l ?? talk, names: names, existing: existing, at: Date()) { return n }
         return nil
     }
 
@@ -103,6 +104,28 @@ final class ReasoningRulesTests: XCTestCase {
         XCTAssertNil(note(conflict("Voters must have no say in this at all", "")))
         XCTAssertNil(note(conflict("Voters must have no say in this at all", "Voters know best about this")))
         XCTAssertNil(note(conflict("Voters must have no say in this at all", "must have no say in this")), "the same line twice")
+    }
+
+    /// A continued session numbers its voices on, so one person can have two labels.
+    func testLabelsGivenTheSameNameAreOneSpeaker() {
+        let l = lines([("Speaker 1", "Voters should decide this."), ("Speaker 6", "Voters must have no say in this at all.")])
+        let d = conflict("Voters must have no say in this at all", "Voters should decide this")
+        let n = note(d, l, names: ["Speaker 1": "Ana", "Speaker 6": "ana"])
+        XCTAssertEqual(n?.otherLine, 1)
+        XCTAssertEqual(n?.speaker, "Speaker 6", "the note keeps the raw label")
+    }
+
+    func testLabelsWithoutTheSameNameAreDifferentSpeakers() {
+        let l = lines([("Speaker 1", "Voters should decide this."), ("Speaker 6", "Voters must have no say in this at all.")])
+        let d = conflict("Voters must have no say in this at all", "Voters should decide this")
+        XCTAssertNil(note(d, l), "neither named")
+        XCTAssertNil(note(d, l, names: ["Speaker 1": "Ana", "Speaker 6": "Ben"]))
+        XCTAssertNil(note(d, l, names: ["Speaker 1": "Ana"]), "only one named")
+        XCTAssertNil(note(d, l, names: ["Speaker 6": "Ana"]), "only one named")
+        let names = ["Speaker 1": "Ana", "Speaker 6": "Ana"]
+        XCTAssertNil(note(d, lines([(nil, l[0].text), ("Speaker 6", l[1].text)]), names: names), "the earlier line has no label")
+        XCTAssertNil(note(d, lines([("Speaker 1", l[0].text), (nil, l[1].text)]), names: names), "the later line has no label")
+        XCTAssertNil(note(d, lines([(nil, l[0].text), (nil, l[1].text)]), names: names), "no labels")
     }
 
     // MARK: Numbers
