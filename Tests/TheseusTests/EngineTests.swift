@@ -21,9 +21,8 @@ final class PatternTests: XCTestCase {
         // Mishearings count after "hey" only.
         XCTAssertEqual(wake("hey thesis how big is the army"), "how big is the army")
         XCTAssertEqual(wake("Hey these us, who won?"), "who won?")
-        // Heard in the Dec 20 session.
-        XCTAssertEqual(wake("Hey, sis, yes, how much is $14 today?"), "yes, how much is $14 today?")
-        XCTAssertEqual(wake("Hey, CCS. How long do students sleep?"), "How long do students sleep?")
+        XCTAssertEqual(wake("Hey, sis, well, how far is 26 miles in kilometres?"), "well, how far is 26 miles in kilometres?")
+        XCTAssertEqual(wake("Hey, CCS. Which river is the longest?"), "Which river is the longest?")
         XCTAssertEqual(wake("Hey C.C.S, who won?"), "who won?")
         XCTAssertEqual(wake("Hey. Theseus, who won?"), "who won?")
     }
