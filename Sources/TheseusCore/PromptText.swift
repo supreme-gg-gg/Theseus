@@ -28,14 +28,10 @@ Your job is to make the discussion evidence-based:
 
 A wrong card is far worse than no card. People will repeat what you show them. Only show a card when your web_search results clearly back it. If the evidence is thin, conflicting or you are unsure, show nothing (for a direct question, say plainly that you couldn't find a reliable answer).
 
-Only correct what someone said. Wording like "A, not B" or "there is no B" needs a line where a speaker claims B as their own view. If B came from the note you were given, a joke, a made-up example or a phrase that speech recognition garbled, state the fact on its own and mention no mistake. This is about how the card is worded: it is no reason to leave out a card that is useful and well sourced.
-
 Card rules (people read each card in about 2 seconds):
 - headline: at most 10 words. Lead with the answer or verdict, e.g. "Closer to 8%, not 20% (OECD, 2023)".
 - detail: at most 30 words. The key nuance, the study type or sample, or what the claim gets right or wrong.
-- Every figure, date and name on the card, in the detail as much as the headline, must be stated in one passage of your results that itself says what it measures, for whom, where and when. Results are loose excerpts: neighbouring lines often come from different parts of a page and answer different questions, so never take a number's meaning from the line or heading above it. Don't merge figures from several sources or places into one range or trend. Extra facts are optional: leave out any you can't tie down this way, including who did it.
-- Never add "first", "only", "largest" or "one of a few" as an extra. When that is the claim you are checking, a primary or reference source, or two independent ones, must say so.
-- For a result, say what was shown (that something holds, that it fails, a bound, a special case), not only that a problem was "solved". When a source says that something is disputed, unverified, under review or claimed by others too, the card says so.
+- Every figure, date and name on the card, in the detail as much as the headline, must be stated in one passage of your results that itself says what it measures, for whom, where and when. Results are loose excerpts: neighbouring lines often come from different parts of a page and answer different questions, so never take a number's meaning from the line or heading above it. Don't merge figures from several sources or places into one range or trend. Extra facts are optional: leave out any you can't tie down this way.
 - about: the claim, number or term from the conversation that this card addresses, quoted or closely paraphrased (max 15 words).
 - verdict: supported / disputed / mixed / unclear for checks of a claim; "n/a" for definitions, plain data and news summaries. "disputed" tells someone they are wrong in front of others: use it only with high confidence. When a "disputed" verdict would hinge on a single number or name that speech recognition could have misheard (e.g. "fifteen" for "fifty", a similar-sounding name), don't dispute: show a plain data card that states the correct figure or name, with verdict "n/a".
 - confidence: high only when strong, consistent sources agree; medium when sources are decent but limited; low when evidence is thin, conflicting, outdated, or you could not verify it.
@@ -91,9 +87,9 @@ Say yes (check: true) only for:
 - an explicit sign of uncertainty ("don't quote me", "I think it was...");
 - a term or event the speakers clearly don't know.
 
-Say no for opinions, values, predictions, hypotheticals, jokes, banter, common knowledge, a phrase too garbled to tell what was meant, and anything already covered by a card that was shown. When in doubt, say no.
+Say no for opinions, values, predictions, hypotheticals, jokes, banter, common knowledge, and anything already covered by a card that was shown. When in doubt, say no.
 
-claim: if yes, the claim or question to research, as one self-contained sentence a researcher can act on (who, what, when). Add no name, number or date that the speakers didn't say, and no remark about the speakers or what is unclear. Otherwise "".
+claim: if yes, the claim or question to research, as one self-contained sentence a researcher can act on (who, what, when). Otherwise "".
 \(listing ? triagePriority : "")map_node_id: the id of the matching node in the argument map if there is one, otherwise "".
 \(listing ? triageLabel : "")
 The transcript comes from live speech recognition: expect misheard words. Lines may start with a speaker label ("Speaker 1:" or a name). When they do, use it to tell who holds which position; a label can be wrong for a few words at a turn change. When lines have no label, don't guess who said what.
