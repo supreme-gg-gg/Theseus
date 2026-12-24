@@ -48,9 +48,9 @@ Podcast mode (Mac only, off until you turn it on in Settings) records a session 
 - **Private:** the audio never leaves your Mac. Suggest Edits sends only a transcript to Claude.
 - **Safe:** the original recording is never changed.
 
-![Export Episode: Suggest Edits finds six false starts, one join is played, three are cut and the episode is saved](docs/images/podcast-mode-demo.gif)
+![Export Episode: Suggest Edits finds six false starts; one is chosen, heard as recorded and then with the cut, its end is moved a word and back, it is cut, and the episode is played across the cut and saved](docs/images/podcast-mode-demo.gif)
 
-*Suggest Edits on a made-up interview of three and a half minutes. It finds six false starts; one join is played, three are cut, and the episode is saved. The search and the join are shown faster than they ran.*
+*Suggest Edits on a made-up interview of three and a half minutes. It finds six false starts. The fourth is chosen and played as recorded, then with the cut. Its end is moved a word earlier and back, it is cut, and the episode is played across the cut and saved. The search and the listening are shown faster than they ran.*
 
 The details are in the [user guide](docs/user-guide.md#podcast-mode).
 

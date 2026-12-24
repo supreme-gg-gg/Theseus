@@ -75,9 +75,9 @@ Podcast mode records a session on the Mac while Theseus listens, and afterwards 
 
 Theseus is not an audio editor. It gets a recording ready to upload and leaves real editing to other apps, which can open the untouched original.
 
-![Export Episode: Suggest Edits finds six false starts, one join is played, three are cut and the episode is saved](images/podcast-mode-demo.gif)
+![Export Episode: Suggest Edits finds six false starts; one is chosen, heard as recorded and then with the cut, its end is moved a word and back, it is cut, and the episode is played across the cut and saved](images/podcast-mode-demo.gif)
 
-*Suggest Edits on a made-up interview of three and a half minutes. The search and the join are shown faster than they ran.*
+*Suggest Edits on a made-up interview of three and a half minutes. It finds six false starts. The fourth is chosen and played as recorded, then with the cut. Its end is moved a word earlier and back, it is cut, and the episode is played across the cut and saved. The search and the listening are shown faster than they ran.*
 
 ### Turn it on
 
@@ -147,7 +147,9 @@ A suggestion does nothing until you press Cut on it. **Play Episode** always pla
 
 **What it suggests.** Only obvious restarts, between 2 and 60 words and at most 30 seconds long. Every suggestion is checked against the transcript before you see it: the words must be there, and the talk straight after must say them again. A phrase that was already said in full just before is being repeated, and is left alone.
 
-**What it leaves alone.** Filler words, pauses, repetition for emphasis, corrections of a fact or a word, tangents, and one person cutting in on another. These are part of the talk and are never suggested.
+**What it leaves alone.** Filler words, pauses, repetition for emphasis, corrections of a fact or a word, tangents, and one person cutting in on another. These are part of the talk, and it is told not to suggest them.
+
+**What it can get wrong.** Now and then a suggestion takes a word too many, or a short remark from the other person that sits inside a restart. Nothing checks for that but you: read the struck-through words, listen both ways, and move an edge or leave the suggestion alone.
 
 **What it misses.** When it isn't sure, it suggests nothing, because cutting something good is worse than leaving a stumble in. So it misses some false starts, mostly short ones, and two runs on the same recording can differ by a few.
 
