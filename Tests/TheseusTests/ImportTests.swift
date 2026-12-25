@@ -162,6 +162,24 @@ final class ImportTests: SessionTestCase {
         XCTAssertEqual(reads(), [[1, 2]])
     }
 
+    func testTheLastPassIsAskedForTheQuestion() async throws {
+        let points = claude.reply[.points]!, json = StandInClaude.json
+        claude.reply[.tidy] = { [self] body in
+            json(text(body).contains(ImportRunner.askForQuestion) ? #"{"central_question": "Do rent caps work?", "ops": []}"# : #"{"central_question": "", "ops": []}"#, "m")
+        }
+        let r = try runner()
+        await r.run()
+        XCTAssertEqual(r.session.map.centralQuestion, "Do rent caps work?")
+        // It gives none: the longest topic's stands in.
+        claude.reply[.tidy] = { _ in json(#"{"central_question": "", "ops": []}"#, "m") }
+        claude.reply[.points] = points
+        try FileManager.default.removeItem(at: out)
+        let other = try runner()
+        await other.run()
+        XCTAssertEqual(other.session.map.centralQuestion, "Should cities cap the rent?")
+        XCTAssertEqual(other.session.map.nodes.first { $0.type == .root }?.label, "Should cities cap the rent?")
+    }
+
     // MARK: Stop and carry on
 
     /// The app is killed while the `n`th call of a kind runs: whatever is on disk then is all there is.

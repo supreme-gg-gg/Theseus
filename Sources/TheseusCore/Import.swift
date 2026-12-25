@@ -110,6 +110,7 @@ final class ImportRunner: ObservableObject {
     static let readWords = 300, contextWords = 400
     /// Topics worked on at once.
     static let topicsAtOnce = 6
+    static let askForQuestion = "(not set yet: return one, the question that covers the topics discussed at length, at most 15 words)"
     /// Tries before giving up on a reply that can't be used. Lost connections are waited out however long they take.
     static let uselessReplies = 5
 
@@ -466,7 +467,8 @@ final class ImportRunner: ObservableObject {
             // A long talk can have more topics than one pass brings down to a glance.
             while state.tidyPasses == 0 || (state.tidyPasses < 3 && session.map.topics.count > ArgumentMap.maxTopics) {
                 var shown = session.map.withoutDrawer()
-                if state.tidyPasses == 0 { shown.centralQuestion = "(not set yet)" }
+                // The prompt says to leave a question alone, as live it is there by now. Here it has to be asked for.
+                if !ArgumentMap.validQuestion(session.map.centralQuestion) { shown.centralQuestion = Self.askForQuestion }
                 let before = session.map
                 do {
                     let (reply, call) = try await untilItWorks {
