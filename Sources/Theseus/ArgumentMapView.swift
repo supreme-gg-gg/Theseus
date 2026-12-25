@@ -38,6 +38,7 @@ struct ArgumentMapPanel: View {
                         .padding(Space.medium)
                 }
             }
+            .environment(\.sessionLanguage, session.language)   // the map and a node's panel; the header stays in English
         }
     }
 
@@ -102,11 +103,12 @@ struct NodeInspector: View {
     let node: MapNode
     @ObservedObject var session: Session
     let close: () -> Void
+    @Environment(\.sessionLanguage) private var language
 
     var body: some View {
         VStack(alignment: .leading, spacing: Space.small) {
             HStack(alignment: .top) {
-                Text(node.label).font(.headline)
+                Text(language.shown(node.label)).font(.headline)
                 Spacer()
                 Button(action: close) { Label("Close", systemImage: "xmark").labelStyle(.iconOnly) }
                     .buttonStyle(.borderless)
@@ -115,14 +117,14 @@ struct NodeInspector: View {
             if !node.summary.isEmpty { Text(node.summary).font(.callout) }
             if node.firstLine > 0, node.firstLine <= session.lines.count {
                 let line = session.lines[node.firstLine - 1]
-                Text("First said: “\(line.text)”")
+                Text(language.text(.firstSaid, line.text))
                     .font(.caption).foregroundStyle(.secondary).lineLimit(3)
             } else if node.type != .root && node.type != .gap {
-                Text("Not discussed yet").font(.caption).foregroundStyle(.secondary)
+                Text(language[.notDiscussedYet]).font(.caption).foregroundStyle(.secondary)
             }
             let folded = session.map.folded(into: node.id)
             if !folded.isEmpty {
-                DisclosureGroup("\(folded.count) related point\(folded.count == 1 ? "" : "s") folded in") {
+                DisclosureGroup(language.count(folded.count, .pointFoldedIn, .pointsFoldedIn)) {
                     VStack(alignment: .leading, spacing: Space.small) {
                         ForEach(folded) { f in
                             Text("• \(f.label)\(f.firstLine > 0 ? "  (L\(f.firstLine))" : "")")
@@ -135,16 +137,16 @@ struct NodeInspector: View {
                 .font(.caption)
             }
             ForEach(session.notes.byNode(session.map)[node.id] ?? []) { note in
-                ReasoningNoteView(note: note, name: session.displayName) { session.dismissNote(note.id) }
+                ReasoningNoteView(note: note, name: session.shownName) { session.dismissNote(note.id) }
             }
             // The newest two: a third would push the panel over the map. The rest are under All Cards.
             let cards = Array((session.cards.byNode(session.map)[node.id] ?? []).suffix(2).reversed())
             ForEach(cards) { CardView(card: $0, session: session, startExpanded: cards.count == 1, inline: true) }
             if cards.isEmpty, node.evidence == .unverified {
                 Button {
-                    session.ask("Check this claim: \(node.summary.isEmpty ? node.label : node.summary)")
+                    session.ask(language.text(.checkThisClaimQuestion, node.summary.isEmpty ? node.label : node.summary))
                 } label: {
-                    Label("Check This Claim", systemImage: "magnifyingglass")
+                    Label(language[.checkThisClaim], systemImage: "magnifyingglass")
                 }
             }
         }

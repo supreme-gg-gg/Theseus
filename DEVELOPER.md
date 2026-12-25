@@ -58,6 +58,7 @@ App launch flags (after `open "$(tools/build-label.sh path)" --args`):
 - `--record-frames <dir>` saves a PNG of the window as it looks on screen twice a second (no Screen Recording permission needed; the window is in the background, so its toolbar is greyed out), for scripted demo videos, tests and screenshots (an open sheet or Settings goes to `panel-1.png`). `-showTranscript YES` opens the transcript panel, and `-podcastMode YES` turns podcast mode on for that launch only.
 - `--film-sheet <pictures a second>` (with `--record-frames`) also saves every picture of the open sheet to `<dir>/sheet/`, named with its time in milliseconds and drawn as it looks in front, though the app stays in the background. `tools/film-gif.py` makes a GIF from them.
 - With `--record-frames` the app counts as a **test launch** (`TestLaunch.swift`): it stays in the background without taking focus, doesn't offer to reopen windows, quits cleanly on `kill <pid>` (forced after 5 s if it is stuck), and writes a crash to `<dir>/crash.txt` and exits instead of showing "Theseus quit unexpectedly". Use it for every scripted launch, and check for `crash.txt` afterwards.
+- `-sessionLanguage zh-Hans` holds new sessions in that language for this launch only (a `SessionLanguage` id; see [Languages](#languages)). The iPhone app takes it too.
 - `--show recap|outline|export|settings|ask|researching` opens that on launch (`researching` shows a card on its way, without a call), and `--appearance light|dark` sets the look, for screenshots.
 - `--export-steps "<steps>"` (with `--record-frames` and `--show export`) works the Export Episode sheet without clicks, one step after another, separated by commas. Each step calls what its button or key calls, and what happened is written to `steps.txt`. While the screen is locked the frames are drawn by the app itself, so switches and glass can look different from the real window.
   - Suggestions: `suggest` (presses Suggest Edits and waits; this calls Claude), `cut:N`, `uncut:N` or `cut:all`, `focus:N` (chooses suggestion N; `focus:none`), `key:up` and `key:down` (the one before or after), `context:S` (the seconds played either side), `words` (Show Words: transcribes on this Mac and waits).
@@ -198,6 +199,8 @@ In the app, **Developer → Open Run Folder… (⇧⌘O)** or `make open RUN=…
 ### Test inputs
 
 - `samples/sample-discussion.txt`: a short, sprawling made-up debate with hedged claims, two "Hey Theseus" questions (one needs a search, one is general knowledge), a tangent and an off-track break.
+- `samples/sample-discussion-zh.txt`: the same kind of made-up debate in Chinese, with speaker names, one false figure and two questions asked with the Ask button (lines that start with `[ask]`; one needs a search, one is general knowledge). `tools/read-aloud.sh` reads it aloud in two of the Mac's voices, to test listening without a room: see [Languages](#languages).
+- `samples/sample-discussion-zh-terms.txt`: a made-up Chinese chat about AI tools with some thirty English terms and names dropped in (and one false claim), to see what the recognizer set to Chinese makes of them and whether the cards still hold.
 - `samples/edit-test.txt`: a made-up interview with six planted false starts among things that must not be cut (emphasis, a corrected year, a tangent, a long pause, an echo); `tools/make-edit-test.sh` turns it into audio, and the answer key is `samples/reference/edit-test.md`.
 - `samples/reasoning-test.txt`: a made-up 5-minute debate with five planted reasoning problems among ordinary disagreement; the answer key is `samples/reference/reasoning-test.md`. Notes only show on Eager: `make replay FILE=samples/reasoning-test.txt ARGS="--proactivity eager"`.
 - `tools/make-replay.py` turns a public transcript page into a replay file (one utterance per line, speaker names dropped, long turns split as the live recogniser would). Output goes to `samples/external/`, which is gitignored because the transcripts belong to their publishers.
@@ -214,6 +217,45 @@ The two long benchmark clips are `samples/external/shapiro-destiny-35min.txt` an
 ### Scoring a map
 
 `make score RUN=runs/<dir> REF=samples/reference/<clip>.md` compares the final map with a hand-written coarse reference tree (topics and main positions only), using Claude Opus 5.5 as judge. It writes `score.md` and `score.json`: reference topics and points covered, wrong nodes, duplicates, misplaced nodes, wordiness 1 to 5, node count. Points folded into another node count as partly covered. Judge results vary a few points between runs, so treat small differences as noise.
+
+## Languages
+
+A session is held in one language, chosen before it starts: in Settings on both apps (the language of new sessions) and, on the Mac, in the **Session** menu. Once something has been said it is fixed, and it is saved with the session (`language` in `meta.json`; absent for English). Mixing languages in one session is not supported.
+
+A language is data, not code. `SessionLanguage.tested` in `Language.swift` has one entry for each language, and the apps list only those. An entry sets:
+
+- **The recognizer's locale.** Apple's on-device recognizer listens in it, and its model downloads the first time.
+- **What Claude writes in.** The prompts stay in English. For any other language `Prompts.inLanguage` adds one paragraph to each system prompt: write what people read in that language, keep ids and fixed values as they are, read a length in words as about the same reading length, and watch for the same kinds of mishearing. English prompts are sent exactly as before.
+- **Words of another language.** People drop English terms and names into Chinese speech. The recognizer listens for one language, so they arrive spelled by sound ("Qbernete", "ChatGPE"), in characters that sound alike, or not at all. The same paragraph tells the models to restore a term only when the talk around it makes clear which it is, and to build nothing on a word they can't identify. Apple's recognizer takes no vocabulary: contextual strings change nothing in what it writes (tested with 29 terms), and the dictation recognizer, which does take a custom language model, hears Chinese far worse.
+- **The wording on the session's content.** A card's kind and verdict, the tags on the map, the topic list and the headings of the recap are shown in the session's language, not the system's. Every such string is a case of `SessionText` (`SessionText.swift`), with its English there and one table per other language in `SessionText.wording`; a string a table leaves out is shown in English. Views read the language from the environment (`\.sessionLanguage`, set where a session's content begins) and ask it for the wording: `language[.agreed]`, `language.text(.sources, 3)`. Only what is drawn changes. What is saved and what the models are told stay in English (a card's `kind`, the map's "Discussion" root, the "No reliable answer found" card, "Speaker 2"), and `SessionLanguage.shown` swaps the words in on screen, so the engine reads a session the same whatever its language. Menus, toolbars, Settings, the status line and how-to hints are not session content and stay in English.
+- **`experimental`**, for a language that works on test recordings and hasn't been tried in enough real conversations. The pickers then list it as "Chinese (Mandarin), experimental".
+- **Three extras that only English has**, as flags: "Hey Theseus" (`wakePhrase`), the phrases of doubt that bring a check forward (`doubtPhrases`), and the "numbers don't add up" notes (`sumNotes`). A new language starts with all three off. Ask works by key, button or typing in every language.
+
+Everything else goes by the script the text is written in, with no list of languages:
+
+| Rule | Where | What it does |
+|---|---|---|
+| Words | `String.wordCount` | Pieces between spaces; a stretch of writing without spaces (Chinese, Japanese, Thai) is counted with Apple's tokenizer. Every word limit and pacing threshold uses it, so English counts are what they were. |
+| Lengths | `String.columns`, `isLabel` | A wide character counts two, so a two-character label and a six-character question are long enough. |
+| Sentences | `Transcriber.sentenceEnd` | Any mark Unicode calls a sentence end, with the guards for "2.5" and "U.S." kept. |
+| Joining | `Words.join`, `Words.tidy` | No space between stretches of writing that takes none, and none before a number or a comma inside it. |
+| Quotes in notes | `ReasoningRules.words` | Character by character where there are no spaces, with Traditional folded to Simplified and full-width forms to half-width. |
+| Long results | `Transcriber.longResult` | In English the recognizer finalizes sentence by sentence. In Chinese it hands over 15 to 20 seconds at once, with few full stops and often two speakers. A result of 10 s or more is cut at its pauses and becomes one line for each speaker's turn, straight away. English alone leaves this off (`cutsLongResults`), so its lines are made as they were before there were other languages. |
+
+**To add a language**, add its entry and its table of wording, and test it. None of this needs new code unless a test shows a rule above is wrong for it.
+
+1. Write a made-up discussion in it, like `samples/sample-discussion-zh.txt`: checkable claims (one of them false), a tangent, two `[ask]` questions and speaker names.
+2. Read it aloud and see what the recognizer makes of it (free). The first run downloads the model.
+   ```bash
+   tools/read-aloud.sh samples/sample-discussion-zh.txt samples/external/audio/sample-zh.wav
+   .build/debug/Theseus transcribe samples/external/audio/sample-zh.wav --language zh --speakers
+   ```
+   Check the spacing, the punctuation, how long the lines are and whether speakers land on the right turns.
+3. Replay the text and read the cards, map and summaries: `make replay FILE=samples/sample-discussion-zh.txt OUT=runs/zh ARGS="--language zh"` (add `--proactivity eager` for reasoning notes, `--profile short` for the phone's settings).
+4. Run the audio through the app's live path and look at the frames: `open "$(tools/build-label.sh path)" --args --env-file "$PWD/.env" --library <dir> --input-file <wav> --record-frames <dir> -sessionLanguage zh-Hans --listen` (`--listen` last, or the app opens no window). On the phone: `IOS_ARGS="-sessionLanguage zh-Hans" make test-ios FILE=samples/sample-discussion-zh.txt`.
+5. Read-aloud speech is far cleaner than talk in a room, and the Mac's voices say English words inside another language their own way. Before the language is offered, someone who speaks it records a real conversation and reads the cards.
+
+**Not in other languages yet:** podcast mode's Suggest Edits and Chapters (they transcribe the recording in English). A session's automatic title ("Discussion 2026-12-25…", until the map has a central question) and the session lists stay in English, like the rest of the app around a session.
 
 ## How it works
 
@@ -254,6 +296,8 @@ The map and card design is in [docs/design.md](docs/design.md).
 | `Import.swift` | `ImportRunner`: a recording to a finished session, with stop, resume and retries. Its tunables are at the top. |
 | `ImportQueue.swift` (Mac) | The recordings to import, one at a time, saved as `imports.json` in the library. Only one copy of Theseus imports (`.imports.lock`). |
 | `ImportModel.swift`, `ImportViews.swift`, `ImportSteps.swift` (Mac) | How files come in and sessions open, with the notification; the sheet, the box in the sidebar and its list; the steps for test launches. |
+| `Language.swift` | The languages a session can be held in (`SessionLanguage`), and the rules that count, cut and join text in any script. |
+| `SessionText.swift` | The fixed wording on a session's content (card kinds, verdicts, map tags, recap headings), in English and in each other language. |
 | `Speakers.swift` | On-device speaker labels for a shared mic (FluidAudio Sortformer). |
 | `CLI.swift`, `MapScore.swift` | `replay`, `transcribe`, `episode`, `suggest-edits`, `chapters` and `score` commands. |
 | `Recap.swift` | Session list entries and the recap. |
