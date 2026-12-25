@@ -127,7 +127,7 @@ final class Session: ObservableObject {
 
     /// The session library. `--library <folder>` points the app at another one (e.g. runs/ for testing).
     nonisolated(unsafe) static var libraryOverride: URL?
-    static var root: URL {
+    nonisolated static var root: URL {
         if let o = libraryOverride { return o }
         let docs = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
         return docs.appendingPathComponent("Theseus Sessions", isDirectory: true)
@@ -169,7 +169,7 @@ final class Session: ObservableObject {
     }
 
     /// "2026-12-19 20.15.00-ab12". The suffix keeps two sessions started in the same second apart; ids still sort by time.
-    static func newSessionId() -> String {
+    nonisolated static func newSessionId() -> String {
         let f = DateFormatter()
         f.locale = Locale(identifier: "en_US_POSIX")   // 24-hour ids even where the phone uses a 12-hour clock
         f.dateFormat = "yyyy-MM-dd HH.mm.ss"
@@ -248,6 +248,14 @@ final class Session: ObservableObject {
             s.winding = true
             s.timer?.invalidate()
             s.timer = nil
+        }
+    }
+
+    /// Tells every open copy of the session in this folder which project it is in now (`Project.put` has saved it).
+    static func setProject(_ project: String?, at dir: URL) {
+        let path = SessionSummary.canonicalPath(dir)
+        for s in openSessions.allObjects where s.meta.project != project && SessionSummary.canonicalPath(s.dir) == path {
+            s.meta.project = project
         }
     }
 

@@ -23,6 +23,8 @@ struct SessionSummary: Codable, Identifiable, Hashable {
     var notes: Int? = nil
     /// Folder on disk; filled in when loaded, not stored.
     var path: String = ""
+    /// The project's id, from meta.json; not stored here either.
+    var project: String? = nil
     /// It has recorded audio (podcast mode), so an episode can be exported from it.
     var hasAudio: Bool { !path.isEmpty && EpisodeAudio.exists(in: URL(fileURLWithPath: path)) }
 
@@ -47,6 +49,7 @@ struct SessionSummary: Codable, Identifiable, Hashable {
                                lines: lines.count, cards: cards.count, centralQuestion: map.centralQuestion,
                                topics: map.discussedTopics.map(\.label))
         s.path = canonicalPath(dir)
+        s.project = meta.project
         let kept = notes.filter { !$0.dismissed }.count
         if kept > 0 { s.notes = kept }
         if let cost, cost > 0 { s.costUSD = (cost * 1000).rounded() / 1000 }
@@ -61,7 +64,10 @@ struct SessionSummary: Codable, Identifiable, Hashable {
     /// summary.json if present, else built from the session files (sessions saved before the library existed).
     static func load(dir: URL) -> SessionSummary? {
         if var s = Files.readJSON(dir.appendingPathComponent("summary.json"), as: SessionSummary.self) {
-            if let meta = Files.readJSON(dir.appendingPathComponent("meta.json"), as: SessionMeta.self) { s.title = meta.title }
+            if let meta = Files.readJSON(dir.appendingPathComponent("meta.json"), as: SessionMeta.self) {
+                s.title = meta.title
+                s.project = meta.project
+            }
             s.path = canonicalPath(dir)
             return s
         }

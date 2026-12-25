@@ -220,6 +220,8 @@ struct SessionMeta: Codable, Identifiable, Hashable {
     var proactivity: Proactivity
     /// Names the user gave detected speakers, e.g. "Speaker 1" -> "Ben".
     var speakerNames: [String: String]? = nil
+    /// The project it is in (Project.swift). One this device doesn't have shows as none.
+    var project: String? = nil
 }
 
 enum WorkState: Equatable { case idle, working, error }
