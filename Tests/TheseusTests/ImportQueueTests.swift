@@ -52,6 +52,18 @@ final class ImportQueueTests: ImportTestCase {
         func pass() async { while !isOpen, !Task.isCancelled { held = true; try? await Task.sleep(for: .milliseconds(2)) } }
     }
 
+    func testAnItemsLanguageReachesItsSession() async throws {
+        let q = queue()
+        var chinese = item("中文")
+        chinese.language = "zh-Hans"
+        XCTAssertTrue(q.add([chinese, item("English")]))
+        await until("both are ready") { self.states(q) == [.finished, .finished] }
+        XCTAssertEqual(q.items.map { SessionLanguage.saved($0.folder.flatMap { Files.readJSON(self.library.appendingPathComponent($0).appendingPathComponent("meta.json"), as: SessionMeta.self) }?.language) }, [.chinese, .english])
+        // A list saved before there was a choice.
+        let old = #"{"id":"6F9619FF-8B86-D011-B42D-00C04FC964FF","title":"T","date":0,"seconds":1,"audio":"/a.mp3","state":"waiting"}"#
+        XCTAssertNil(try JSONDecoder().decode(ImportItem.self, from: Data(old.utf8)).language)
+    }
+
     func testOneAtATimeInOrderAndOneNotice() async throws {
         let q = queue(), points = gate(.points)
         XCTAssertFalse(q.hasWork)

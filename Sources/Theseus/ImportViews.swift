@@ -65,6 +65,12 @@ private struct ImportSheet: View {
                 Section("Recording to Import") { ForEach($app.importDrafts) { $draft in fields($draft) } }
             }
             Section {
+                Picker("Language", selection: $app.importLanguage) {
+                    ForEach(SessionLanguage.tested) { Text($0.listName).tag($0) }
+                }
+                .help(several ? "What is spoken in these recordings. Import recordings in another language separately." : "What is spoken in this recording. Its map and claims are written in it too.")
+            }
+            Section {
                 LabeledContent("Time", value: known ? ImportWords.about(seconds: usual.seconds) : "…")
                 LabeledContent("Cost", value: known ? ImportWords.about(dollars: usual.dollars) : "…")
             } footer: {

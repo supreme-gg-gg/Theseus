@@ -177,6 +177,8 @@ final class AppModel: ObservableObject {
     let imports: ImportQueue
     /// Recordings that were added and not confirmed yet: the import sheet is open while there are any.
     @Published var importDrafts: [ImportDraft] = []
+    /// What is spoken in all of them.
+    @Published var importLanguage = SessionLanguage.preferred
     /// The list of all imports is open.
     @Published var showsImports = false
     /// The session that is opened next shows its recap: an import that was just finished.

@@ -51,6 +51,7 @@ enum CLI {
           --out DIR             where to write the session (default: runs/<name>-<timestamp>)
           --date YYYY-MM-DD     the day it was recorded (default: what the file says)
           --title TEXT          the session's title (default: the file's name)
+          --language L          what is spoken in it, as for replay. Carrying on keeps the one it started with
           --force               start over in --out, replacing the run there
           --env-file FILE, --quiet   as for replay
 
@@ -441,6 +442,7 @@ enum CLI {
         }
         let out = URL(fileURLWithPath: o.value("out") ?? "runs/\(audio.deletingPathExtension().lastPathComponent)-\(stamp())")
         let there = (try? FileManager.default.contentsOfDirectory(atPath: out.path)) ?? []
+        let language = try language(o)
         var earlier: ImportRunner?
         if !there.isEmpty {
             guard there.contains("meta.json") else { print("\(out.path) already exists and isn't a run (no meta.json). Pick another --out."); return 2 }
@@ -453,8 +455,9 @@ enum CLI {
             }
         }
         if date == nil { date = await Recording.date(of: audio) }
-        let runner = try earlier ?? ImportRunner(audio: audio, dir: out, date: date, title: o.value("title"))
+        let runner = try earlier ?? ImportRunner(audio: audio, dir: out, date: date, title: o.value("title"), language: language)
         let session = runner.session
+        if o.value("language") != nil, session.language != language { print("This import was started in \(session.language.name). Pass --force to start over in \(language.name)."); return 2 }
         let recorder = RunRecorder(dir: out, start: session.meta.createdAt, quiet: quiet, carryingOn: earlier != nil)
         session.onEvent = { recorder.record($0) }
         if !quiet { print("\(earlier == nil ? "Importing" : "Carrying on with") \(audio.lastPathComponent) (\(fmtTime(runner.state.seconds)))\nWriting to \(out.path)\n") }

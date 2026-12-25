@@ -65,6 +65,7 @@ extension AppModel {
             if let first = urls.first { notice = ("Can’t import “\(first.lastPathComponent)”", "Theseus imports audio files, such as M4A, MP3 and WAV.") }
             return false
         }
+        if importDrafts.isEmpty { importLanguage = .preferred }   // as a new session
         importDrafts += new
         for draft in new {
             Task {
@@ -83,7 +84,8 @@ extension AppModel {
     func confirmImport() {
         let items = importDrafts.filter { $0.problem == nil }.map { d in
             let title = d.title.trimmingCharacters(in: .whitespacesAndNewlines)
-            return ImportItem(title: title.isEmpty ? d.url.deletingPathExtension().lastPathComponent : title, date: d.date, seconds: d.seconds ?? 0, audio: d.url.path)
+            return ImportItem(title: title.isEmpty ? d.url.deletingPathExtension().lastPathComponent : title, date: d.date, seconds: d.seconds ?? 0, audio: d.url.path,
+                              language: importLanguage == .english ? nil : importLanguage.id)
         }
         importDrafts = []
         ImportNotice.shared.askOnce()

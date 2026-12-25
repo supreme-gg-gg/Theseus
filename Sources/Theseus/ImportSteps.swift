@@ -6,11 +6,13 @@ extension TestLaunch {
     /// calls. What happened is added to `import-steps.txt` in the frames folder as it happens, with the seconds since launch.
     ///
     /// - `drop:PATH|PATH`: drops files on the window. `title:N=TEXT`: the title of the N-th in the sheet. `import`: its button.
+    ///   `language:zh`: the sheet's language.
     /// - `list`, `hide-list`: the list of imports. `pause`, `resume`, `remove:N`, `retry:N`, `open:N`: its buttons, for the N-th.
     /// - `session:N`: a click on the N-th import's session in the sidebar.
     /// - `listen:on|off`: the Listen button (pass `--input-file`, so the microphone isn't used). `new`: New Session.
     /// - `close-window`: its close button. `dock`: a click on the Dock icon. `quit`: Quit.
     /// - `offline:on|off`: Claude can't be reached. `notice`: a click on the last notification (test launches show none).
+    /// - `replies:FILE`: Claude's replies come from this file instead (`TestReplies`), so a whole import runs for free.
     /// - `until:WHAT`: waits, up to 10 minutes, for `read` (the sheet knows every length), `lines`, `topics`, `map` (points are
     ///   coming in), `paused`, `waiting` (to try again), `working`, `ready:N` or `stopped:N` (that many), `told` (a notification).
     /// - `shot:NAME`: the window as it looks now as `shot-NAME.png`, and a sheet or the list as `shot-NAME-1.png`.
@@ -69,6 +71,8 @@ extension TestLaunch {
             case "dock": app.showWindow()
             case "quit": say("quit: " + state()); NSApp.terminate(nil)
             case "offline": ClaudeClient.standIn = value == "on" ? { _ in throw LLMError(kind: .network, message: "Can't reach the Claude API.") } : nil
+            case "replies": TestReplies(URL(fileURLWithPath: value))?.install() ?? say("NO REPLIES in \(value)")
+            case "language": if let l = SessionLanguage.matching(value) { app.importLanguage = l }
             case "notice": if let n = ImportNotice.shared.told.last { say("notice: \(n.title): \(n.text)"); ImportNotice.shared.open(n.path) }
             case "until":
                 let w = value.split(separator: ":").map(String.init), n = w.count > 1 ? Int(w[1]) ?? 1 : 1
@@ -93,5 +97,60 @@ extension TestLaunch {
             say("\(step): \(state())")
         }
         say("done")
+    }
+}
+
+/// Made-up replies to an import's calls, from a JSON file: a list of rules like
+/// `{"step": "where", "if": "tax|budget", "reply": {"route": "new", …, "from_line": "$FIRST"}, "again": true}`.
+/// A call takes the first rule for its step whose `if` (a regular expression, any case) is found in the lines it reads as
+/// new. A rule is used once unless it says `again`. `$FIRST` and `$LAST` are the numbers of the first and last of those
+/// lines. With no rule left, a call gets a reply that changes nothing.
+final class TestReplies: @unchecked Sendable {
+    private var rules: [[String: Any]]
+    private let lock = NSLock()
+
+    init?(_ file: URL) {
+        guard let data = try? Data(contentsOf: file), let rules = try? JSONSerialization.jsonObject(with: data) as? [[String: Any]] else { return nil }
+        self.rules = rules
+    }
+
+    func install() {
+        ClaudeClient.standIn = { [self] body in
+            try await Task.sleep(for: .milliseconds(700))
+            let reply = String(decoding: try JSONSerialization.data(withJSONObject: self.reply(to: body)), as: UTF8.self)
+            return ["model": "test", "stop_reason": "end_turn", "content": [["type": "text", "text": reply]], "usage": ["input_tokens": 0, "output_tokens": 0]]
+        }
+    }
+
+    func reply(to body: [String: Any]) -> [String: Any] {
+        let format = (body["output_config"] as? [String: Any])?["format"] as? [String: Any]
+        let fields = Set(((format?["schema"] as? [String: Any])?["properties"] as? [String: Any] ?? [:]).keys)
+        let content = (body["messages"] as? [[String: Any]])?.first?["content"] as? [[String: Any]] ?? []
+        let step = fields.contains("check") ? "triage" : fields.contains("route") ? "where"
+            : fields.isSuperset(of: ["topic_summary", "central_question"]) ? "points" : fields.contains("topic_summary") ? "merge" : "tidy"
+        // The claims look also shows the whole talk so far: what is new comes last.
+        let texts = content.compactMap { $0["text"] as? String }, shown = step == "triage" ? texts.last ?? "" : texts.joined(separator: "\n")
+        let new = shown.split(separator: "\n").filter { $0.contains(#/^L\d+ \[/#) && !$0.hasSuffix("(context)") }
+        let numbers = new.compactMap { Int($0.dropFirst().prefix(while: \.isNumber)) }, said = new.joined(separator: "\n")
+        lock.lock()
+        defer { lock.unlock() }
+        guard let i = rules.firstIndex(where: { rule in
+            guard rule["step"] as? String == step else { return false }
+            return (rule["if"] as? String).map { said.range(of: $0, options: [.regularExpression, .caseInsensitive]) != nil } ?? true
+        }) else {
+            return ["triage": ["check": false], "where": ["route": "continue"], "tidy": ["ops": [[String: Any]]()]][step] ?? ["topic_summary": "", "ops": [[String: Any]]()]
+        }
+        let rule = rules[i]
+        if rule["again"] as? Bool != true { rules.remove(at: i) }
+        func filled(_ v: Any) -> Any {
+            switch v {
+            case let s as String where s == "$FIRST": numbers.first ?? 1
+            case let s as String where s == "$LAST": numbers.last ?? 1
+            case let a as [Any]: a.map(filled)
+            case let d as [String: Any]: d.mapValues(filled)
+            default: v
+            }
+        }
+        return filled(rule["reply"] ?? [:]) as? [String: Any] ?? [:]
     }
 }

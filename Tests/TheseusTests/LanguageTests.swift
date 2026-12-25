@@ -182,7 +182,7 @@ final class LanguageTests: XCTestCase {
         defer { try? FileManager.default.removeItem(at: dir) }
         let url = dir.appendingPathComponent("empty.wav")
         _ = try AVAudioFile(forWriting: url, settings: AVAudioFormat(standardFormatWithSampleRate: 16000, channels: 1)!.settings)
-        XCTAssertThrowsError(try ImportRunner(audio: url, dir: dir.appendingPathComponent("s"), date: nil)) {
+        XCTAssertThrowsError(try ImportRunner(audio: url, dir: dir.appendingPathComponent("s"), date: nil, language: .english)) {
             XCTAssertEqual($0.localizedDescription, "This recording can't be read: There is no sound in it.")
         }
     }

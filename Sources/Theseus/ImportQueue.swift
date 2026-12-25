@@ -11,6 +11,8 @@ struct ImportItem: Codable, Identifiable, Equatable {
     var date: Date
     var seconds: Double
     var audio: String
+    /// What is spoken in it (`SessionLanguage.id`). nil: English.
+    var language: String? = nil
     /// Finds the recording again when it was moved or renamed.
     var bookmark: Data? = nil
     /// Its session's folder in the library, once it has started.
@@ -245,7 +247,7 @@ final class ImportQueue: ObservableObject {
             }
             return r
         }
-        return try ImportRunner(audio: audio, date: item.date, title: item.title, seconds: item.seconds > 0 ? item.seconds : nil)
+        return try ImportRunner(audio: audio, date: item.date, title: item.title, language: .saved(item.language), seconds: item.seconds > 0 ? item.seconds : nil)
     }
 
     /// Where the recording is now: where it was, or where it was moved to.
