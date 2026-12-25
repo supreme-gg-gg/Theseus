@@ -1,0 +1,18 @@
+小林：今天聊聊大模型。我觉得现在做 AI 应用，最重要的不是模型本身，而是怎么用好 prompt 和 RAG。
+老陈：我不太同意。很多场景还是得做 fine-tuning，光靠 prompt engineering 效果不稳定。
+小林：可是 fine-tuning 成本很高啊，你要租 GPU，NVIDIA 的显卡现在又贵又难买。
+老陈：成本是在降的。而且现在有很多 open source 的模型，比如 Meta 的 Llama，还有 DeepSeek，都可以自己部署。
+小林：说到这个，ChatGPT 是 2022 年 11 月发布的，到现在也就几年时间，变化太快了。
+老陈：对，其实 transformer 这个架构是 Google 在 2017 年提出来的，那篇 paper 叫 Attention Is All You Need。
+小林：我们公司现在用 Kubernetes 部署模型服务，我记得 Kubernetes 是 Amazon 开源的。
+老陈：这个我不确定。不过部署以后 latency 是个大问题，我们的 API 平均要两秒才返回。
+小林：两秒太慢了。我们用了 streaming 以后，第一个 token 大概三百毫秒就出来了。
+老陈：那 benchmark 呢？你们是怎么评估模型的？
+小林：我们主要看 SWE-bench，另外自己也做了一套内部的 eval。
+[ask] 老陈：GitHub 是哪一年被 Microsoft 收购的？
+小林：等它查的时候我说一下，我们的代码都在 GitHub 上，主要用 Python 和 TypeScript 写。
+老陈：Python 确实是 machine learning 的第一语言。我记得 Python 是 1991 年发布的。
+小林：还有一个趋势是 agent。现在大家都在做 AI agent，让模型自己调用 tool。
+老陈：我觉得 agent 现在还是 hype 多一点，真正在 production 里跑得稳的不多。
+小林：同意一半吧。像 coding agent 已经很实用了，Cursor 和 Claude Code 我每天都在用。
+老陈：好，那我们的结论是，RAG 和 fine-tuning 要看场景，agent 还要再观察。
