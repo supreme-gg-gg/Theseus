@@ -195,6 +195,11 @@ struct RecapView: View {
     /// Share the whole session with the other device, and what the button says.
     var shareTitle = "Share Session…"
     var share: (() -> Void)? = nil
+    /// The session and its project, for what it came back to.
+    var session: String? = nil
+    var project: Project? = nil
+    @EnvironmentObject var app: AppModel
+    @StateObject private var links = RecapLinks()
     @Environment(\.dismiss) private var dismiss
     @State private var copied = false
     @State private var exporting: EpisodeTarget?
@@ -221,6 +226,7 @@ struct RecapView: View {
                         Label(recap.centralQuestion, systemImage: "questionmark.circle")
                             .font(.headline)
                     }
+                    RecapConnectionsBox(links: links, filer: app.filer)
                     if recap.topics.isEmpty {
                         Text(language[.nothingMapped]).foregroundStyle(.secondary)
                     }
@@ -257,11 +263,13 @@ struct RecapView: View {
         }
         .frame(minWidth: 640, idealWidth: 720, minHeight: 520, idealHeight: 760)
         .sheet(item: $exporting) { EpisodeExportView(target: $0) }
+        .onAppear { links.load(session, project, library: app.library) }
+        .onReceive(app.filer.$saves.dropFirst()) { _ in links.load(session, project, library: app.library) }   // they are often found while the recap is open
     }
 
     private func copy() {
         NSPasteboard.general.clearContents()
-        NSPasteboard.general.setString(recap.markdown, forType: .string)
+        NSPasteboard.general.setString(recap.markdown + (links.connections?.markdown(in: language) ?? ""), forType: .string)
         copied = true
         Task { try? await Task.sleep(for: .seconds(2)); copied = false }
     }
