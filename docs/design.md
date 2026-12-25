@@ -100,6 +100,11 @@ The recap is built from the map and cards with no model call: central question, 
 - **An index instead of a search engine.** A year of episodes is a few tens of thousands of words of topics and points, which the cheap model can read whole. It costs about a tenth of a cent for five episodes, and there is nothing to keep in step but the maps.
 - **Two steps, so an answer is fast and grounded.** Haiku says where to look (about 1 s), Opus answers from those lines (3 to 5 s). Code then looks for every quote in the transcript and drops those that aren't there; an answer with none left says that nothing was found.
 - **"Not found" is a claim too.** It says how many sessions were looked through, that a passing remark could be missed, and which sessions have a part nobody could read.
+- **Themes come from connections, not from a summary.** After a session, Haiku finds where it returns to something said before, and Opus says how the two moments relate, with the words of both. Code drops a connection whose words aren't in the transcripts. A theme is a group of connected topics, so everything on its page leads to a moment.
+- **Where a theme stands is written fresh each time,** from the quoted words and never from the last version, so a mistake can't be carried on. It says only what those words say: no motives, no strength of feeling.
+- **The reason for a connection is saved but not shown.** In the first test, the two connections out of 11 judged wrong had right quotes and a wrong sentence about why.
+- **A change of mind has to be confirmed.** It needs the same named person on both sides, and until someone confirms it, it is used nowhere.
+- **What is left out stays on disk.** Leaving a session or topic out hides its connections, so bringing it back costs nothing.
 - **Reminders are held back.** Someone has to refer to a particular thing said before, the lines have to match clearly, and more than half of the moments have to be new. Nobody asked, so a wrong guess is worse than nothing.
 - **A button's name comes from the title** ("Episode 9…" gives "Ep 9"), otherwise the date, so adding an old recording renumbers nothing.
 - **While listening, a button previews.** Opening another session ends the current one, so that takes a second click.
