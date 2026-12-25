@@ -44,6 +44,18 @@ struct UnheardSound {
     }
 }
 
+/// The microphone's level, 0...1, for the meter. It changes about six times a second while listening.
+@MainActor
+final class MicLevel: ObservableObject {
+    @Published fileprivate(set) var value: Float = 0
+}
+
+/// The words of the line being said (grey partial text). It changes with every result from the recognizer.
+@MainActor
+final class PendingWords: ObservableObject {
+    @Published fileprivate(set) var text = ""
+}
+
 /// Speech-to-text with Apple's SpeechAnalyzer + SpeechTranscriber, fully on-device.
 ///
 /// Live mic: audio is converted to the analyzer's format and streamed in. Volatile (in-progress)
@@ -56,10 +68,24 @@ struct UnheardSound {
 final class Transcriber: ObservableObject {
     enum State: Equatable { case off, starting, listening, replaying, error(String) }
 
+    /// The only thing a change here announces: it changes when listening starts, stops or fails. The level and the
+    /// words in progress change several times a second, so they have observable objects of their own (`meter`,
+    /// `pending`): a view that shows one of them redraws, and the window, toolbar and menus that follow `state` don't.
     @Published private(set) var state: State = .off
-    @Published private(set) var partial = ""
-    @Published private(set) var level: Float = 0          // 0...1, mic input level for the meter
-    @Published private(set) var lastHeardAt: Date? { didSet { unheard.words() } }
+    let pending = PendingWords()
+    let meter = MicLevel()
+    /// The line being said, as far as it has been heard.
+    private(set) var partial: String {
+        get { pending.text }
+        set { if pending.text != newValue { pending.text = newValue } }
+    }
+    /// 0...1, mic input level for the meter.
+    private(set) var level: Float {
+        get { meter.value }
+        set { if meter.value != newValue { meter.value = newValue } }
+    }
+    /// Not announced: the status line reads it on its own once-a-second tick.
+    private(set) var lastHeardAt: Date? { didSet { unheard.words() } }
     /// Sound is coming in but nothing is recognised: the status line says so instead of "Listening".
     private(set) var unheard = UnheardSound()
 

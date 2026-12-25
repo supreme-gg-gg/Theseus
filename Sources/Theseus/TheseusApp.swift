@@ -147,7 +147,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 final class AppModel: ObservableObject {
     /// For the app delegate, which SwiftUI makes on its own.
     private(set) static weak var shared: AppModel?
-    @Published private(set) var session: Session { didSet { connectMicrophone() } }
+    @Published private(set) var session: Session { didSet { connectMicrophone(); watchSession() } }
     let transcriber = Transcriber()
     /// Saves the audio in podcast mode, on its own: it runs whether or not the transcriber does.
     let recorder = EpisodeRecorder()
@@ -254,8 +254,10 @@ final class AppModel: ObservableObject {
             MainActor.assumeIsolated { self?.askReleased() }
         })
         refreshLibrary()
-        // Re-publish transcriber changes so menu titles etc. stay current.
-        transcriber.objectWillChange.sink { [weak self] _ in self?.objectWillChange.send() }.store(in: &cancellables)
+        // Menu titles and the toolbar follow whether Theseus is listening. Only that: the level and the words in
+        // progress change several times a second, and announcing those here redrew the whole window each time.
+        transcriber.$state.removeDuplicates().sink { [weak self] _ in self?.objectWillChange.send() }.store(in: &cancellables)
+        watchSession()
         // Only when recording starts, stops or fails; the running time is the status line's own.
         recorder.$state.removeDuplicates().sink { [weak self] _ in self?.objectWillChange.send() }.store(in: &cancellables)
         NotificationCenter.default.publisher(for: NSApplication.willTerminateNotification)
@@ -295,6 +297,15 @@ final class AppModel: ObservableObject {
     private func useSessionLanguage() {
         if session.lines.isEmpty { session.setLanguage(.preferred) }
         transcriber.language = session.language
+    }
+
+    private var sessionWatch: AnyCancellable?
+    /// The Session menu's End and Share depend on whether the open session has any lines, and any new ones
+    /// (`canEnd`): announce when either answer changes, so the menu is right without following every line.
+    private func watchSession() {
+        let opened = session.lines.count
+        sessionWatch = session.$lines.map { [$0.isEmpty, $0.count > opened] }.removeDuplicates().dropFirst()
+            .sink { [weak self] _ in self?.objectWillChange.send() }
     }
 
     /// The microphone is in use: for the transcript, the recording, or both.
