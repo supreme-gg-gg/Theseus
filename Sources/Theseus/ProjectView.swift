@@ -70,6 +70,9 @@ struct ProjectPage: View {
                     .help(filer.problem[project.id].map { "Theseus will try again the next time you open this page. \($0)" } ?? "")
             }
             Spacer(minLength: Space.medium)
+            Button { app.pickRecordings(to: project) } label: { Label("Import Recordings…", systemImage: "waveform.badge.plus") }
+                .labelStyle(.titleAndIcon)
+                .help("Choose audio files. Their sessions go in this project. You can also drop files here.")
             Button { app.projectSheet = .addSessions(project) } label: { Label("Add Sessions…", systemImage: "plus") }
                 .labelStyle(.titleAndIcon)
                 .help("Put sessions you already have in this project")
@@ -140,7 +143,7 @@ struct ProjectPage: View {
 
     @ViewBuilder private var sessionList: some View {
         if sessions.isEmpty {
-            Text("Nothing here yet. Press \(podcastMode ? "Record" : "Listen") to start \(project.podcast ? "an episode" : "a conversation"), or add sessions you already have.")
+            Text("Nothing here yet. Press \(podcastMode ? "Record" : "Listen") to start \(project.podcast ? "an episode" : "a conversation"), import recordings, or add sessions you already have.")
                 .foregroundStyle(.secondary)
                 .frame(maxWidth: .infinity, alignment: .leading)
         } else {
@@ -249,6 +252,7 @@ struct ProjectCommands: View {
     let project: Project
     var body: some View {
         Button("Add Sessions…") { app.projectSheet = .addSessions(project) }
+        Button("Import Recordings…") { app.pickRecordings(to: project) }
         Button("Edit Project…") { app.projectSheet = .edit(project) }
         Button("Show in Finder") { NSWorkspace.shared.activateFileViewerSelecting([project.dir]) }
         Divider()
@@ -327,7 +331,7 @@ struct AddSessionsSheet: View {
     /// Ticked, by path.
     @State var chosen: Set<String> = []
 
-    private var free: [SessionSummary] { app.library.filter { app.project(of: $0) == nil } }
+    private var free: [SessionSummary] { app.library.filter { app.project(of: $0) == nil && !app.imports.isUnfinished($0.path) } }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {

@@ -226,6 +226,8 @@ final class ProjectFiler: ObservableObject {
     var mayRun: () -> Bool = { true }
     /// Sessions that aren't finished yet.
     var unfinished: () -> Set<String> = { [] }
+    /// More sessions are on their way into this project: it waits for them, so that they are connected oldest first.
+    var expectsMore: (_ project: String) -> Bool = { _ in false }
     var config: () -> EngineConfig = { .fromDefaults() }
     private var queue: [String] = []
     private var running = false
@@ -246,7 +248,7 @@ final class ProjectFiler: ObservableObject {
         problem[id] = nil
         do {
             var last: URL?
-            while mayRun(), let p = Project.find(id) {
+            while mayRun(), !expectsMore(id), let p = Project.find(id) {
                 let index = p.sync(with: SessionSummary.all(in: Session.root)), busy = unfinished()
                 guard let next = p.waiting(index, ProjectConnections(project: p)).first(where: { !busy.contains($0.session) }) else { break }
                 working[id] = next.title
@@ -254,7 +256,7 @@ final class ProjectFiler: ObservableObject {
                 last = Session.root.appendingPathComponent(next.folder)
                 saves += 1
             }
-            guard mayRun(), let p = Project.find(id) else { return }
+            guard mayRun(), !expectsMore(id), let p = Project.find(id) else { return }
             try await p.writeStands(config: config(), session: last)
             saves += 1
         } catch {
