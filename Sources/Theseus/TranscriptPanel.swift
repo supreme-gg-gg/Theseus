@@ -1,9 +1,14 @@
 import SwiftUI
 
 struct TranscriptPanel: View {
+    @EnvironmentObject var app: AppModel
     @ObservedObject var session: Session
     @ObservedObject var transcriber: Transcriber
     @State private var typed = ""
+    /// People in the session's project, offered when naming a speaker.
+    @State private var people: [String] = []
+    /// The line a card's button pointed to, marked until another is.
+    @State private var marked: Int?
     @AppStorage("showDeveloper") private var showDeveloper = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -18,7 +23,11 @@ struct TranscriptPanel: View {
                         ForEach(session.lines) { line in
                             LineRow(line: line, start: session.meta.createdAt,
                                     speaker: line.speaker.map { session.shownName($0) }, speakerID: line.speaker,
-                                    rename: line.speaker.map { raw in { session.nameSpeaker(raw, as: $0) } })
+                                    rename: line.speaker.map { raw in { session.nameSpeaker(raw, as: $0) } }, people: people)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                                .background {
+                                    if line.n == marked { RoundedRectangle(cornerRadius: Corner.node).fill(Color.accentColor.opacity(0.18)).padding(-4) }
+                                }
                                 .id(line.n)
                         }
                         if !transcriber.partial.isEmpty {
@@ -33,7 +42,9 @@ struct TranscriptPanel: View {
                 }
                 .onChange(of: session.lines.count) { withAnimation(.unlessReduced(reduceMotion, .default)) { proxy.scrollTo("bottom") } }
                 .onChange(of: transcriber.partial) { proxy.scrollTo("bottom") }
+                .onChange(of: app.jump, initial: true) { go(proxy) }
             }
+            .onChange(of: session.meta.project, initial: true) { people = app.people(in: session.meta.project) }
             if showDeveloper {
                 Divider()
                 // Type a line as if it were spoken: handy for testing without a mic.
@@ -49,6 +60,22 @@ struct TranscriptPanel: View {
     }
 }
 
+private extension TranscriptPanel {
+    /// Shows the line a card pointed to, if it is in this session.
+    func go(_ proxy: ScrollViewProxy) {
+        guard let jump = app.jump, jump.path == SessionSummary.canonicalPath(session.dir) else { return }
+        marked = jump.line
+        Task {
+            // A lazy list only guesses where a far line is, so it is asked again once the lines around it are laid out.
+            for wait in [0, 150, 300] {
+                try? await Task.sleep(for: .milliseconds(wait))
+                proxy.scrollTo(jump.line, anchor: .center)
+            }
+            if app.jump == jump { app.jump = nil }   // done, or the panel would go back there each time it is shown
+        }
+    }
+}
+
 struct LineRow: View {
     let line: TranscriptLine
     let start: Date
@@ -57,6 +84,8 @@ struct LineRow: View {
     var speakerID: String? = nil
     /// Renames this line's speaker everywhere in the session.
     var rename: ((String) -> Void)? = nil
+    /// Names to offer.
+    var people: [String] = []
     @State private var renaming = false
     @State private var newName = ""
 
@@ -73,11 +102,28 @@ struct LineRow: View {
                         .font(.caption.weight(.semibold))
                         .foregroundStyle(Color.speaker(speakerID ?? speaker))
                         .help("Rename this speaker")
+                        .task {
+                            guard TestLaunch.shows("name-speaker"), line.n == 1 else { return }
+                            try? await Task.sleep(for: .seconds(2))
+                            newName = speaker; renaming = true
+                        }
                         .popover(isPresented: $renaming) {
-                            HStack {
-                                TextField("Name", text: $newName).frame(width: 160)
-                                    .onSubmit { rename?(newName); renaming = false }
-                                Button("Rename") { rename?(newName); renaming = false }
+                            VStack(alignment: .leading, spacing: Space.medium) {
+                                HStack {
+                                    TextField("Name", text: $newName).frame(width: 160)
+                                        .onSubmit { rename?(newName); renaming = false }
+                                    Button("Rename") { rename?(newName); renaming = false }
+                                }
+                                let others = people.filter { $0 != speaker }.prefix(6)
+                                if !others.isEmpty {
+                                    VStack(alignment: .leading, spacing: Space.small) {
+                                        Text("In This Project").font(.caption).foregroundStyle(.secondary)
+                                        ForEach(others, id: \.self) { name in
+                                            Button { rename?(name); renaming = false } label: { Label(name, systemImage: "person") }
+                                                .buttonStyle(.borderless)
+                                        }
+                                    }
+                                }
                             }
                             .padding(Space.medium)
                         }

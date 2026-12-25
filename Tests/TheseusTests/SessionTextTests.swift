@@ -176,6 +176,10 @@ final class SessionTextTests: XCTestCase {
         XCTAssertEqual(card(.factCheck, .mixed, about: "房租降了 5%").reLine(in: zh), "关于“房租降了 5%”")
         XCTAssertEqual(note(.hiddenPremise).kicker(in: zh), "推理 · 隐含假设")
         XCTAssertEqual(zh.count(1, .source, .sources), "1 个来源")
+        var reminder = card(.answer, .na)
+        reminder.moments = []
+        XCTAssertEqual([reminder.kicker(in: zh), reminder.kicker(in: en)], ["此前谈到", "From earlier"])
+        XCTAssertNil(reminder.reLine(in: zh))
         XCTAssertEqual(zh.shown("Discussion"), "讨论")
         XCTAssertEqual(zh.shown("Earlier topics"), "较早的话题")
         XCTAssertEqual(zh.shown("No reliable answer found"), "未找到可靠的答案")

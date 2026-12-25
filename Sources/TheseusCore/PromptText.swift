@@ -96,7 +96,7 @@ label: the same claim as people will read it in a list: a short statement in the
 
     /// `listing`: the level lists claims it doesn't check (Quiet, Balanced), so triage also ranks and names them.
     /// Eager gets the plain prompt.
-    static func triageSystem(outline: String, listing: Bool, date: Date) -> String {
+    static func triageSystem(outline: String, listing: Bool, earlier: Bool = false, date: Date) -> String {
         var s = """
 You watch a live spoken discussion and decide, a few times a minute, whether one thing just said is worth fact-checking or looking up right now. A separate researcher does the actual web search only when you say yes, so a yes costs time and money.
 
@@ -115,6 +115,7 @@ claim: if yes, the claim or question to research, as one self-contained sentence
 \(listing ? triageLabel : "")
 The transcript comes from live speech recognition: expect misheard words. Lines may start with a speaker label ("Speaker 1:" or a name). When they do, use it to tell who holds which position; a label can be wrong for a few words at a turn change. When lines have no label, don't guess who said what.
 """
+        if earlier { s += triageEarlier }
         let o = outline.trimmingCharacters(in: .whitespacesAndNewlines)
         if !o.isEmpty { s += "\n\nThe participants' outline:\n<outline>\n\(o)\n</outline>" }
         return s

@@ -178,6 +178,7 @@ extension SessionFile {
 
     /// Two copies of one session as one, or nil when each has lines the other lacks. The copy that went on longer
     /// wins (same length: the one whose map was worked on more); nothing only the other one has is lost.
+    /// `a` is the copy on this device.
     static func combined(_ a: SessionFile, _ b: SessionFile) -> SessionFile? {
         let same = zip(a.lines, b.lines).allSatisfy {
             $0.n == $1.n && $0.text == $1.text && $0.speaker == $1.speaker && abs($0.at.timeIntervalSince($1.at)) < 2
@@ -209,6 +210,7 @@ extension SessionFile {
         if let names = other.meta.speakerNames {
             out.meta.speakerNames = (out.meta.speakerNames ?? [:]).merging(names) { mine, _ in mine }
         }
+        out.meta.project = a.meta.project   // projects aren't shared, so the other device's says nothing about it
         return out
     }
 

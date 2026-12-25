@@ -20,6 +20,7 @@ struct PhoneCardView: View {
             if let about = card.reLine(in: language) {
                 Text(about).font(.caption).foregroundStyle(.secondary).lineLimit(2)
             }
+            MomentNames(moments: card.moments ?? [])
             if let s = card.sources.first {
                 Label(card.sources.count > 1 ? "\(s.title) +\(card.sources.count - 1)" : s.title, systemImage: "link")
                     .font(.caption)
@@ -29,6 +30,21 @@ struct PhoneCardView: View {
         }
         .multilineTextAlignment(.leading)
         .cardFrame(card)
+    }
+}
+
+/// "Ep 2 · 14:20, Ep 5 · 3:10": where in earlier sessions the card comes from.
+private struct MomentNames: View {
+    let moments: [Moment]
+    @Environment(\.sessionLanguage) private var language
+    var body: some View {
+        if !moments.isEmpty {
+            Label(moments.map { $0.label(in: language) }.joined(separator: ", "), systemImage: "text.quote")
+                .labelStyle(.symbolAndText)
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .lineLimit(1)
+        }
     }
 }
 
@@ -56,6 +72,17 @@ struct CardDetailView: View {
                         }
                     }
                     .padding(.vertical, 4)
+                }
+                // Projects are on the Mac: a card made there shows where it comes from, without a way to open it.
+                if let moments = card.moments, !moments.isEmpty {
+                    Section(language[.earlierSessions]) {
+                        ForEach(moments) { m in
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text("\(m.speaker.map { "\($0): " } ?? "")“\(m.quote)”").font(.subheadline)
+                                Text("\(m.title) · \(Moment.time(m.seconds))").font(.caption).foregroundStyle(.secondary)
+                            }
+                        }
+                    }
                 }
                 if !card.sources.isEmpty {
                     Section(language[.sourcesHeading]) {

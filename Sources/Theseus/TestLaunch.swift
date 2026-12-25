@@ -11,6 +11,12 @@ enum TestLaunch {
         return URL(fileURLWithPath: args[i + 1])
     }()
     static var isOn: Bool { framesDir != nil }
+    /// `--show <what>`: opened on launch, for a screenshot. Most are in RootView; a popover opens itself.
+    static func shows(_ what: String) -> Bool {
+        let args = CommandLine.arguments
+        guard isOn, let i = args.firstIndex(of: "--show"), i + 1 < args.count else { return false }
+        return args[i + 1] == what
+    }
     /// `--film-sheet 5` (with `--record-frames`): five pictures a second of the open sheet, for the demo GIF.
     static var filmRate: Double? {
         let args = CommandLine.arguments
