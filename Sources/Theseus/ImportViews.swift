@@ -79,6 +79,7 @@ private struct ImportSheet: View {
             }
         }
         .formStyle(.grouped)
+        .scrollIndicators(app.importDrafts.count > 6 ? .automatic : .never)   // it is as tall as its contents until then
         .frame(width: 560)
         .frame(maxHeight: 640)
         .fixedSize(horizontal: false, vertical: true)
