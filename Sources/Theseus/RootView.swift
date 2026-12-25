@@ -35,7 +35,7 @@ struct RootView: View {
         } message: {
             Text("The project and its answers go to the Trash. Its sessions stay in your list.")
         }
-        // `--show recap|outline|export|settings|ask|researching|project|add-sessions|new-project|moment|moment-preview|name-speaker` opens that on launch, for screenshots with `--record-frames`.
+        // `--show recap|outline|export|settings|ask|researching|project|add-sessions|new-project|moment|moment-preview|name-speaker|project-tour` opens that on launch, for screenshots with `--record-frames`.
         .task {
             guard let i = CommandLine.arguments.firstIndex(of: "--show"), i + 1 < CommandLine.arguments.count else { return }
             try? await Task.sleep(for: .seconds(1))
@@ -52,6 +52,17 @@ struct RootView: View {
             case "new-project": app.projectSheet = .edit(nil)
             case "moment":   // the first place an answer on the first project's page points to
                 if let m = app.projects.first.flatMap({ app.answers(of: $0).answers.last { $0.moments?.isEmpty == false }?.moments?.first }) { app.open(m) }
+            case "project-tour":   // for a recording: the page, Add Sessions, the newest session, then the first place its answer points to
+                guard TestLaunch.isOn, let p = app.projects.first else { return }
+                app.openProject = p.id
+                try? await Task.sleep(for: .seconds(9))
+                app.projectSheet = .addSessions(p, ticked: Set(app.library.filter { app.project(of: $0) == nil }.prefix(2).map(\.path)))
+                try? await Task.sleep(for: .seconds(6))
+                app.projectSheet = nil
+                try? await Task.sleep(for: .seconds(3))
+                if let s = app.library.first(where: { $0.project == p.id }) { app.open(s) }
+                try? await Task.sleep(for: .seconds(9))
+                if let m = app.session.cards.last(where: { $0.moments?.isEmpty == false })?.moments?.first { app.open(m) }
             case "researching": app.session.playbackResearching("Co-op graduates earn more than other graduates")
             default: break
             }
