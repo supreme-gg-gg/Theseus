@@ -39,6 +39,10 @@ struct TheseusApp: App {
             CommandGroup(after: .newItem) {
                 Button("New Session") { app.newSession() }
                     .keyboardShortcut("n", modifiers: [.command, .shift])
+                Button("Import Recordings…") { app.pickRecordings() }
+                    .keyboardShortcut("i", modifiers: [.command, .shift])
+                Button("Show Imports") { app.showsImports = true }
+                    .disabled(app.imports.items.isEmpty)
                 Button("New Project…") { app.projectSheet = .edit(nil) }
                 Menu("Open Recent Session") {
                     ForEach(app.library.prefix(15)) { s in
@@ -67,11 +71,12 @@ struct TheseusApp: App {
                 Divider()
                 Button(app.listenCommand) { app.toggleListening() }
                     .keyboardShortcut("l", modifiers: [.command])
+                    .disabled(app.importOnScreen)
                 Button("End Session") { app.end() }
                     .keyboardShortcut("e", modifiers: [.command, .shift])
                     .disabled(!app.canEnd)
                 Button(app.needsEndToShare ? "End and Share…" : "Share Session…") { app.shareOpenSession() }
-                    .disabled(app.ending || app.session.lines.isEmpty || app.shownProject != nil)
+                    .disabled(app.ending || app.session.lines.isEmpty || app.shownProject != nil || app.importingOpenSession)
                 // Nothing about podcasts shows unless podcast mode is on or this session was recorded.
                 if podcastMode || app.hasEpisode {
                     Button("Export Episode…") { app.exportEpisode() }
@@ -82,6 +87,7 @@ struct TheseusApp: App {
                 LanguagePicker(session: app.session, listening: app.isListening)
                 Button(app.shownProject == nil ? "Ask Theseus…" : "Ask About This Project…") { app.focusAskRequest += 1 }
                     .keyboardShortcut("k", modifiers: [.command])
+                    .disabled(app.importOnScreen)
                 // The global hotkey takes this shortcut first; the menu shows it.
                 // Asking out loud needs the keys held while speaking, so choosing it from the menu shows how.
                 Button("Ask Out Loud (Hold)") { app.showAskHint() }
@@ -113,6 +119,8 @@ struct TheseusApp: App {
 }
 
 final class AppDelegate: NSObject, NSApplicationDelegate {
+    func applicationWillFinishLaunching(_ notification: Notification) { ImportNotice.shared.listen() }
+
     func applicationDidFinishLaunching(_ notification: Notification) {
         // Needed when launched as a bare SwiftPM executable rather than a bundle.
         NSApp.setActivationPolicy(TestLaunch.isOn ? .accessory : .regular)
@@ -126,12 +134,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             NSApp.appearance = NSAppearance(named: CommandLine.arguments[i + 1] == "dark" ? .darkAqua : .aqua)
         }
     }
-    func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { true }
+    /// Recordings are still imported with the window closed; the Dock icon brings it back.
+    func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool {
+        guard let app = AppModel.shared, app.imports.hasWork else { return true }
+        app.windowClosed()
+        return false
+    }
 }
 
 /// App-wide state: the open session, the transcriber, the hotkey and replay.
 @MainActor
 final class AppModel: ObservableObject {
+    /// For the app delegate, which SwiftUI makes on its own.
+    private(set) static weak var shared: AppModel?
     @Published private(set) var session: Session { didSet { connectMicrophone() } }
     let transcriber = Transcriber()
     /// Saves the audio in podcast mode, on its own: it runs whether or not the transcriber does.
@@ -162,7 +177,22 @@ final class AppModel: ObservableObject {
 
     private var hotKey: GlobalHotKey?
     private var replayTask: Task<Void, Never>?
-    private var cancellables = Set<AnyCancellable>()
+    var cancellables = Set<AnyCancellable>()
+
+    // Importing recordings (ImportModel.swift)
+    let imports: ImportQueue
+    /// Projects that imported sessions went to and that weren't compared since.
+    var importedInto: Set<String> = []
+    /// Recordings that were added and not confirmed yet: the import sheet is open while there are any.
+    @Published var importDrafts: [ImportDraft] = []
+    /// What is spoken in all of them.
+    @Published var importLanguage = SessionLanguage.preferred
+    /// The id of the project all of them go to.
+    @Published var importProject: String?
+    /// The list of all imports is open.
+    @Published var showsImports = false
+    /// The session that is opened next shows its recap: an import that was just finished.
+    var recapOnOpen = false
 
     /// Something to tell the user about a shared session.
     @Published var notice: (title: String, text: String)?
@@ -206,12 +236,14 @@ final class AppModel: ObservableObject {
         if let i = CommandLine.arguments.firstIndex(of: "--library"), i + 1 < CommandLine.arguments.count {
             Session.libraryOverride = URL(fileURLWithPath: CommandLine.arguments[i + 1]).standardizedFileURL
         }
+        imports = ImportQueue()
         // `--open <folder>` (e.g. make open RUN=runs/x) shows a past run.
         let args = CommandLine.arguments
         if let i = args.firstIndex(of: "--open"), i + 1 < args.count,
            let s = Session.open(dir: URL(fileURLWithPath: args[i + 1]).standardizedFileURL, review: true) {
             session = s
         } else if let last = SessionSummary.all(in: Session.root).first, Date().timeIntervalSince(last.updatedAt) < 30 * 60,
+                  !FileManager.default.fileExists(atPath: last.path + "/" + ImportState.file),   // a recording made just now isn't a conversation to go on with
                   let s = Session.open(dir: URL(fileURLWithPath: last.path)) {
             // Relaunched in the middle of a conversation (after a quit or a crash): carry on with it.
             session = s
@@ -228,6 +260,8 @@ final class AppModel: ObservableObject {
             guard let self else { return [] }
             return Set((self.finishing + (self.canEnd ? [self.session] : [])).map(\.meta.id))
         }
+        filer.expectsMore = { [weak self] in self?.imports.expects(moreIn: $0) ?? false }
+        Self.shared = self
         hotKey = GlobalHotKey(pressed: { [weak self] in
             MainActor.assumeIsolated { self?.askPressed() }
         }, released: { [weak self] in
@@ -240,9 +274,11 @@ final class AppModel: ObservableObject {
         recorder.$state.removeDuplicates().sink { [weak self] _ in self?.objectWillChange.send() }.store(in: &cancellables)
         NotificationCenter.default.publisher(for: NSApplication.willTerminateNotification)
             .sink { [weak self] _ in MainActor.assumeIsolated { self?.recorder.stop() } }.store(in: &cancellables)
+        startImports()
         // `--record-frames <dir>` saves a PNG of the window twice a second (stitched into a video with
         // ffmpeg). An app may capture its own window without the Screen Recording permission.
         if let dir = TestLaunch.framesDir { FrameRecorder.shared.start(dir: dir) }
+        Task { @MainActor [weak self] in if let self { await TestLaunch.runImportSteps(self) } }
         // `--playback <run folder>` shows a saved run as it happened, for demo recordings with no API calls
         // (`--playback-speed N`, default 2). Pair it with `--record-frames`.
         if let i = args.firstIndex(of: "--playback"), i + 1 < args.count {
@@ -335,7 +371,9 @@ final class AppModel: ObservableObject {
         stopListening()
         transcriber.resetSpeakers()
         let old = session
-        if old.abandoned {
+        if imports.session(at: SessionSummary.canonicalPath(old.dir)) === old {
+            // Still being made: it goes on without the window.
+        } else if old.abandoned {
             old.close()   // replaced by a copy from another device: nothing to finish
         } else if old.winding {
             // Being finished already.
@@ -348,23 +386,46 @@ final class AppModel: ObservableObject {
         refreshLibrary()
     }
 
+    /// The open session's folder in a newer copy: an import that started, went on or finished.
+    func replaceSession(with s: Session) {
+        session.close()
+        session = s
+        transcriber.resetSpeakers()
+    }
+
     func refreshLibrary() {
         library = SessionSummary.all(in: Session.root)
         projects = Project.all()
     }
 
     /// Open a past session from the library. It opens as it ended (every card shown); listening adds to it.
-    func open(_ s: SessionSummary) {
+    /// `recap`: an import opened for the first time shows its recap; not when a line of its transcript was asked for.
+    func open(_ s: SessionSummary, recap: Bool = true) {
+        let onPage = shownProject != nil
         openProject = nil
-        guard s.path != SessionSummary.canonicalPath(session.dir) else { return }
+        // An import opened for the first time since it was finished shows its recap.
+        let ready = imports.opened(s.path) && recap
+        guard s.path != SessionSummary.canonicalPath(session.dir) else {
+            // Behind a project's page the session has no view yet: it shows the recap when it appears.
+            if ready { if onPage { recapOnOpen = true } else { showRecapRequest += 1 } }
+            return
+        }
+        if let going = imports.session(at: s.path) {
+            // The first thing there is to see in it. (A test launch keeps the settings of whoever is at the Mac.)
+            if !TestLaunch.isOn { UserDefaults.standard.set(true, forKey: "showTranscript") }
+            return switchTo(going)
+        }
         // Left a moment ago and still finishing: show that one. A second copy from disk would miss what is on its way.
         if let old = finishing.first(where: { SessionSummary.canonicalPath($0.dir) == s.path }) { return switchTo(old) }
         guard let next = Session.open(dir: URL(fileURLWithPath: s.path), review: true) else { return }
+        recapOnOpen = ready
         switchTo(next)
     }
 
     func rename(_ s: SessionSummary, to title: String) {
-        if s.path == SessionSummary.canonicalPath(session.dir) { session.rename(title) }
+        imports.rename(s.path, to: title)
+        if let going = imports.session(at: s.path) { going.rename(title) }
+        else if s.path == SessionSummary.canonicalPath(session.dir) { session.rename(title) }
         else if var meta = Files.readJSON(URL(fileURLWithPath: s.path).appendingPathComponent("meta.json"), as: SessionMeta.self) {
             let t = title.trimmingCharacters(in: .whitespacesAndNewlines)
             guard !t.isEmpty else { return }
@@ -375,10 +436,22 @@ final class AppModel: ObservableObject {
         refreshLibrary()
     }
 
+    /// A session is about to go to the Trash. If it is the open one, a new one takes its place; a project's page stays.
+    func leave(_ dir: URL) {
+        guard SessionSummary.canonicalPath(dir) == SessionSummary.canonicalPath(session.dir) else { return }
+        let page = openProject
+        newSession()
+        openProject = page
+    }
+
     /// Moves the session folder to the Trash (recoverable). The open session is replaced by a new one first.
     func trash(_ s: SessionSummary) {
+        if let item = imports.item(at: s.path) {
+            imports.remove(item.id)
+            if item.state != .finished { return }   // that cancels it, which moves it to the Trash
+        }
         let url = URL(fileURLWithPath: s.path)
-        if s.path == SessionSummary.canonicalPath(session.dir) { newSession() }
+        leave(url)
         try? FileManager.default.trashItem(at: url, resultingItemURL: nil)
         project(of: s)?.forget(session: s.id)
         refreshLibrary()
@@ -399,6 +472,10 @@ final class AppModel: ObservableObject {
 
     /// The system share menu (AirDrop, Messages, …) with the session as one .theseus file.
     func share(_ s: SessionSummary) {
+        if imports.isUnfinished(s.path) {
+            notice = ("This recording is still being imported", "You can share the session once it is ready.")
+            return
+        }
         do {
             let url = try SessionFile.export(dir: URL(fileURLWithPath: s.path))
             guard let window = NSApp.keyWindow ?? NSApp.mainWindow, let view = window.contentView else { return }
@@ -413,6 +490,7 @@ final class AppModel: ObservableObject {
 
     /// A .theseus file was opened: save it to the library and show it, ready for Listen to continue.
     func receive(_ url: URL) {
+        if Self.isRecording(url) { addFiles([url]); return }   // Open With in Finder
         let scoped = url.startAccessingSecurityScopedResource()
         defer { if scoped { url.stopAccessingSecurityScopedResource() } }
         do {
@@ -471,7 +549,8 @@ final class AppModel: ObservableObject {
         // On a project's page, Listen starts its next session.
         if let p = shownProject {
             // An empty session behind the page may have been prepared for this: opening another would throw its outline away.
-            if session.lines.isEmpty, !session.recordedHere, !EpisodeAudio.exists(in: session.dir), !session.winding, !session.abandoned,
+            // One that is an import with no lines yet isn't free.
+            if session.lines.isEmpty, !importingOpenSession, !session.recordedHere, !EpisodeAudio.exists(in: session.dir), !session.winding, !session.abandoned,
                session.meta.project == nil || session.meta.project == p.id { openProject = nil } else { newSession() }
             Project.put(sessionAt: session.dir, in: p.id)
         }
@@ -480,6 +559,7 @@ final class AppModel: ObservableObject {
 
     /// Listen, or Record in podcast mode. The recording comes first and doesn't wait for speech recognition.
     private func startListening() async {
+        guard !importingOpenSession else { return }
         if PodcastMode.isOn {
             let s = session
             if let problem = await recorder.start(in: s.dir) {
@@ -521,7 +601,7 @@ final class AppModel: ObservableObject {
     /// ⌃⌥Space held down: everything said until it is let go is a question for Theseus. Starts the mic if it was
     /// off, and stops it again after.
     func askPressed() {
-        guard !ending, !session.askHeld else { return }   // ignore key repeat
+        guard !ending, !importingOpenSession, !session.askHeld else { return }   // ignore key repeat
         askHintTask?.cancel()
         askHint = nil
         openProject = nil   // what is heard and the answer show in the session
@@ -713,7 +793,7 @@ final class AppModel: ObservableObject {
         // Always the window's own size: while Mission Control shrinks the window, the window server's picture shrinks
         // too, and frames of different sizes don't make a video.
         let width = Int(window.frame.width * window.backingScaleFactor), height = Int(window.frame.height * window.backingScaleFactor)
-        guard let cg = (screenIsLocked ? nil : composited(window)) ?? cached(window),
+        guard let cg = (screenIsLocked ? nil : together(window) ?? composited(window)) ?? cached(window),
               let ctx = CGContext(data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: 0,
                                   space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue)
         else { return nil }
@@ -742,6 +822,20 @@ final class AppModel: ObservableObject {
         guard let f = dlsym(UnsafeMutableRawPointer(bitPattern: -2), "CGWindowListCreateImage") else { return nil }
         // kCGWindowListOptionIncludingWindow; kCGWindowImageBoundsIgnoreFraming | kCGWindowImageBestResolution
         return unsafeBitCast(f, to: Capture.self)(.null, 1 << 3, UInt32(window.windowNumber), 1 | 1 << 3)?.takeRetainedValue()
+    }
+
+    /// A window as people see it: the main window with its open sheet or popover, and a popover with the window it
+    /// belongs to behind it, as its glass is nearly black in a picture of its own. nil: it has neither.
+    private func together(_ window: NSWindow) -> CGImage? {
+        let front = window.sheets + (window.childWindows ?? []).filter(\.isVisible)
+        guard let behind = window.isSheet ? nil : window.parent ?? (front.isEmpty ? nil : window) else { return nil }
+        typealias Capture = @convention(c) (CGRect, CFArray, UInt32) -> Unmanaged<CGImage>?
+        var ids: [UnsafeRawPointer?] = ((behind === window ? front : [window]) + [behind]).map { UnsafeRawPointer(bitPattern: UInt($0.windowNumber)) }
+        guard let screen = NSScreen.screens.first, let list = CFArrayCreate(nil, &ids, ids.count, nil),
+              let f = dlsym(UnsafeMutableRawPointer(bitPattern: -2), "CGWindowListCreateImageFromArray") else { return nil }
+        var area = window.frame
+        area.origin.y = screen.frame.maxY - area.maxY   // from the top of the main screen
+        return unsafeBitCast(f, to: Capture.self)(area, list, 1 << 3)?.takeRetainedValue()
     }
 
     /// The window's views drawn again: glass, and symbols on it, can be missing.

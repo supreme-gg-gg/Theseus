@@ -24,6 +24,8 @@ struct ThemePage: Identifiable, Hashable {
     struct Said: Identifiable, Hashable {
         var point: String
         var moment: Moment
+        /// The whole sentences the words are from, for the screen. Where it stands rests on the words themselves.
+        var words: String
         var id: String { moment.id }
     }
     struct Question: Identifiable, Hashable {
@@ -81,7 +83,7 @@ struct ThemePage: Identifiable, Hashable {
         var said: [Said] = []
         for end in own.flatMap({ [$0.earlier, $0.later] }) where !said.contains(where: { $0.id == end.moment.id }) {
             guard let f = files[end.session], let line = f.lines.first(where: { $0.n == end.moment.line }), let m = end.now(index, f) else { continue }
-            said.append(Said(point: Self.point(at: line, topic: end.topic, in: f), moment: m))
+            said.append(Said(point: Self.point(at: line, topic: end.topic, in: f), moment: m, words: WholeSentences.around(m.quote, line: line.n, in: f.lines)))
         }
         self.said = said.sorted { ($0.moment.date, $0.moment.line) < ($1.moment.date, $1.moment.line) }
 
@@ -254,6 +256,8 @@ final class ProjectFiler: ObservableObject {
     var mayRun: () -> Bool = { true }
     /// Sessions that aren't finished yet.
     var unfinished: () -> Set<String> = { [] }
+    /// More sessions are on their way into this project: it waits for them, so that they are connected oldest first.
+    var expectsMore: (_ project: String) -> Bool = { _ in false }
     var config: () -> EngineConfig = { .fromDefaults() }
     private var queue: [String] = []
     private var running = false
@@ -274,7 +278,7 @@ final class ProjectFiler: ObservableObject {
         problem[id] = nil
         do {
             var last: URL?
-            while mayRun(), let p = Project.find(id) {
+            while mayRun(), !expectsMore(id), let p = Project.find(id) {
                 let index = p.sync(with: SessionSummary.all(in: Session.root)), busy = unfinished()
                 guard let next = p.waiting(index, ProjectConnections(project: p)).first(where: { !busy.contains($0.session) }) else { break }
                 working[id] = next.title
@@ -282,7 +286,7 @@ final class ProjectFiler: ObservableObject {
                 last = Session.root.appendingPathComponent(next.folder)
                 saves += 1
             }
-            guard mayRun(), let p = Project.find(id) else { return }
+            guard mayRun(), !expectsMore(id), let p = Project.find(id) else { return }
             try await p.writeStands(config: config(), session: last)
             saves += 1
         } catch {

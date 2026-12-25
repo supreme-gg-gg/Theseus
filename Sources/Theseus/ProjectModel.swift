@@ -17,6 +17,16 @@ enum ProjectSheet: Identifiable {
     }
 }
 
+/// What can be dropped on a project in the sidebar: a session from the list under it, or a file from Finder.
+enum ProjectDrop: Transferable, Equatable {
+    case file(URL), session(path: String)
+
+    static var transferRepresentation: some TransferRepresentation {
+        ProxyRepresentation { (url: URL) in Self.file(url) }   // first: Finder offers a file's name as text too
+        ProxyRepresentation { (path: String) in Self.session(path: path) }
+    }
+}
+
 /// A line to show in the transcript of the session in a folder.
 struct TranscriptJump: Equatable {
     var path: String
@@ -29,15 +39,20 @@ extension AppModel {
     /// The project whose page is shown, or nil for the open session.
     var shownProject: Project? { projects.first { $0.id == openProject } }
 
-    /// nil also for a project this Mac doesn't have.
-    func project(of s: SessionSummary) -> Project? { project(id: s.project) }
+    /// nil also for a project this Mac doesn't have. For a recording that is being imported: the one it is going to.
+    func project(of s: SessionSummary) -> Project? {
+        project(id: imports.isUnfinished(s.path) ? imports.item(at: s.path)?.project ?? s.project : s.project)
+    }
     func project(id: String?) -> Project? { projects.first { $0.id == id } }
     func sessions(in p: Project) -> [SessionSummary] { library.filter { $0.project == p.id } }
 
     /// Moves a session to a project, or out of any (nil). It may be the open one.
     func put(_ s: SessionSummary, in p: Project?) { put([s], in: p) }
     func put(_ list: [SessionSummary], in p: Project?) {
-        for s in list { Project.put(sessionAt: URL(fileURLWithPath: s.path), in: p?.id) }
+        for s in list {
+            // Half a session has no place in a project yet: it goes there when it is ready.
+            if imports.isUnfinished(s.path) { imports.setProject(s.path, to: p?.id) } else { Project.put(sessionAt: URL(fileURLWithPath: s.path), in: p?.id) }
+        }
         objectWillChange.send()   // the open session's summary comes from the session itself
         refreshLibrary()
         filer.file(p?.id)
@@ -58,6 +73,15 @@ extension AppModel {
         change(&c)
         c.save(to: p)
         filer.file(p.id)
+    }
+
+    /// Sessions go in the project; recordings go to the import sheet, with the project chosen.
+    func drop(_ items: [ProjectDrop], on p: Project) -> Bool {
+        let paths = items.compactMap { if case .session(let path) = $0 { path } else { nil } }
+        let files = items.compactMap { if case .file(let url) = $0 { url } else { nil } }
+        let dropped = library.filter { paths.contains($0.path) }
+        put(dropped, in: p)
+        return !files.isEmpty && addFiles(files, to: p) || !dropped.isEmpty
     }
 
     func createProject(name: String, podcast: Bool, adding s: SessionSummary?) {
@@ -108,7 +132,7 @@ extension AppModel {
     /// Opens the session of a moment, with its transcript at that line.
     func open(_ m: Moment) {
         guard let s = summary(of: m) else { return }
-        open(s)
+        open(s, recap: false)
         // A test launch shares the person's settings and must not change them; it can pass `-showTranscript YES`.
         if !TestLaunch.isOn { UserDefaults.standard.set(true, forKey: "showTranscript") }
         jump = TranscriptJump(path: s.path, line: m.line)
