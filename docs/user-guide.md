@@ -98,6 +98,7 @@ Sessions are stored in `~/Documents/Theseus Sessions/`, and projects in `~/Docum
 - Press **Listen** or **Record** on the project's page: the new session is in the project.
 - Drag a session onto the project in the sidebar, or right-click it → **Add to Project**.
 - Choose the project in the session's outline sheet.
+- **Import Recordings…** on the project's page, or drop audio files on the page or on the project in the sidebar: see [Import a recording](#import-a-recording).
 
 To take one out, right-click it → **Remove from** the project. Deleting a project moves the project and its answers to the Trash; its sessions stay in your list.
 
@@ -122,9 +123,11 @@ A discussion you recorded earlier, such as a voice memo or a podcast episode, be
 1. **Add it.** Press **Import Recordings** (the waveform with a plus) above the sidebar, **Import Recordings…** in an empty session, or **⇧⌘I**, and choose one or several audio files (hold **⌘** to choose more than one). Or drag the files onto the Theseus window, or right-click a file in Finder and choose **Open With → Theseus**. Theseus never becomes the app that opens your audio files by itself.
 2. **Check the sheet.** It shows the title and when it was recorded, which you can change, the [language](#language) spoken in it, and about how long it will take and cost. The date matters: claims are checked as of that day. Everything in the sheet is in one language, so import recordings in another language separately.
 
-   <img src="images/import-sheet.png" alt="The import sheet: title, recorded date, length, language, and the likely time and cost" width="480">
+   With [projects](#projects), it also has the project the sessions go in. It starts on the project whose page you are on, or the one you dropped the files on in the sidebar.
 
-3. **Press Import.** The box at the bottom of the sidebar shows how far it is and how long it has left. Click it for the list of all imports, with **Pause**, **Cancel**, **Open**, **Try Again** and **Remove**.
+   <img src="images/import-sheet.png" alt="The import sheet: title, recorded date, length, language, project, and the likely time and cost" width="480">
+
+3. **Press Import.** The box at the bottom of the sidebar shows how far it is and how long it has left. Click it for the list of all imports, with the project each goes in, and **Pause**, **Cancel**, **Open**, **Try Again** and **Remove**.
 
 ![An import on its way: the box at the bottom of the sidebar, and the list it opens](images/import-recording.png)
 
@@ -133,7 +136,8 @@ What to expect:
 - **Keep working.** Imports run one at a time in the background. You can open other sessions, or open one that is being imported to read its transcript while the map fills in. It can't be recorded into, or asked anything, until it is ready.
 - **Listening comes first.** When you press Listen, imports pause, and they go on when you stop.
 - **Close the window** and imports go on; click Theseus in the Dock to bring the window back. **Quit** and they carry on where they were when you open Theseus again. The Mac doesn't fall asleep by itself while it imports, but closing the lid still pauses the work.
-- **One notification** tells you when everything is ready. A finished import opens on its recap, and goes in a project like any other session.
+- **One notification** tells you when everything is ready. A finished import opens on its recap.
+- **It goes in its project when it is ready,** in its place by the day it was recorded. Until then, right-click the unfinished session → **Add to Project** to send it to another one. **Add Sessions…** lists it only once it is ready.
 - **Claims aren't checked for you.** They are listed under **Worth Checking**, and each one you press **Check** on costs about 7 cents, as in a live session.
 - **If something goes wrong,** the list says what. A lost connection is waited out. A missing key, no credit, a file that was moved or one with no speech stops that import until you press **Try Again** or **Remove**.
 - **Your file is only read.** Theseus doesn't copy, change or upload it. Cancelling moves the unfinished session to the Trash and leaves the recording alone.

@@ -108,11 +108,7 @@ struct SessionSidebar: View {
                     .badge(items(in: p))
                     .tag(Self.tag(p))
                     .contextMenu { ProjectCommands(project: p) }
-                    .dropDestination(for: String.self) { paths, _ in
-                        let dropped = app.library.filter { paths.contains($0.path) }
-                        app.put(dropped, in: p)
-                        return !dropped.isEmpty
-                    }
+                    .dropDestination(for: ProjectDrop.self) { items, _ in app.drop(items, on: p) }
             }
         }
     }

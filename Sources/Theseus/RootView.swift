@@ -129,7 +129,7 @@ struct SessionView: View {
         .onAppear { if app.recapOnOpen { app.recapOnOpen = false; showRecap = true } }
         .onChange(of: app.showOutlineRequest) { showOutline = true }
         .navigationTitle(windowTitle)
-        .navigationSubtitle(app.project(id: session.meta.project)?.name ?? "")
+        .navigationSubtitle(app.project(of: session.summary)?.name ?? "")
         .toolbar { toolbar }
         .onChange(of: app.isListening) { _, listening in
             if listening, showTranscript {
@@ -339,7 +339,7 @@ struct OutlineSheet: View {
                 Button("Save") {
                     if !title.isEmpty { session.rename(title) }
                     session.setOutline(text)
-                    if project != app.project(id: session.meta.project)?.id { app.put(session.summary, in: app.project(id: project)) }
+                    if project != app.project(of: session.summary)?.id { app.put(session.summary, in: app.project(id: project)) }
                     dismiss()
                 }
             }
@@ -347,7 +347,7 @@ struct OutlineSheet: View {
         .onAppear {
             text = session.meta.outline
             title = session.meta.title
-            project = app.project(id: session.meta.project)?.id
+            project = app.project(of: session.summary)?.id
         }
     }
 

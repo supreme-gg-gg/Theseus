@@ -21,7 +21,7 @@ extension AppModel {
         }
         imports.onTrash = { [weak self] dir in
             guard let self else { return }
-            if let s = SessionSummary.load(dir: dir) { project(of: s)?.forget(session: s.id) }
+            if let s = SessionSummary.load(dir: dir) { project(id: s.project)?.forget(session: s.id) }
             leave(dir)
             Task { self.refreshLibrary() }   // once it is gone
         }
@@ -48,20 +48,21 @@ extension AppModel {
         (try? url.resourceValues(forKeys: [.contentTypeKey]).contentType ?? UTType(filenameExtension: url.pathExtension))?.conforms(to: .audio) ?? false
     }
 
-    /// Import Recordings: in the File menu, above the sidebar, and in an empty session.
-    func pickRecordings() {
+    /// Import Recordings: in the File menu, above the sidebar, in an empty session, and on a project (`to`).
+    func pickRecordings(to project: Project? = nil) {
         let panel = NSOpenPanel()
         panel.allowedContentTypes = [.audio]
         panel.allowsMultipleSelection = true
         panel.message = "Choose one or more recordings. Hold ⌘ to choose several."
         panel.prompt = "Import"
         guard panel.runModal() == .OK else { return }
-        addFiles(panel.urls)
+        addFiles(panel.urls, to: project)
     }
 
     /// Files dropped on the window or chosen: the recordings go to the import sheet. False if there was nothing to use.
+    /// `project`: they were dropped on it. Otherwise they go to the one whose page is shown, if any; the sheet can change it.
     @discardableResult
-    func addFiles(_ urls: [URL]) -> Bool {
+    func addFiles(_ urls: [URL], to project: Project? = nil) -> Bool {
         let sessions = urls.filter { $0.pathExtension.lowercased() == SessionFile.fileExtension }, recordings = urls.filter(Self.isRecording)
         sessions.forEach { receive($0) }
         let new = recordings.filter { url in !importDrafts.contains { $0.url == url } }.map(ImportDraft.init)
@@ -69,7 +70,10 @@ extension AppModel {
             if let first = urls.first { notice = ("Can’t import “\(first.lastPathComponent)”", "Theseus imports audio files, such as M4A, MP3 and WAV.") }
             return false
         }
-        if importDrafts.isEmpty { importLanguage = .preferred }   // as a new session
+        if importDrafts.isEmpty {
+            importLanguage = .preferred   // as a new session
+            importProject = (project ?? shownProject)?.id
+        } else if let project { importProject = project.id }
         importDrafts += new
         for draft in new {
             Task {
@@ -89,13 +93,20 @@ extension AppModel {
         let items = importDrafts.filter { $0.problem == nil }.map { d in
             let title = d.title.trimmingCharacters(in: .whitespacesAndNewlines)
             return ImportItem(title: title.isEmpty ? d.url.deletingPathExtension().lastPathComponent : title, date: d.date, seconds: d.seconds ?? 0, audio: d.url.path,
-                              language: importLanguage == .english ? nil : importLanguage.id)
+                              language: importLanguage == .english ? nil : importLanguage.id, project: project(id: importProject)?.id)
         }
         importDrafts = []
         ImportNotice.shared.askOnce()
         if !imports.add(items) {
             Task { notice = ("Another copy of Theseus is importing", "Import this recording there, or quit that copy and try again.") }   // after the sheet has gone
         }
+    }
+
+    /// Which project a recording on the list is going to, or its session is in.
+    func project(of item: ImportItem) -> Project? {
+        guard item.state == .finished, let dir = imports.folder(of: item) else { return project(id: item.project) }
+        let path = SessionSummary.canonicalPath(dir)
+        return library.first { $0.path == path }.flatMap { project(of: $0) }
     }
 
     // MARK: Opening

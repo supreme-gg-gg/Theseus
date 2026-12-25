@@ -62,6 +62,120 @@ final class ImportQueueTests: ImportTestCase {
         // A list saved before there was a choice.
         let old = #"{"id":"6F9619FF-8B86-D011-B42D-00C04FC964FF","title":"T","date":0,"seconds":1,"audio":"/a.mp3","state":"waiting"}"#
         XCTAssertNil(try JSONDecoder().decode(ImportItem.self, from: Data(old.utf8)).language)
+        XCTAssertNil(try JSONDecoder().decode(ImportItem.self, from: Data(old.utf8)).project)
+    }
+
+    // MARK: Projects
+
+    private func project(_ name: String) throws -> Project { try XCTUnwrap(Project.create(name: name, podcast: false)) }
+    /// The project the session of the N-th import says it is in.
+    private func home(_ q: ImportQueue, _ n: Int) throws -> String? {
+        let dir = try XCTUnwrap(q.folder(of: q.items[n]))
+        return try XCTUnwrap(Files.readJSON(dir.appendingPathComponent("meta.json"), as: SessionMeta.self)).project
+    }
+
+    func testAnImportGoesInItsProjectWhenItIsReady() async throws {
+        let q = queue(), points = gate(.points), club = try project("Book Club")
+        var newer = item("Newer"), older = item("Older")
+        newer.project = club.id
+        older.project = club.id
+        older.date = recorded.addingTimeInterval(-86_400)
+        // Whoever is told that it is ready finds it in the project already.
+        var inIt: [Int] = []
+        q.onEnd = { _, _ in inIt.append(club.index.entries.count) }
+        XCTAssertTrue(q.add([newer, older, item("No project")]))
+        await until("the points are being read") { points.waiting() }
+        XCTAssertNil(try home(q, 0), "not before it is ready")
+        XCTAssertTrue(club.index.entries.isEmpty)
+        points.open()
+        await until("all are ready") { self.states(q) == [.finished, .finished, .finished] }
+        XCTAssertEqual(try [home(q, 0), home(q, 1), home(q, 2)], [club.id, club.id, nil])
+        XCTAssertEqual(club.index.entries.map(\.title), ["Older", "Newer"], "by the day they were recorded")
+        XCTAssertFalse(try XCTUnwrap(club.index.entries.first).topics.isEmpty)
+        XCTAssertEqual(inIt, [1, 2, 2])
+    }
+
+    func testTheProjectCanChangeWhileItIsImported() async throws {
+        let q = queue(), points = gate(.points), a = try project("A"), b = try project("B")
+        var one = item("One")
+        one.project = a.id
+        XCTAssertTrue(q.add([one]))
+        await until("the points are being read") { points.waiting() }
+        q.setProject(SessionSummary.canonicalPath(try XCTUnwrap(q.folder(of: q.items[0]))), to: b.id)
+        points.open()
+        await until("it is ready") { self.states(q) == [.finished] }
+        XCTAssertEqual(try home(q, 0), b.id)
+        XCTAssertEqual([a.index.entries.count, b.index.entries.count], [0, 1])
+    }
+
+    /// Somebody put the session in another project while it was being made (the command line can, and so can a copy of the app).
+    func testAnImportMovedByHandStaysWhereItIs() async throws {
+        let q = queue(), points = gate(.points), a = try project("A"), b = try project("B")
+        var one = item("One")
+        one.project = a.id
+        XCTAssertTrue(q.add([one]))
+        await until("the points are being read") { points.waiting() }
+        XCTAssertTrue(Project.put(sessionAt: try XCTUnwrap(q.folder(of: q.items[0])), in: b.id))
+        points.open()
+        await until("it is ready") { self.states(q) == [.finished] }
+        XCTAssertEqual(try home(q, 0), b.id)
+        XCTAssertEqual(a.index.entries.count, 0)
+    }
+
+    func testAnImportWhoseProjectIsGoneIsInNone() async throws {
+        let q = queue(), points = gate(.points), a = try project("A")
+        var one = item("One")
+        one.project = a.id
+        XCTAssertTrue(q.add([one]))
+        await until("the points are being read") { points.waiting() }
+        try FileManager.default.removeItem(at: a.dir)
+        points.open()
+        await until("it is ready") { self.states(q) == [.finished] }
+        XCTAssertNil(try home(q, 0))
+        XCTAssertFalse(FileManager.default.fileExists(atPath: a.dir.path), "the project doesn't come back")
+    }
+
+    func testACancelledImportLeavesNothingInItsProject() async throws {
+        let q = queue(), points = gate(.points), a = try project("A")
+        var one = item("One")
+        one.project = a.id
+        XCTAssertTrue(q.add([one]))
+        await until("the points are being read") { points.waiting() }
+        q.remove(q.items[0].id)
+        await until("it is gone") { q.items.isEmpty && self.trashed.count == 1 }
+        XCTAssertTrue(a.index.entries.isEmpty)
+        XCTAssertTrue(a.sync(with: SessionSummary.all(in: library)).entries.isEmpty)
+    }
+
+    /// It was put in the project, and Theseus was quit before the list said that it is finished.
+    func testAQuitRightAfterItWasPutInItsProject() async throws {
+        let q = queue(), a = try project("A")
+        var one = item("One")
+        one.project = a.id
+        XCTAssertTrue(q.add([one]))
+        await until("it is ready") { self.states(q) == [.finished] }
+        q.close()
+        var saved = q.items
+        saved[0].state = .waiting
+        Files.writeJSON(saved, to: library.appendingPathComponent(ImportQueue.file))
+        let again = queue()
+        again.start()
+        await until("it is ready again") { self.states(again) == [.finished] }
+        XCTAssertEqual(try home(again, 0), a.id)
+        XCTAssertEqual(a.index.entries.count, 1)
+        XCTAssertEqual(SessionSummary.all(in: library).count, 1)
+    }
+
+    /// A project in the sidebar takes files from Finder and sessions from the list under it, and tells them apart.
+    func testWhatIsDroppedOnAProject() async throws {
+        func dropped(_ p: NSItemProvider) async throws -> ProjectDrop {
+            try await withCheckedThrowingContinuation { c in _ = p.loadTransferable(type: ProjectDrop.self) { c.resume(with: $0) } }
+        }
+        let file = try await dropped(XCTUnwrap(NSItemProvider(contentsOf: audio)))
+        guard case .file(let url) = file else { return XCTFail("\(file)") }
+        XCTAssertEqual(url.lastPathComponent, audio.lastPathComponent)
+        let session = try await dropped(NSItemProvider(object: "/library/s1" as NSString))
+        XCTAssertEqual(session, .session(path: "/library/s1"))
     }
 
     func testOneAtATimeInOrderAndOneNotice() async throws {
