@@ -312,6 +312,7 @@ The map and card design is in [docs/design.md](docs/design.md).
 | `WholeSentences.swift` | A saved quote as it is shown: the whole sentences it is part of. |
 | `ProjectThemes.swift` | A theme's page, put together from the links; where it stands, which Opus writes; and when filing runs (`ProjectFiler`). |
 | `AlsoIn.swift` | Which topics of a session's map other sessions of its project discuss too. |
+| `EarlierChecks.swift` | Help from earlier sessions while people talk: when a claim a card settled needs no new check, and the questions left open. No model calls. |
 | `RecapConnections.swift` | What a session came back to, for its recap, and which kinds of connection people see. |
 | `ProjectModel.swift`, `ProjectView.swift`, `ProjectThemesView.swift` | Mac: projects in the app's state, the project page, its themes, its sheets and menus, and the moment buttons. |
 | `ProjectCommands.swift` | The `project` command. |
