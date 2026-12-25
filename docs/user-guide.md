@@ -320,7 +320,7 @@ Theseus uses your own Claude API key. Checking a claim on Claude Opus 5.5 is mos
 
 - **Speaker labels are approximate**, and speech recognition can mishear names and numbers.
 - **A verdict is the model's judgement.** Each card's links come from that card's own web search, but Theseus doesn't check that a page says what the card says. Open the sources for anything that matters.
-- **Themes can be wrong.** A connection between two sessions can be described loosely. The quotes and the buttons under each theme show what was really said.
+- **Themes can be wrong.** A connection between two sessions can be described loosely. The quotes and the buttons under each theme show what was really said. **Left Open** can list a question from the same topic that is about something else, or that a later episode answered.
 - **Projects remember topics, not every word.** A passing remark in an earlier session may not be found.
 - **English, and Chinese (Mandarin), which is experimental.** See [Language](#language) for what differs in Chinese.
 

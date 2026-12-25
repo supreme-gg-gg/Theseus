@@ -196,14 +196,14 @@ final class ProjectFilingTests: SessionTestCase {
         XCTAssertEqual(p.said.first?.point, "Ben: Rent caps made owners sell, and I think they backfire.")
         XCTAssertEqual(p.open.map(\.text), ["Ana: Who would pay for the repairs then?"], "only what the map holds as an open question")
 
-        // Once a later episode took it up, it isn't left open.
+        // It stays there even when a later episode seems to have taken it up.
         var c = connections
         c.filed["two"] = 1
         c.save(to: project)
         decide(subjects: [subject(round, "N1", sell, "A1")], links: [link("picks_up", answer, "N2", "answers", asked, "A2", "asks", question: "n2")])
         _ = try await fileNext()
         let q = try XCTUnwrap(pages.first)
-        XCTAssertTrue(q.open.isEmpty)
+        XCTAssertEqual(q.open.count, 1, "that a later episode picked it up isn't sure enough to take it away")
         XCTAssertEqual(q.said.count, 4)
     }
 
