@@ -111,6 +111,8 @@ When you end a session, Theseus compares it with the earlier ones, which takes a
 
 **Episodes** (or **Conversations**) lists the sessions with their themes. Press **…** beside one to choose what the project remembers: turn off **Remember This Episode**, or a single topic under **Topics to Remember**. What is left out no longer shows in themes or in answers. The session itself is unchanged, and you can turn it back on.
 
+**On the map,** a topic that belongs to a theme says where else it came up, such as **Also in Ep 2, 5**. Click the topic for what was said there, in the last two if there are more, and a button to each moment. This shows once a session has ended and been compared.
+
 **Evidence** lists every card with sources from the project's sessions, under the theme it came up in, with the date it was checked. Click one to see the whole card and its sources. Cards that belong to no theme come last.
 
 To take a session out, press **…** → **Remove from Project**, or right-click it in the sidebar. Deleting a project moves the project and its answers to the Trash; its sessions stay in your list.

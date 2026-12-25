@@ -28,6 +28,8 @@ enum SessionText: CaseIterable {
     case fromEarlier, earlierSessions, episodeNumber
     case notInEpisodes, notInConversations, notFoundUnread, notAmongTopics, oneEpisode, severalEpisodes, oneConversation, severalConversations
     case couldBeMissed, partUnread, andMore
+    // A topic of the map that other sessions of the project discuss too.
+    case alsoIn, listComma
     // Claims worth checking, under the cards.
     case worthChecking, notCheckedYet, checking, checkedNoAnswer, check, checkNamed, showAll, showFewer, toCheck
     // Reasoning notes.
@@ -106,6 +108,8 @@ enum SessionText: CaseIterable {
         case .couldBeMissed: "A passing remark could be missed."
         case .partUnread: "Part of %@ couldn't be read, so it could be there."
         case .andMore: "%@ and %d more"
+        case .alsoIn: "Also in %@"
+        case .listComma: ", "
 
         case .worthChecking: "Worth Checking"
         case .notCheckedYet: "Not checked yet"
@@ -245,6 +249,7 @@ enum SessionText: CaseIterable {
         .oneEpisode: "仅有的 1 期节目", .severalEpisodes: " %d 期节目", .oneConversation: "仅有的 1 次对话", .severalConversations: " %d 次对话",
         .couldBeMissed: "一带而过的内容可能会漏掉。",
         .partUnread: "%@有部分内容无法读取，也许就在其中。", .andMore: "%@等，另有 %d 次",
+        .alsoIn: "%@也谈到", .listComma: "、",
 
         .worthChecking: "值得核查", .notCheckedYet: "尚未核查", .checking: "正在核查…",
         .checkedNoAnswer: "已核查，暂无明确结论",

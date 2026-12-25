@@ -304,11 +304,22 @@ struct Moment: Codable, Hashable, Identifiable {
 
     /// "Ep 9" when the title starts with "Episode 9" or "第9集", otherwise the date, so adding an older session renumbers nothing.
     static func name(title: String, date: Date, now: Date = Date(), in l: SessionLanguage = .english) -> String {
-        if let r = title.range(of: #"^\s*(?:episode|ep\.?)\s*#?\s*\d+|^\s*第\s*\d+\s*[集期回]"#, options: [.regularExpression, .caseInsensitive]),
-           title[r].last?.isNumber == false || title[r.upperBound...].first.map({ !$0.isLetter && !$0.isNumber }) ?? true {
-            return l.text(.episodeNumber, String(title[r].filter(\.isNumber)))
-        }
-        return day(date, now: now, in: l)
+        episode(title).map { l.text(.episodeNumber, $0) } ?? day(date, now: now, in: l)
+    }
+
+    /// The episode's number, as the title starts with it.
+    static func episode(_ title: String) -> String? {
+        guard let r = title.range(of: #"^\s*(?:episode|ep\.?)\s*#?\s*\d+|^\s*第\s*\d+\s*[集期回]"#, options: [.regularExpression, .caseInsensitive]),
+              title[r].last?.isNumber == false || title[r.upperBound...].first.map({ !$0.isLetter && !$0.isNumber }) ?? true else { return nil }
+        return String(title[r].filter(\.isNumber))
+    }
+
+    /// Several sessions in one line: "Ep 2, 5, 9", or their dates when the titles have no numbers.
+    static func names(_ entries: [ProjectIndex.Entry], in l: SessionLanguage = .english) -> String {
+        let numbers = entries.compactMap { episode($0.title) }
+        if numbers.count == entries.count { return l.text(.episodeNumber, numbers.joined(separator: l[.listComma])) }
+        let names = entries.map { name(title: $0.title, date: $0.date, in: l) }, last = names.suffix(3).joined(separator: l[.listComma])
+        return names.count > 3 ? l.text(.andMore, last, names.count - 3) : last
     }
 
     /// "Dec 12", or "Dec 12, 2024" for another year.
