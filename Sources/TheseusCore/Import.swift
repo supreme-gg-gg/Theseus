@@ -148,6 +148,7 @@ final class ImportRunner: ObservableObject {
         let length: Double
         guard FileManager.default.fileExists(atPath: audio.path) else { throw ImportProblem.missing(audio.path) }
         do { length = try seconds ?? Recording.seconds(of: audio) } catch { throw ImportProblem.unreadable(error.localizedDescription) }
+        guard length > 0 else { throw ImportProblem.unreadable("There is no sound in it.") }
         clock = ManualClock(start: date ?? Date())
         session = Session.create(title: title ?? audio.deletingPathExtension().lastPathComponent, dir: dir, clock: clock, config: config,
                                  tickInterval: nil, language: .english)
