@@ -4,9 +4,9 @@ import SwiftUI
 /// Every row says it hasn't been checked, so a claim can't be mistaken for a card. Nothing when there are none.
 struct ClaimList<Earlier: View>: View {
     @ObservedObject var session: Session
-    /// All of the card an earlier session of the project has on a claim, shown when its line is clicked.
     /// The claims whose earlier card is shown.
     @Binding var opened: Set<String>
+    /// All of the card an earlier session of the project has on a claim, shown when its line is clicked.
     @ViewBuilder let earlier: (EarlierCheck) -> Earlier
     @State private var showAll = false
     @Environment(\.sessionLanguage) private var language
