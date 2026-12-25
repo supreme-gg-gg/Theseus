@@ -89,6 +89,10 @@ and say whether each really is wrong. One or two wrong cards in a long discussio
 (AGENTS.md, "Rules"). **More than that blocks the release, even if every other check passes.** In a run with fewer
 than 30 cards the report says YOUR CALL for one or two: give the user the count and the cards, and let them decide.
 
+Live reports also check the app's processor use and memory (DEVELOPER.md, "The processor and memory checks").
+A FAIL there is a real regression: report it with the numbers and don't raise the limit to make it pass. YOUR CALL
+means other work kept the Mac too busy to judge: run that tier again when nothing else is running, once.
+
 For speaker labels, read 5–10 transcript lines from `library/<session>/transcript.jsonl` and check the speaker
 changes match the turns.
 

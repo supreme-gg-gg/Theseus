@@ -743,6 +743,11 @@ final class AppModel: ObservableObject {
     private var n = 0
     /// Compressing a picture takes longer than taking it, and the film can't wait for that.
     private let disk = DispatchQueue(label: "film")
+    /// Processor time this recorder has used, in seconds. Its pictures are taken and compressed on the main thread, and
+    /// that costs more than the app does while listening, so the performance check has to take it out.
+    private var spent = 0.0
+    private var perf: FileHandle?
+    private let began = Date()
 
     func start(dir: URL) {
         try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
@@ -772,10 +777,42 @@ final class AppModel: ObservableObject {
     private func snap(_ dir: URL) {
         let windows = NSApp.windows.filter { $0.isVisible && $0.contentView != nil && ($0.frame.width > 400 || $0.className.contains("Popover")) }
         guard let main = windows.first(where: { !$0.isSheet && $0.frame.width > 600 }) else { return }
+        let from = clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID)
         n += 1
         save(main, to: dir.appendingPathComponent(String(format: "f%05d.png", n)))
         // A sheet or the Settings window, when one is open: always the latest state, beside the numbered frames.
         for (i, w) in windows.filter({ $0 !== main }).enumerated() { save(w, to: dir.appendingPathComponent("panel-\(i + 1).png")) }
+        spent += Double(clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID) - from) / 1e9
+        if n % 10 == 0 { measure(dir) }
+    }
+
+    /// Every 5 s, a line in `perf.csv` beside the frames: the processor time of the whole app so far, the part of it
+    /// this recorder used, the app's memory footprint, and how busy the whole Mac has been (processor ticks in use and
+    /// idle, all cores, everything running). `tools/test-report.py` checks them against the targets (DEVELOPER.md,
+    /// "Testing"). Pictures for `--film-sheet` are not counted.
+    private func measure(_ dir: URL) {
+        if perf == nil {
+            let url = dir.appendingPathComponent("perf.csv")
+            try? Data("frame,seconds,cpu_seconds,recorder_cpu_seconds,footprint_mb,mac_busy_ticks,mac_idle_ticks\n".utf8).write(to: url)
+            perf = try? FileHandle(forWritingTo: url)
+            _ = try? perf?.seekToEnd()
+        }
+        var info = task_vm_info_data_t()
+        var count = mach_msg_type_number_t(MemoryLayout<task_vm_info_data_t>.size / MemoryLayout<natural_t>.size)
+        let ok = withUnsafeMutablePointer(to: &info) { p in
+            p.withMemoryRebound(to: integer_t.self, capacity: Int(count)) { task_info(mach_task_self_, task_flavor_t(TASK_VM_INFO), $0, &count) }
+        }
+        let megabytes = ok == KERN_SUCCESS ? Double(info.phys_footprint) / 1_048_576 : 0
+        var mac = host_cpu_load_info()
+        var size = mach_msg_type_number_t(MemoryLayout<host_cpu_load_info>.size / MemoryLayout<integer_t>.size)
+        _ = withUnsafeMutablePointer(to: &mac) { p in
+            p.withMemoryRebound(to: integer_t.self, capacity: Int(size)) { host_statistics(mach_host_self(), HOST_CPU_LOAD_INFO, $0, &size) }
+        }
+        let (user, system, idle, nice) = mac.cpu_ticks
+        let line = String(format: "%d,%.1f,%.3f,%.3f,%.1f,%u,%u\n", n, Date().timeIntervalSince(began),
+                          Double(clock_gettime_nsec_np(CLOCK_PROCESS_CPUTIME_ID)) / 1e9, spent, megabytes,
+                          user &+ system &+ nice, idle)
+        try? perf?.write(contentsOf: Data(line.utf8))
     }
 
     private func save(_ window: NSWindow, to url: URL) {
