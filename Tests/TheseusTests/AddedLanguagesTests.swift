@@ -228,6 +228,14 @@ final class AddedLanguagesTests: XCTestCase {
         return nil
     }
 
+    /// The quote as the note keeps it.
+    private func kept(_ quote: String, in talk: [TranscriptLine]) -> String? {
+        let dto = ReasoningNoteDTO(show: true, kind: "fallacy", fallacy: "x", headline: "h", detail: "d", quote: quote, line: 0,
+                                   other_quote: "", other_line: 0, hinges_on_misheard_word: false, confidence: "high", map_node_id: "")
+        if case .note(let n) = ReasoningRules.note(from: dto, lines: talk, existing: [], at: Date()) { return n.quote }
+        return nil
+    }
+
     func testAQuoteIsFoundInEveryScript() {
         let korean = lines([("민수", "제 이웃 회사가 해 봤는데 망했습니다. 그러니까 어디에서도 안 됩니다.")])
         XCTAssertEqual(found("제 이웃 회사가 해 봤는데 망했습니다 그러니까 어디에서도 안 됩니다", in: korean), 1)
@@ -241,6 +249,18 @@ final class AddedLanguagesTests: XCTestCase {
         let german = lines([("Anna", "Die Firma meines Nachbarn hat es probiert und ging pleite, also funktioniert es nirgends.")])
         XCTAssertEqual(found("die firma meines nachbarn hat es probiert und ging pleite also funktioniert es nirgends", in: german), 1)
         XCTAssertNil(found("Die Firma meines Nachbarn hat es probiert und war erfolgreich", in: german))
+        XCTAssertEqual(kept("„Die Firma meines Nachbarn hat es probiert und ging pleite, also funktioniert es nirgends.“", in: german),
+                       "Die Firma meines Nachbarn hat es probiert und ging pleite, also funktioniert es nirgends.", "the note keeps the words without the model's marks")
+
+        let french = lines([("Élodie", "L’entreprise de mon voisin a essayé et a fait faillite, donc ça ne marche nulle part.")])
+        XCTAssertEqual(found("l'entreprise de mon voisin a essayé et a fait faillite donc ça ne marche nulle part", in: french), 1, "either apostrophe")
+        XCTAssertEqual(kept("«\u{00A0}L’entreprise de mon voisin a essayé et a fait faillite, donc ça ne marche nulle part.\u{00A0}»", in: french),
+                       "L’entreprise de mon voisin a essayé et a fait faillite, donc ça ne marche nulle part.", "nor the spaces French sets inside its marks")
+        XCTAssertNil(found("L’entreprise de mon voisin a essayé et a très bien réussi", in: french))
+
+        let spanish = lines([("Diego", "La empresa de mi vecino lo probó y quebró, así que no funciona en ningún sitio.")])
+        XCTAssertEqual(found("la empresa de mi vecino lo probo y quebro asi que no funciona en ningun sitio", in: spanish), 1, "with or without accents")
+        XCTAssertNil(found("La empresa de mi vecino lo probó y le fue muy bien", in: spanish))
     }
 
     // MARK: Transcripts and outlines
