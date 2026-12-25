@@ -180,6 +180,10 @@ final class AppModel: ObservableObject {
     /// project's page is shown.
     var transcriptHiddenForFocus = false
     var answerStores: [String: ProjectAnswers] = [:]
+    /// Connects finished sessions to the earlier ones of their project.
+    let filer = ProjectFiler()
+    /// Where each project's page was left.
+    @Published var projectPlaces: [String: ProjectPlace] = [:]
 
     init() {
         // `--env-file <path>`: take the API key from a .env file and never read the Keychain. Dev builds
@@ -217,6 +221,11 @@ final class AppModel: ObservableObject {
             self?.session.addUtterance(text, source: source, speaker: speaker, startedAt: startedAt)
         }
         connectMicrophone()
+        filer.mayRun = { [weak self] in self.map { !$0.isListening } ?? false }
+        filer.unfinished = { [weak self] in
+            guard let self else { return [] }
+            return Set((self.finishing + (self.canEnd ? [self.session] : [])).map(\.meta.id))
+        }
         hotKey = GlobalHotKey(pressed: { [weak self] in
             MainActor.assumeIsolated { self?.askPressed() }
         }, released: { [weak self] in
@@ -311,6 +320,7 @@ final class AppModel: ObservableObject {
                 if recap { showRecapRequest += 1 }
             }
             refreshLibrary()
+            filer.file(s.meta.project)
         }
     }
 
@@ -414,6 +424,7 @@ final class AppModel: ObservableObject {
             let got = try file.install()
             Project.refresh(sessionAt: got.dir)
             refreshLibrary()
+            filer.file(Files.readJSON(got.dir.appendingPathComponent("meta.json"), as: SessionMeta.self)?.project)
             let title = SessionSummary.load(dir: got.dir)?.displayTitle ?? file.meta.title
             if busy {
                 notice = ("Session added", "“\(title)” is in the sidebar. This session keeps listening.")

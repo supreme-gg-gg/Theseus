@@ -16,7 +16,7 @@ struct RootView: View {
                 .navigationSplitViewColumnWidth(min: 220, ideal: 260, max: 360)
         } detail: {
             if let p = app.shownProject {
-                ProjectPage(project: p, answers: app.answers(of: p)).id(p.id)
+                ProjectPage(project: p, answers: app.answers(of: p), filer: app.filer).id(p.id)
             } else {
                 SessionView(session: app.session, transcriber: app.transcriber)
                     .id(app.session.dir.path)

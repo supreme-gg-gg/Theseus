@@ -40,6 +40,16 @@ extension AppModel {
         for s in list { Project.put(sessionAt: URL(fileURLWithPath: s.path), in: p?.id) }
         objectWillChange.send()   // the open session's summary comes from the session itself
         refreshLibrary()
+        filer.file(p?.id)
+    }
+
+    /// Whether a session, or one of its topics, is used when the project's sessions are looked up and connected.
+    func remember(_ s: SessionSummary, topic: String? = nil, in p: Project, _ on: Bool) {
+        guard var p = Project.find(p.id) else { return }
+        p.remember(s.id, topic: topic, on)
+        p.save()
+        refreshLibrary()
+        filer.file(p.id)
     }
 
     func createProject(name: String, podcast: Bool, adding s: SessionSummary?) {
@@ -97,36 +107,42 @@ extension AppModel {
     }
 }
 
-/// "Ep 2 · 14:20": the places in earlier sessions a card rests on. Each opens that session at that line.
+/// The places in earlier sessions a card rests on.
 struct MomentButtons: View {
-    @EnvironmentObject var app: AppModel
     let moments: [Moment]
-    @State private var preview: Moment?
+    var body: some View {
+        WrappingRow(spacing: Space.small) { ForEach(moments) { MomentButton(moment: $0, previewed: $0 == moments.first && TestLaunch.shows("moment-preview")) } }
+    }
+}
+
+/// "Ep 2 · 14:20": opens that session at that line.
+struct MomentButton: View {
+    @EnvironmentObject var app: AppModel
+    let moment: Moment
+    /// For a screenshot of what shows while listening.
+    var previewed = false
+    @State private var preview = false
     @Environment(\.sessionLanguage) private var language
 
     var body: some View {
-        WrappingRow(spacing: Space.small) {
-            ForEach(moments) { m in
-                let s = app.summary(of: m)
-                Button {
-                    // Opening another session stops listening, so that is asked for on its own.
-                    if app.isListening { preview = m } else { app.open(m) }
-                } label: {
-                    Label(m.label(title: s?.displayTitle, in: language), systemImage: "text.quote").labelStyle(.symbolAndText).lineLimit(1)
-                }
-                .buttonStyle(.bordered)
-                .controlSize(.small)
-                .disabled(s == nil)
-                .help(s == nil ? "This session is no longer in the library" : "\(m.speaker.map { "\($0): " } ?? "")“\(m.quote)”")
-                .popover(isPresented: Binding(get: { preview == m }, set: { if !$0 { preview = nil } })) {
-                    MomentPreview(moment: m, title: s?.displayTitle ?? m.title) { preview = nil; app.open(m) }
-                }
-            }
+        let s = app.summary(of: moment)
+        Button {
+            // Opening another session stops listening, so that is asked for on its own.
+            if app.isListening { preview = true } else { app.open(moment) }
+        } label: {
+            Label(moment.label(title: s?.displayTitle, in: language), systemImage: "text.quote").labelStyle(.symbolAndText).lineLimit(1)
+        }
+        .buttonStyle(.bordered)
+        .controlSize(.small)
+        .disabled(s == nil)
+        .help(s == nil ? "This session is no longer in the library" : "\(moment.speaker.map { "\($0): " } ?? "")“\(moment.quote)”")
+        .popover(isPresented: $preview) {
+            MomentPreview(moment: moment, title: s?.displayTitle ?? moment.title) { preview = false; app.open(moment) }
         }
         .task {
-            guard TestLaunch.shows("moment-preview") else { return }
+            guard previewed else { return }
             try? await Task.sleep(for: .seconds(2))
-            preview = moments.first
+            preview = true
         }
     }
 }

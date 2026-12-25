@@ -74,7 +74,11 @@ struct ThemePage: Identifiable, Hashable {
     init(_ theme: Theme, links: [ProjectLink], index: ProjectIndex, files: [String: SessionFile]) {
         func has(_ e: LinkEnd) -> Bool { theme.topics.contains(.init(session: e.session, topic: e.topic)) }
         // A change of mind nobody confirmed isn't used anywhere.
-        let own = links.filter { $0.state == .shown && has($0.later) && has($0.earlier) }
+        // A point made in one of its topics, and in another part of an episode it came up in, belongs here with both ends.
+        let own = links.filter { l in
+            l.state == .shown && (has(l.later) && has(l.earlier) || l.kind != .alsoDiscussed && (has(l.later) || has(l.earlier))
+                && theme.sessions.contains(l.later.session) && theme.sessions.contains(l.earlier.session))
+        }
         self.theme = theme
         sessions = index.entries.filter { theme.sessions.contains($0.session) }.sorted { $0.date < $1.date }
 
@@ -171,6 +175,7 @@ You write where a group stands on a subject they keep coming back to. You get th
 sentences: 1 to 3, at most 45 words together, for people who were there. They stand above the quoted words on the page, and anyone can compare the two.
 - The first says where it stands, in at most 14 words, and makes sense on its own: what they agree on, or what they are split on. When the moments don't show either, it says what was said last.
 - Say only what the quoted words themselves say. Nothing from the lines around them, no motive, no reason and no strength of feeling that isn't in the words: nobody "wants", "insists", "worries" or "always" anything unless their words say so. Someone who asks hasn't taken a side, and expecting something isn't wanting it.
+- Don't say what wasn't said: no "only", "so far", "nobody answered" or "still open". You see a few moments, not whole conversations. When they are questions, say what was asked.
 - One person's view is that person's, not the group's. Say that people agree or differ only when words of both are quoted and show it.
 - Use the names the moments have. For a moment without a name, say "someone".
 - When one person said different things at different times, say what they said each time and leave it at that. Don't say that they changed their mind.
