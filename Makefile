@@ -11,11 +11,13 @@ FILE   ?=
 OUT    ?=
 REF    ?=
 ARGS   ?=
+FEATURE ?=
+NOTE   ?=
 # Dev launches read the key from .env and skip the Keychain (a rebuilt app would be asked for access again).
 ENVARG := $(if $(wildcard .env),--env-file "$(abspath .env)")
 
 .DEFAULT_GOAL := help
-.PHONY: help build test app apps release dmg run open library replay score ios ios-device test-ios test-replay test-live test-live-phone test-live-long test-report icon clean
+.PHONY: help build test app apps release dmg run open library replay score ios ios-device test-ios test-replay test-live test-live-phone test-live-long test-report keep icon clean
 
 help: ## List the targets
 	@grep -E '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*## "} {printf "  make %-15s %s\n", $$1, $$2}'
@@ -73,6 +75,8 @@ STAMP  := $(shell date +%Y%m%d-%H%M)
 SPEED  ?= 1.5
 FULL   ?=
 IOS_DEVICE ?= iPhone 18 Pro
+# Each test ends by copying its results to the shared media folder, if this Mac has one (see `make keep`).
+KEEP := python3 tools/keep-media.py $(if $(FEATURE),--feature "$(FEATURE)")
 SHORT_CLIP := samples/external/shapiro-destiny-israel-to-ukraine.txt
 
 test-replay: build ## Tier 1: replay transcripts headless (~5 min, ~$0.30; FULL=1 adds scored benchmarks, ~45 min, ~$5)
@@ -86,18 +90,22 @@ ifneq ($(FULL),)
 	$(CLI) score runs/test-$(STAMP)/chomsky-full --reference samples/reference/chomsky-foucault-full.md
 endif
 	python3 tools/test-report.py runs/test-$(STAMP)/*/ --out runs/test-$(STAMP)/REPORT.md
+	-@$(KEEP) runs/test-$(STAMP)
 
 test-live: app ## Tier 2: 6-min clip at 1.5x through the mic path, recorded (~6 min, ~$0.20; needs BlackHole, sox)
 	tools/fetch-clip.sh shapiro-6min 01:08:30 360
 	tools/live-test.sh samples/external/audio/shapiro-6min.wav runs/test-live-$(STAMP) $(SPEED) 60
+	-@$(KEEP) runs/test-live-$(STAMP)
 
 test-live-phone: app ## Tier 2 with the iPhone's settings (short-chat profile) on the Mac's audio path (~6 min, ~$0.25)
 	tools/fetch-clip.sh shapiro-6min 01:08:30 360
 	PROFILE=short tools/live-test.sh samples/external/audio/shapiro-6min.wav runs/test-live-phone-$(STAMP) $(SPEED) 60
+	-@$(KEEP) runs/test-live-phone-$(STAMP)
 
 test-live-long: app ## Tier 3: 60-min clip at 1.5x through the mic path (~42 min, ~$1.50); before a release only
 	tools/fetch-clip.sh shapiro-60min 00:20:00 3600
 	tools/live-test.sh samples/external/audio/shapiro-60min.wav runs/test-live-long-$(STAMP) $(SPEED) 90
+	-@$(KEEP) runs/test-live-long-$(STAMP)
 
 ios: ## Build the iPhone app for the Simulator (iOS/Theseus.xcodeproj)
 	xcodebuild -project iOS/Theseus.xcodeproj -scheme Theseus -destination "platform=iOS Simulator,name=$(IOS_DEVICE)" -derivedDataPath build/ios-dd $$(tools/build-label.sh xcode) build -quiet
@@ -107,10 +115,14 @@ ios-device: ## Build, install and open the app on an iPhone connected by cable (
 
 test-ios: ## Tier 1b: replay a transcript through the iPhone app in the Simulator, with screenshots (~3 min, ~$0.20)
 	tools/ios-sim.sh $(or $(FILE),samples/sample-discussion.txt) runs/test-ios-$(STAMP) $(or $(IOS_SPEED),2)
+	-@$(KEEP) runs/test-ios-$(STAMP)
 
 test-report: ## Rebuild a report: make test-report RUN=runs/<test dir>
 	@test -n "$(RUN)" || (echo "Usage: make test-report RUN=runs/<dir>"; exit 2)
 	python3 tools/test-report.py $(if $(wildcard $(RUN)/library),$(RUN),$(RUN)/*/) --out $(RUN)/REPORT.md
+
+keep: ## Copy runs/ (or RUN=<dir>) to the shared media folder, which outlives the worktree: [FEATURE=<name>] [NOTE="..."]
+	@$(KEEP) $(if $(NOTE),--note "$$NOTE") $(RUN)
 
 icon: ## Rebuild Resources/AppIcon.icns from Resources/Icon/AppIcon-1024.png
 	bash Resources/Icon/make-icon.sh
