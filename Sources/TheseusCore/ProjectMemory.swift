@@ -20,8 +20,8 @@ struct Recall {
         var topics: [ProjectIndex.Topic]
         /// The lines the model gets, in order.
         var given: [TranscriptLine]
-        /// Talk time up to each of them, by line number.
-        var seconds: [Int: Double]
+        /// When the session started.
+        var start: Date
         var names: [String: String]
         /// The language it was held in.
         var language: SessionLanguage
@@ -53,15 +53,8 @@ struct Recall {
                 let points = p.topic.points.map { file.map.nodeEver($0.node)?.firstLine ?? $0.line }
                 keep.formUnion(window(around: p.lines + [p.topic.line] + points, in: file.lines, words: budget))
             }
-            // From the start of the session, as the transcript shows it, but without the breaks.
-            let lead = file.lines.first.map { $0.at.timeIntervalSince(file.meta.createdAt) } ?? 0
-            var seconds: [Int: Double] = [:], total = (0...Session.longestPause).contains(lead) ? lead : 0
-            for (i, l) in file.lines.enumerated() {
-                if i > 0 { total += Session.talkTime([file.lines[i - 1], l]) }
-                if keep.contains(l.n) { seconds[l.n] = total }
-            }
             passages.append(Passage(letter: letter(passages.count), entry: entry, topics: mine.map(\.topic),
-                                    given: file.lines.filter { keep.contains($0.n) }, seconds: seconds, names: file.meta.speakerNames ?? [:],
+                                    given: file.lines.filter { keep.contains($0.n) }, start: file.meta.createdAt, names: file.meta.speakerNames ?? [:],
                                     language: .saved(file.meta.language)))
         }
         return Recall(passages: passages.filter { !$0.given.isEmpty }, aboutEarlier: aboutEarlier,
@@ -125,7 +118,7 @@ struct Recall {
               let n = ReasoningRules.find(quote, near: Int(ref.dropFirst(letter.count)), in: p.given),
               let line = p.given.first(where: { $0.n == n }) else { return nil }
         let name = line.speaker.map { p.names[$0] ?? $0 }.flatMap { Session.detectedSpeaker($0) == nil ? $0 : nil }
-        return Moment(session: p.entry.session, line: n, seconds: p.seconds[n] ?? 0, speaker: name,
+        return Moment(session: p.entry.session, line: n, seconds: line.seconds(since: p.start), speaker: name,
                       quote: quote.trimmingCharacters(in: CharacterSet(charactersIn: "\"“”'「」『』 ")), title: p.entry.title, date: p.entry.date)
     }
 

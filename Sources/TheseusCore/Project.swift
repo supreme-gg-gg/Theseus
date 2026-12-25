@@ -289,7 +289,7 @@ extension ArgumentMap {
 struct Moment: Codable, Hashable, Identifiable {
     var session: String
     var line: Int
-    /// Talk time up to the line.
+    /// From the start of the session, as its transcript shows beside the line.
     var seconds: Double
     var speaker: String? = nil
     var quote: String

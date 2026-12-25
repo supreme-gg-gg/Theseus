@@ -71,12 +71,23 @@ struct ProjectConnections: Equatable {
     /// Sessions that were filed, with how many lines they had: more now means the session was continued.
     var filed: [String: Int] = [:]
 
-    private struct ThemesFile: Codable { var themes: [Theme]; var filed: [String: Int] }
+    /// Raise it when connections are made in a better way: those an older version made of how two points relate are then
+    /// dropped, and every session is compared again (about 7 cents each). Version 1's were wrong too often to be shown.
+    static let version = 1
+
+    private struct ThemesFile: Codable { var themes: [Theme]; var filed: [String: Int]; var version: Int? }
 
     init() {}
     init(project: Project) {
         links = Files.readJSON(project.dir.appendingPathComponent("links.json"), as: [ProjectLink].self) ?? []
-        if let f = Files.readJSON(project.dir.appendingPathComponent("themes.json"), as: ThemesFile.self) { (themes, filed) = (f.themes, f.filed) }
+        if let f = Files.readJSON(project.dir.appendingPathComponent("themes.json"), as: ThemesFile.self) {
+            (themes, filed) = (f.themes, f.filed)
+            if f.version != Self.version {
+                filed = [:]
+                // What two episodes both discuss stays until it is found again, and what was removed stays removed.
+                links.removeAll { $0.kind != .alsoDiscussed && $0.state != .removed }
+            }
+        }
     }
 
     @discardableResult
@@ -84,7 +95,7 @@ struct ProjectConnections: Equatable {
         // Its folder was moved to the Trash meanwhile: don't bring it back.
         guard Project.find(project.id) != nil else { return false }
         return Files.writeJSON(links, to: project.dir.appendingPathComponent("links.json"))
-            && Files.writeJSON(ThemesFile(themes: themes, filed: filed), to: project.dir.appendingPathComponent("themes.json"))
+            && Files.writeJSON(ThemesFile(themes: themes, filed: filed, version: Self.version), to: project.dir.appendingPathComponent("themes.json"))
     }
 
     /// Takes in what filing `session` found. What an earlier filing of it had made goes, except what was removed, and

@@ -342,8 +342,8 @@ final class ProjectMemoryTests: SessionTestCase {
         XCTAssertEqual(s.cards.count, 1)
     }
 
-    /// The button says the same time as the transcript it opens, which counts from the start of the session.
-    func testAMomentsTimeCountsFromTheStartOfTheSessionWithoutBreaks() throws {
+    /// Whatever comes before the first line, and however long the breaks are.
+    func testAMomentHasTheTimeTheTranscriptShowsForItsLine() throws {
         let start = Date(timeIntervalSince1970: 1_780_000_000), s = "three"
         let at: [Double] = [20, 50, 4000, 4030]   // twenty seconds before the first line, then over an hour's break
         let folder = library.appendingPathComponent(s)
@@ -351,12 +351,14 @@ final class ProjectMemoryTests: SessionTestCase {
         map.nodes = [MapNode(id: "root", parent: "", type: .root, label: "Q", summary: "", drift: .onTrack, evidence: .none, cardId: "", branchedFrom: "", firstLine: 0),
                      MapNode(id: "t", parent: "root", type: .thread, label: "T", summary: "", drift: .onTrack, evidence: .none, cardId: "", branchedFrom: "", firstLine: 1)]
         let file = SessionFile(meta: SessionMeta(id: s, title: s, createdAt: start, outline: "", proactivity: .balanced),
-                               lines: at.enumerated().map { TranscriptLine(n: $0 + 1, at: start.addingTimeInterval($1), text: "Line \($0 + 1)", source: .mic) },
+                               lines: at.enumerated().map { TranscriptLine(n: $0 + 1, at: start.addingTimeInterval($1), text: ["The city capped rents early", "Nobody built anything afterwards", "We had lunch and returned", "Permits came back in spring"][$0], source: .mic) },
                                cards: [], map: map, usage: [:], mapEdits: "")
         let dir = try file.install().dir
         let entry = try XCTUnwrap(ProjectIndex.Entry(sessionAt: dir))
         let recall = Recall.open([RecallPick(entry: entry, topic: entry.topics[0], lines: [])], aboutEarlier: true, from: ProjectIndex(entries: [entry]), in: folder.deletingLastPathComponent())
-        XCTAssertEqual([1, 2, 3, 4].map { recall.passages[0].seconds[$0] }, [20, 50, 50, 80])
+        let moments = try file.lines.map { try XCTUnwrap(recall.moment(ref: "A\($0.n)", quote: $0.text)) }
+        XCTAssertEqual(moments.map { Moment.time($0.seconds) }, ["0:20", "0:50", "1:06:40", "1:07:10"])
+        XCTAssertEqual(file.lines.map { $0.elapsed(since: start) }, ["0:00:20", "0:00:50", "1:06:40", "1:07:10"], "the transcript's own")
     }
 
     func testAnUnsureReminderShowsNothing() async {

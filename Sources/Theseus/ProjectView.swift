@@ -40,7 +40,7 @@ struct ProjectPage: View {
                 }
             }
         }
-        .navigationTitle(project.podcast ? "Podcast" : "Project")   // the name is the page's own heading
+        .navigationTitle(project.name)
         .toolbar { toolbar }
         // Read again whenever a session is added, renamed or finished, and when connections were found.
         .onChange(of: app.library, initial: true) { reload() }
