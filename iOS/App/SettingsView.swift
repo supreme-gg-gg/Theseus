@@ -5,6 +5,7 @@ struct SettingsView: View {
     @EnvironmentObject var app: PhoneModel
     @Environment(\.dismiss) private var dismiss
     @AppStorage("cardFrequency") private var frequency = CardFrequency.balanced.rawValue
+    @AppStorage(SessionLanguage.defaultsKey) private var language = SessionLanguage.english.id
     @State private var key = ""
     @State private var confirmRemove = false
     @State private var testState: TestState = .idle
@@ -70,8 +71,14 @@ struct SettingsView: View {
                     }
                 }
 
-                Section("Speech") {
-                    LabeledContent("Language", value: "English (on device)")
+                Section {
+                    Picker("Language", selection: $language) {
+                        ForEach(SessionLanguage.tested) { Text($0.name).tag($0.id) }
+                    }
+                } header: {
+                    Text("Speech")
+                } footer: {
+                    Text("The language a new chat is spoken in. It is transcribed on this iPhone, and the cards and topics are written in it. A chat is in one language and keeps the one it started in. The speech model for a language downloads the first time.")
                 }
             }
             .navigationTitle("Settings")

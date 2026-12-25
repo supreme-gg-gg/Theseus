@@ -86,30 +86,31 @@ final class Transcriber: ObservableObject {
     nonisolated(unsafe) static var fileInput: (url: URL, speed: Double)?
     private var timer: Timer?
 
-    nonisolated static let locale = Locale(identifier: "en-US")
+    /// The language to listen in: the open session's. The apps set it before listening starts.
+    var language = SessionLanguage.english
 
     // MARK: Setup shared by mic and files
 
-    /// A transcriber module for the closest supported English locale, with its model installed.
-    nonisolated static func makeModule(live: Bool) async throws -> SpeechTranscriber {
+    /// A transcriber module for the closest supported locale of the language, with its model installed.
+    nonisolated static func makeModule(live: Bool, language: SessionLanguage) async throws -> SpeechTranscriber {
         guard SpeechTranscriber.isAvailable else {
             throw LLMError(kind: .api, message: "On-device speech transcription isn't available on this device.")
         }
-        guard let locale = await SpeechTranscriber.supportedLocale(equivalentTo: locale) else {
-            throw LLMError(kind: .api, message: "English speech transcription isn't supported on this device.")
+        guard let locale = await SpeechTranscriber.supportedLocale(equivalentTo: language.locale) else {
+            throw LLMError(kind: .api, message: "\(language.name) speech transcription isn't supported on this device.")
         }
         let module = SpeechTranscriber(locale: locale, transcriptionOptions: [],
                                        reportingOptions: live ? [.volatileResults, .fastResults] : [],
                                        attributeOptions: live ? [.audioTimeRange] : [.audioTimeRange, .transcriptionConfidence])
         if let request = try await AssetInventory.assetInstallationRequest(supporting: [module]) {
-            try await request.downloadAndInstall()   // first run only: downloads the English model
+            try await request.downloadAndInstall()   // first run in this language only: downloads its model
         }
         return module
     }
 
-    nonisolated static func context() -> AnalysisContext {
+    nonisolated static func context(_ language: SessionLanguage) -> AnalysisContext {
         let c = AnalysisContext()
-        c.contextualStrings[AnalysisContext.ContextualStringsTag("general")] = ["Theseus", "Hey Theseus"]
+        if language.wakePhrase { c.contextualStrings[AnalysisContext.ContextualStringsTag("general")] = ["Theseus", "Hey Theseus"] }
         return c
     }
 
@@ -306,10 +307,11 @@ final class Transcriber: ObservableObject {
                 return fail("Separate microphones need an input with 2 or more channels (Settings → Microphones).")
             }
             var format: AVAudioFormat?
+            let language = language
             for ch in 0..<channels {
-                let module = try await Self.makeModule(live: true)
+                let module = try await Self.makeModule(live: true, language: language)
                 let analyzer = SpeechAnalyzer(modules: [module])
-                try? await analyzer.setContext(Self.context())
+                try? await analyzer.setContext(Self.context(language))
                 guard let f = await SpeechAnalyzer.bestAvailableAudioFormat(compatibleWith: [module]) else {
                     return fail("No audio format is compatible with the speech model.")
                 }
@@ -434,23 +436,30 @@ final class Transcriber: ObservableObject {
             do {
                 for try await result in lane.module.results {
                     guard let self else { return }
-                    var text = String(result.text.characters)
+                    var text = Words.tidy(String(result.text.characters))
                     let r = result.range
                     if result.isFinal {
                         // Its volatile guess was already committed as a line (Ask was pressed or let go): skip it, or
                         // keep only the words after it, so they aren't said twice.
                         if r.end.isNumeric, r.end.seconds <= lane.committedThrough + 0.05 { continue }
                         var from = r.start.seconds
+                        var heard = result.text
                         if r.start.isNumeric, r.start.seconds < lane.committedThrough {
-                            text = Self.words(of: result.text, after: lane.committedThrough)
+                            heard = Self.part(of: result.text, after: lane.committedThrough)
+                            text = Words.tidy(String(heard.characters)).trimmingCharacters(in: .whitespaces)
                             from = lane.committedThrough
+                        }
+                        if r.start.isNumeric, r.end.isNumeric, r.end.seconds - from >= Self.longResult {
+                            self.takeLongResult(heard, lane: lane, until: r.end.seconds)
+                            lane.lastChange = Date()
+                            self.lastHeardAt = Date()
+                            continue
                         }
                         if r.start.isNumeric, r.duration.isNumeric {
                             if lane.start == nil || lane.finalized.isEmpty { lane.start = from }
                             lane.end = max(lane.end, r.end.seconds)
                         }
-                        lane.finalized = [lane.finalized, text.trimmingCharacters(in: .whitespaces)]
-                            .filter { !$0.isEmpty }.joined(separator: " ")
+                        lane.finalized = Words.join([lane.finalized, text.trimmingCharacters(in: .whitespaces)])
                         lane.volatile = ""
                     } else {
                         lane.volatile = text
@@ -471,12 +480,114 @@ final class Transcriber: ObservableObject {
 
     /// The words of a result that end after `seconds` of audio, by their time ranges. Words without a time are kept.
     nonisolated static func words(of text: AttributedString, after seconds: Double) -> String {
+        Words.tidy(String(part(of: text, after: seconds).characters)).trimmingCharacters(in: .whitespaces)
+    }
+
+    nonisolated static func part(of text: AttributedString, after seconds: Double) -> AttributedString {
         var kept = AttributedString()
         for run in text.runs {
             if let range = run.audioTimeRange, range.end.isNumeric, range.end.seconds <= seconds + 0.05 { continue }
             kept.append(text[run.range])
         }
-        return String(kept.characters).trimmingCharacters(in: .whitespaces)
+        return kept
+    }
+
+    // MARK: Long results
+
+    /// A finalized result that covers this many seconds is the recognizer handing over a long stretch at once: several
+    /// sentences, few full stops, and often two speakers. It does that in Chinese, 15 to 20 seconds at a time; in
+    /// English it finalizes sentence by sentence and a result this long is rare. Such a result is not held back for
+    /// a pause or a sentence end: it becomes lines at once, one for each speaker's turn.
+    nonisolated static let longResult = 10.0
+
+    /// A result cut into phrases at its pauses. The recognizer's times run on from word to word with the pauses
+    /// inside them, so a pause shows as a word that took longer than its length explains, or as a punctuation
+    /// mark that took time. Each phrase has the times its own words were said.
+    nonisolated static func cutAtPauses(_ text: AttributedString, pause: Double = 0.25) -> [TimedUtterance] {
+        struct Piece { var text: String; var start: Double?; var end: Double?; var letters: Int }
+        let pieces: [Piece] = text.runs.map { run in
+            let part = String(text[run.range].characters)
+            let range = run.audioTimeRange.flatMap { $0.start.isNumeric && $0.end.isNumeric ? $0 : nil }
+            return Piece(text: part, start: range?.start.seconds, end: range?.end.seconds,
+                         letters: part.reduce(0) { $0 + ($1.isLetter || $1.isNumber ? 1 : 0) })
+        }
+        // How long one letter usually takes here: the middle value, so the pauses themselves don't count.
+        let rates = pieces.compactMap { p in p.letters > 0 ? p.start.flatMap { a in p.end.map { ($0 - a) / Double(p.letters) } } : nil }.sorted()
+        let rate = rates.isEmpty ? 0 : rates[rates.count / 2]
+        var out: [TimedUtterance] = []
+        var line = "", start: Double?, end = 0.0, silence = 0.0, last: Double?
+        func close() {
+            let t = Words.tidy(line).trimmingCharacters(in: .whitespacesAndNewlines)
+            if !t.isEmpty, let start { out.append(TimedUtterance(text: t, start: start, end: max(start, end))) }
+            line = ""; start = nil
+        }
+        for p in pieces {
+            guard let a = p.start, let b = p.end else { line += p.text; continue }
+            if p.letters == 0 {
+                // A mark belongs to the words before it, and the time it took was silence. At the very start it
+                // closes a sentence of the result before, which has gone: left out.
+                if start != nil { line += p.text }
+                silence += b - (last ?? a)
+                last = b
+                continue
+            }
+            let spoken = min(b - a, rate * Double(p.letters))
+            silence += max(0, a - (last ?? a)) + (b - a - spoken)
+            if silence >= pause, start != nil { close() }
+            if start == nil { start = b - spoken }
+            line += p.text
+            end = b
+            last = b
+            silence = 0
+        }
+        close()
+        return out
+    }
+
+    /// Phrases joined into lines: one for each stretch by the same speaker, and a new one where a line would pass
+    /// `maxWords`. `who` names the speaker of a span of audio, or nil when nobody clearly holds it: such a phrase
+    /// goes with the one before it.
+    nonisolated static func turns(_ phrases: [TimedUtterance], maxWords: Int,
+                                  who: (_ from: Double, _ to: Double) -> String?) -> [TimedUtterance] {
+        var out: [TimedUtterance] = []
+        var speaker: String?
+        for p in phrases {
+            let name = who(p.start, p.end)
+            if var line = out.last, name == nil || speaker == nil || name == speaker,
+               line.text.wordCount + p.text.wordCount <= maxWords {
+                line.text = Words.join(line.text, p.text)
+                line.end = p.end
+                out[out.count - 1] = line
+                speaker = speaker ?? name
+            } else {
+                out.append(p)
+                speaker = name
+            }
+        }
+        return out
+    }
+
+    /// A long result becomes lines now. Text still waiting from before goes out first when it is another speaker's.
+    private func takeLongResult(_ text: AttributedString, lane: Lane, until end: Double) {
+        let speakers = lane.fixedSpeaker == nil ? self.speakers : nil
+        let lines = Self.turns(Self.cutAtPauses(text), maxWords: maxUtteranceWords) { speakers?.speaker(from: $0, to: $1) }
+        lane.volatile = ""
+        if !lane.finalized.isEmpty, let first = lines.first, let now = speakers?.speaker(from: first.start, to: first.end),
+           let was = speakers?.speaker(from: lane.start ?? lane.end, to: lane.end), was != now {
+            commit(lane)
+        }
+        for line in lines {
+            if lane.finalized.isEmpty {
+                lane.start = line.start
+                // When its first words were heard: that long before the end of the result, which has just arrived.
+                lane.startedAt = lane.startedAt ?? Date().addingTimeInterval(-max(0, end - line.start))
+            }
+            lane.end = max(lane.end, line.end)
+            lane.finalized = Words.join([lane.finalized, line.text])
+            commit(lane)
+        }
+        lane.end = max(lane.end, end)
+        updatePartial()
     }
 
     /// Commits whatever is in progress as a line, now. Called when Ask is pressed, so a line someone was already
@@ -487,7 +598,7 @@ final class Transcriber: ObservableObject {
                 lane.committedThrough = max(lane.end, lane.volatileEnd)
                 lane.end = lane.committedThrough
             }
-            lane.finalized = [lane.finalized, lane.volatile].filter { !$0.isEmpty }.joined(separator: " ")
+            lane.finalized = Words.join([lane.finalized, lane.volatile])
             lane.volatile = ""
             commit(lane)
         }
@@ -497,7 +608,7 @@ final class Transcriber: ObservableObject {
         for lane in lanes {
             lane.startedAt = lane.finalized.isEmpty && lane.volatile.isEmpty ? nil : lane.startedAt ?? Date()
         }
-        partial = lanes.map { [$0.finalized, $0.volatile].filter { !$0.isEmpty }.joined(separator: " ") }
+        partial = lanes.map { Words.join([$0.finalized, $0.volatile]) }
             .filter { !$0.isEmpty }.joined(separator: " / ")
     }
 
@@ -541,7 +652,7 @@ final class Transcriber: ObservableObject {
             let analyzer = lane.analyzer
             Task { try? await analyzer.finalizeAndFinishThroughEndOfInput() }
             // Whatever was heard, finalized or not, is kept.
-            lane.finalized = [lane.finalized, lane.volatile].filter { !$0.isEmpty }.joined(separator: " ")
+            lane.finalized = Words.join([lane.finalized, lane.volatile])
             lane.volatile = ""
             commit(lane, checkBleed: false)
             lane.resultsTask?.cancel()
@@ -568,13 +679,15 @@ final class Transcriber: ObservableObject {
         }
     }
 
-    /// The last . ? or ! that ends a sentence: not one inside "2.5", "U.S." or "example.com", nor a full stop after
-    /// a number at the very end, where the rest of the number may still be coming.
+    /// The last mark that ends a sentence, in any script (. ? ! and 。？！ among others). Not a . ? or ! inside "2.5",
+    /// "U.S." or "example.com", nor a full stop after a number at the very end, where the rest of the number may
+    /// still be coming. Writing without spaces has none after a sentence either, so there the next sentence may follow at once.
     nonisolated static func sentenceEnd(in text: String) -> String.Index? {
         text.indices.last { i in
-            guard ".?!".contains(text[i]) else { return false }
+            guard text[i].endsSentence else { return false }
+            guard ".?!".contains(text[i]) else { return true }
             let before = text[..<i], after = text[text.index(after: i)...]
-            if let next = after.first, !next.isWhitespace, !"\"'”’)".contains(next) { return false }
+            if let next = after.first, !next.isWhitespace, !"\"'”’)".contains(next), !next.isUnspaced, !next.isWide { return false }
             guard text[i] == "." else { return true }
             if after.isEmpty, before.last?.isNumber == true { return false }
             // A single capital letter: an initial or an abbreviation, but not the word "I".
@@ -583,7 +696,7 @@ final class Transcriber: ObservableObject {
         }
     }
 
-    /// Commits finalized text up to its last sentence end (. ? !) and keeps the rest for the next line.
+    /// Commits finalized text up to its last sentence end and keeps the rest for the next line.
     private func commitCompleteSentences(_ lane: Lane) {
         guard let end = Self.sentenceEnd(in: lane.finalized) else { return }
         let head = String(lane.finalized[...end]).trimmingCharacters(in: .whitespaces)
@@ -688,16 +801,19 @@ final class Transcriber: ObservableObject {
     // MARK: Audio files
 
     /// Transcribe a whole recording, faster than real time. Each finalized phrase becomes one utterance.
-    nonisolated static func transcribeFile(_ url: URL) async throws -> [TimedUtterance] {
-        merge(try await phrases(in: url).compactMap { p in
-            let text = String(p.text.characters).trimmingCharacters(in: .whitespacesAndNewlines)
-            return text.isEmpty ? nil : TimedUtterance(text: text, start: p.start, end: p.end)
+    nonisolated static func transcribeFile(_ url: URL, language: SessionLanguage = .english) async throws -> [TimedUtterance] {
+        merge(try await phrases(in: url, language: language).flatMap { p -> [TimedUtterance] in
+            // A long stretch handed over at once is cut at its pauses; `merge` joins what was said without a real one.
+            if p.end - p.start >= longResult { return cutAtPauses(p.text) }
+            let text = Words.tidy(String(p.text.characters)).trimmingCharacters(in: .whitespacesAndNewlines)
+            return text.isEmpty ? [] : [TimedUtterance(text: text, start: p.start, end: p.end)]
         })
     }
 
     /// The same, word by word, for finding places in the audio. `progress` goes from 0 to 1.
-    nonisolated static func transcribeWords(_ url: URL, progress: @escaping @Sendable (Double) -> Void = { _ in }) async throws -> [TimedWord] {
-        try await phrases(in: url, progress: progress).flatMap { words(of: $0.text, from: $0.start, to: $0.end) }
+    nonisolated static func transcribeWords(_ url: URL, language: SessionLanguage = .english,
+                                            progress: @escaping @Sendable (Double) -> Void = { _ in }) async throws -> [TimedWord] {
+        try await phrases(in: url, language: language, progress: progress).flatMap { words(of: $0.text, from: $0.start, to: $0.end) }
     }
 
     /// The words of a finalized phrase with their times. A stretch of text that has one time for several words shares it
@@ -731,13 +847,14 @@ final class Transcriber: ObservableObject {
     }
 
     /// The finalized phrases of a recording as the recognizer gives them.
-    nonisolated private static func phrases(in url: URL, progress: @escaping @Sendable (Double) -> Void = { _ in }) async throws
+    nonisolated private static func phrases(in url: URL, language: SessionLanguage,
+                                            progress: @escaping @Sendable (Double) -> Void = { _ in }) async throws
         -> [(text: AttributedString, start: Double, end: Double)] {
-        let module = try await makeModule(live: false)
+        let module = try await makeModule(live: false, language: language)
         let file = try AVAudioFile(forReading: url)
         let length = max(1, Double(file.length) / file.processingFormat.sampleRate)
         let analyzer = SpeechAnalyzer(modules: [module])
-        try? await analyzer.setContext(context())
+        try? await analyzer.setContext(context(language))
         let collector = Task { () -> [(text: AttributedString, start: Double, end: Double)] in
             var out: [(text: AttributedString, start: Double, end: Double)] = []
             for try await r in module.results where r.isFinal {
@@ -765,7 +882,7 @@ final class Transcriber: ObservableObject {
         var out: [TimedUtterance] = []
         for p in parts {
             if var last = out.last, p.start - last.end < pause, last.text.wordCount + p.text.wordCount <= maxWords {
-                last.text += " " + p.text
+                last.text = Words.join(last.text, p.text)
                 last.end = p.end
                 out[out.count - 1] = last
             } else {
@@ -782,7 +899,7 @@ final class Transcriber: ObservableObject {
         state = .replaying
         partial = "Transcribing \(url.lastPathComponent)…"
         let utterances: [TimedUtterance]
-        do { utterances = try await Self.transcribeFile(url) } catch {
+        do { utterances = try await Self.transcribeFile(url, language: language) } catch {
             guard generation == replayGeneration else { return }   // stopped meanwhile
             partial = ""
             state = .error("Couldn't transcribe the recording: \(error.localizedDescription)")

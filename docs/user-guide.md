@@ -5,6 +5,7 @@ Everything the Mac and iPhone apps do, and how to use it. For a quick look, star
 - [Set up the Mac app](#set-up-the-mac-app)
 - [Set up the iPhone app](#set-up-the-iphone-app)
 - [Card levels](#card-levels)
+- [Language](#language)
 - [Using the Mac app](#using-the-mac-app)
 - [Podcast mode](#podcast-mode)
 - [Using the iPhone app](#using-the-iphone-app)
@@ -18,7 +19,7 @@ You need macOS 27 on Apple silicon and a Claude API key.
 
 1. **Install it.** Download `Theseus-<version>-mac.dmg` from the [Releases page](https://github.com/supreme-gg-gg/Theseus/releases/latest), open it and drag Theseus to Applications. If macOS says it can't check the app, see the release notes for the one-time step. To build it from source instead, install Xcode 27 or its Command Line Tools (`xcode-select --install`) and run `make run`.
 2. **Add your API key.** Open **Theseus → Settings… (⌘,)**, paste the key and click **Save and Test**. An `ant auth login` sign-in or `ANTHROPIC_API_KEY` in the environment also work.
-3. **Press Listen.** macOS asks for Microphone access the first time. Speech-to-text runs on your Mac, and the first run downloads Apple's English speech model.
+3. **Press Listen.** macOS asks for Microphone access the first time. Speech-to-text runs on your Mac, and the first run downloads Apple's speech model for the session's [language](#language).
 4. **Optionally paste an outline** with the **Outline** button. It sets the central question and makes the off-track judgement sharper. Each line at the left edge becomes a topic to discuss, up to 8; from a line over 80 characters only its question is used, and a long note without one is left to Claude to read.
 
 To try it without talking, turn on **Show developer tools** in Settings, then open **Developer → Replay Transcript File…** and pick `samples/sample-discussion.txt` from this repository.
@@ -47,6 +48,18 @@ The level sets how much Theseus checks on its own. The map runs on every level, 
 | **Eager** (Mac only) | Checks nearly every claim and adds reasoning notes. |
 
 On the Mac, change it at any time in the menu beside **Cards**. On the iPhone, it's in Settings.
+
+## Language
+
+A session is held in one language: English, or Chinese (Mandarin), which is new and still being tested. Theseus transcribes in that language and writes its cards, map, notes and recap in it. Menus and settings stay in English.
+
+- **Choose it before you start.** Settings has the language of new sessions on both apps. On the Mac, **Session → Language** also sets it for the open session until someone speaks. After that the session keeps its language, also when you continue it later.
+- **One language at a time.** Theseus doesn't follow a conversation that switches between languages. English terms and names inside Chinese sentences are fine: the recognizer often misspells them, and Theseus works out the term from what is being said when that is clear, and leaves it alone when it isn't.
+- **The first session in a language downloads Apple's speech model for it.**
+- **"Hey Theseus" is English only.** In Chinese, ask by holding the key or button, or by typing.
+- **Chinese cards are written in Simplified characters**, and their sources may be in Chinese or English.
+- **In Chinese, lines arrive in longer stretches.** Apple's recognizer hands Chinese over 15 to 20 seconds at a time with little punctuation, so a card can come that much later than in English, and speaker labels are rougher.
+- **Not in Chinese yet:** the notes on numbers that don't add up, and podcast mode's Suggest Edits and Chapters.
 
 ## Using the Mac app
 
@@ -225,7 +238,7 @@ Each session is a folder in `~/Documents/Theseus Sessions/`. Its recording is in
 ### Limits
 
 - Mac only. The iPhone app does not record, and a session sent from the iPhone has no recording to export.
-- English only, like the rest of Theseus.
+- English only: Suggest Edits and Chapters don't work on a recording in another [language](#language) yet.
 - The episode is one mixed track. Separate tracks per person are only in the original.
 - Suggest Edits finds false starts and nothing else: it does not remove filler words, shorten pauses or reduce noise.
 
@@ -260,6 +273,6 @@ Theseus uses your own Claude API key. Checking a claim on Claude Opus 5.5 is mos
 
 - **Speaker labels are approximate**, and speech recognition can mishear names and numbers.
 - **A verdict is the model's judgement.** Each card's links come from that card's own web search, but Theseus doesn't check that a page says what the card says. Open the sources for anything that matters.
-- **English only.**
+- **English, and Chinese (Mandarin) as a first test.** See [Language](#language) for what differs in Chinese.
 
 The full list is in the [design notes](design.md#known-limitations).

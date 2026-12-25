@@ -107,6 +107,7 @@ struct SettingsView: View {
     @AppStorage("maxVisibleCards") private var maxVisible = 4
     @AppStorage("proactiveCardLifetime") private var lifetime: Double = 180
     @AppStorage("reasoningNotes") private var reasoningNotes = true
+    @AppStorage(SessionLanguage.defaultsKey) private var language = SessionLanguage.english.id
     @AppStorage("model.research") private var researchModel = EngineConfig.defaultResearchModel
     @AppStorage("model.map") private var mapModel = EngineConfig.defaultMapModel
     /// Shows the Developer menu and the model choice. Off unless you work on Theseus.
@@ -174,6 +175,13 @@ struct SettingsView: View {
                         .font(.caption).foregroundStyle(.secondary)
                 }
                 Text("Changes apply the next time you press \(podcastMode ? "Record" : "Listen").").font(.caption).foregroundStyle(.secondary)
+            }
+            Section("Language") {
+                Picker("New sessions are in", selection: $language) {
+                    ForEach(SessionLanguage.tested) { Text($0.name).tag($0.id) }
+                }
+                Text("Theseus transcribes the session in this language and writes its cards and map in it. A session is in one language and keeps the one it started in. The speech model for a language downloads the first time. “Hey Theseus” works in English only: in other languages, hold ⌃⌥Space or type.")
+                    .font(.caption).foregroundStyle(.secondary)
             }
             Section("Podcast") {
                 Toggle("Podcast mode", isOn: $podcastMode)

@@ -58,7 +58,7 @@ struct CardsColumn: View {
                                 .transition(.asymmetric(insertion: .move(edge: .top).combined(with: .opacity), removal: .opacity))
                         }
                         if visible.isEmpty && session.pendingQuestions.isEmpty && session.checkingClaim == nil && session.claims.isEmpty {
-                            EmptyCardsHint()
+                            EmptyCardsHint(wakePhrase: session.language.wakePhrase)
                         }
                         ClaimList(session: session)
                     }
@@ -82,6 +82,24 @@ struct CardFrequencyPicker: View {
         }
         .pickerStyle(.menu)
         .help("How much Theseus checks on its own. Quiet lists claims for you to check. Balanced checks up to 18 an hour and lists the rest. Eager checks nearly everything and points out gaps in reasoning. Direct questions always work.")
+    }
+}
+
+/// The language the session is held in: in the Session menu. It is chosen before the session starts, so it can't be
+/// changed once something was said or while listening. The choice is also the one for the next new session (Settings).
+struct LanguagePicker: View {
+    @ObservedObject var session: Session
+    var listening: Bool
+    @AppStorage(SessionLanguage.defaultsKey) private var preferred = SessionLanguage.english.id
+
+    var body: some View {
+        Picker("Language", selection: Binding(get: { session.lines.isEmpty ? SessionLanguage.saved(preferred) : session.language },
+                                              set: { preferred = $0.id; session.setLanguage($0) })) {
+            ForEach(SessionLanguage.tested) { Text($0.name).tag($0) }
+        }
+        .pickerStyle(.menu)
+        .disabled(!session.lines.isEmpty || listening)
+        .help("The language this session is spoken in. Theseus transcribes it and writes its cards and map in it. It is chosen before the session starts.")
     }
 }
 
@@ -246,10 +264,12 @@ private extension Card {
 }
 
 struct EmptyCardsHint: View {
+    /// "Hey Theseus" is heard in this session's language (English only).
+    var wakePhrase = true
     var body: some View {
         VStack(alignment: .leading, spacing: Space.small) {
             Text("No cards yet").font(.headline)
-            Text("Theseus checks claims and numbers as you talk. To ask directly, hold ⌃⌥Space while you speak, say “Hey Theseus, …”, or type below.")
+            Text("Theseus checks claims and numbers as you talk. To ask directly, hold ⌃⌥Space while you speak\(wakePhrase ? ", say “Hey Theseus, …”," : "") or type below.")
                 .font(.callout).foregroundStyle(.secondary)
         }
         .padding(Space.small)

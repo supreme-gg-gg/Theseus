@@ -109,8 +109,9 @@ enum ReasoningRules {
 
     /// The model's answer as a note, or why it isn't shown. Pure, so the rules can be unit tested.
     /// `names` are the names people gave detected speakers ("Speaker 1" -> "Ben").
+    /// `sums`: "numbers don't add up" notes are on (`SessionLanguage.sumNotes`).
     static func note(from dto: ReasoningNoteDTO, lines: [TranscriptLine], names: [String: String] = [:],
-                     existing: [ReasoningNote], at now: Date) -> Outcome {
+                     existing: [ReasoningNote], sums: Bool = true, at now: Date) -> Outcome {
         func clean(_ s: String?) -> String { (s ?? "").trimmingCharacters(in: .whitespacesAndNewlines) }
         guard dto.show == true else { return .dropped("the reviewer said no") }
         let headline = clean(dto.headline), detail = clean(dto.detail)
@@ -146,11 +147,13 @@ enum ReasoningRules {
             note.otherLine = otherLine
             quotes.append(other)
         }
+        // The check for misheard numbers knows English number words only, so without it there are no such notes.
+        if kind == .arithmetic, !sums { return .dropped("sums aren't checked in this language yet") }
         if kind == .arithmetic, let problem = numberProblem(quotes, lines: lines) { return .dropped(problem) }
 
         if kind == .fallacy || kind == .hiddenPremise {
             let name = clean(dto.fallacy)
-            if (3...40).contains(name.count) { note.fallacy = name.prefix(1).uppercased() + name.dropFirst() }
+            if (3...40).contains(name.columns) { note.fallacy = name.prefix(1).uppercased() + name.dropFirst() }
         }
         let node = clean(dto.map_node_id)
         if !node.isEmpty { note.mapNodeId = node }
@@ -177,14 +180,35 @@ enum ReasoningRules {
     private static let fillers: Set<String> = ["um", "uh", "er", "erm", "uhm"]
 
     /// Lowercase words without punctuation, accents or fillers: "You’d, um, pay $60,000" -> you'd pay 60000.
+    /// Writing without spaces is compared character by character: where a word ends there is a matter of opinion,
+    /// and a quote need not start or end where the tokenizer would cut. Full-width forms and traditional Chinese
+    /// characters count as their plain and simplified ones, since the recognizer and the model may differ on them.
     static func words(_ s: String) -> [String] {
-        var out = s.folding(options: [.diacriticInsensitive, .caseInsensitive], locale: Locale(identifier: "en_US")).lowercased()
+        var out = s.folding(options: [.diacriticInsensitive, .caseInsensitive, .widthInsensitive], locale: Locale(identifier: "en_US")).lowercased()
+        let unspaced = out.contains(where: \.isUnspaced)
+        if unspaced { out = out.applyingTransform(StringTransform("Hant-Hans"), reverse: false) ?? out }
         out = out.replacingOccurrences(of: #"(?<=\d),(?=\d{3})"#, with: "", options: .regularExpression)
         out = out.replacingOccurrences(of: "[’'‘]", with: "", options: .regularExpression)
-        return out.split { !$0.isLetter && !$0.isNumber }.map(String.init).filter { !fillers.contains($0) }
+        let words = out.split { !$0.isLetter && !$0.isNumber }.map(String.init).filter { !fillers.contains($0) }
+        guard unspaced else { return words }
+        return words.flatMap { w -> [String] in
+            guard w.contains(where: \.isUnspaced) else { return [w] }
+            // "2023年" is the number and the character, so the number still counts as one.
+            var parts: [String] = [], run = ""
+            for c in w {
+                if c.isUnspaced { if !run.isEmpty { parts.append(run); run = "" }; parts.append(String(c)) } else { run.append(c) }
+            }
+            if !run.isEmpty { parts.append(run) }
+            return parts
+        }
     }
 
-    private static func unquoted(_ s: String) -> String { s.trimmingCharacters(in: CharacterSet(charactersIn: "\"“”' ")) }
+    /// How much was quoted, in words: a character of writing without spaces counts as half a word.
+    private static func weight(_ words: [String]) -> Double {
+        words.reduce(0) { $0 + ($1.count == 1 && $1.first?.isUnspaced == true ? 0.5 : 1) }
+    }
+
+    private static func unquoted(_ s: String) -> String { s.trimmingCharacters(in: CharacterSet(charactersIn: "\"“”'「」『』 ")) }
 
     /// The line a quote is on (the nearest to `hint` if several), or nil when nobody said it. Case,
     /// punctuation and fillers are ignored, and "…" may skip words, but the words themselves must match: a
@@ -192,7 +216,7 @@ enum ReasoningRules {
     /// lines of one labelled speaker.
     static func find(_ quote: String, near hint: Int?, in lines: [TranscriptLine]) -> Int? {
         let parts = quote.replacingOccurrences(of: "...", with: "…").components(separatedBy: "…").map(words).filter { !$0.isEmpty }
-        guard parts.reduce(0, { $0 + $1.count }) >= 3 else { return nil }
+        guard parts.reduce(0, { $0 + weight($1) }) >= 3 else { return nil }
         let order = lines.indices.filter { !lines[$0].ask }
             .sorted { abs(lines[$0].n - (hint ?? lines[$0].n)) < abs(lines[$1].n - (hint ?? lines[$1].n)) }
         for span in 1...3 {

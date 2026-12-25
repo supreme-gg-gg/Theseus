@@ -56,7 +56,7 @@ The [user guide](docs/user-guide.md#podcast-mode) has the details.
 
 ## Get started
 
-You need your own Claude API key. Theseus is English only for now.
+You need your own Claude API key. A session is in English or, as a first test, in Chinese (Mandarin).
 
 - **Mac** (macOS 27, Apple silicon): download the `.dmg` from the [Releases page](https://github.com/supreme-gg-gg/Theseus/releases/latest), or run `make run` to build it with Xcode 27.
 - **iPhone** (iOS 27): it isn't on the App Store. Sideload the `.ipa` from the same page, or build it from `iOS/Theseus.xcodeproj`.

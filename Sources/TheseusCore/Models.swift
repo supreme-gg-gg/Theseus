@@ -220,6 +220,8 @@ struct SessionMeta: Codable, Identifiable, Hashable {
     var proactivity: Proactivity
     /// Names the user gave detected speakers, e.g. "Speaker 1" -> "Ben".
     var speakerNames: [String: String]? = nil
+    /// The language it is held in (`SessionLanguage.id`). nil: English, as every session before languages was.
+    var language: String? = nil
 }
 
 enum WorkState: Equatable { case idle, working, error }
@@ -335,13 +337,16 @@ struct ListedClaim: Codable, Identifiable, Hashable {
     static func repeats(_ claim: String, _ earlier: String) -> Bool {
         let new = ArgumentMap.meaningfulWords(claim), old = ArgumentMap.meaningfulWords(earlier)
         guard new.count >= 3 else { return !new.isEmpty && new == old }
+        // Writing without capitals (Chinese) doesn't show which words are names, so there one different word is
+        // enough to make it another claim, unless the claim is long.
+        let share = claim.contains(where: \.isCased) ? 0.7 : 0.85
         // "Unemployment fell under Obama" is not "Unemployment fell under Trump". The first word has a capital anyway.
         // "Israeli" and "Israel's" are the same name.
         let names = claim.split(whereSeparator: { !$0.isLetter && !$0.isNumber }).dropFirst()
             .filter { $0.first?.isUppercase ?? false }.map { String($0.lowercased().prefix(5)) }
         guard new.filter({ $0.contains(where: \.isNumber) }).isSubset(of: old),
               names.allSatisfy({ n in old.contains { $0.hasPrefix(n) } }) else { return false }
-        return Double(new.intersection(old).count) / Double(new.count) >= 0.7
+        return Double(new.intersection(old).count) / Double(new.count) >= share
     }
 }
 
@@ -435,7 +440,7 @@ extension ArgumentMap {
                                                  "as", "by", "with", "vs", "versus", "its", "it", "be", "not", "no", "s"]
     static func words(_ label: String) -> Set<String> {
         let cleaned = label.lowercased().map { $0.isLetter || $0.isNumber ? $0 : " " }
-        return Set(String(cleaned).split(separator: " ").map(String.init).filter { !stopwords.contains($0) })
+        return Set(Words.split(String(cleaned).split(separator: " ").map(String.init)).filter { !stopwords.contains($0) })
     }
 
     /// An existing node that says the same thing: same words, or nearly (Jaccard >= 0.75 with 3+ words).
@@ -469,8 +474,9 @@ extension ArgumentMap {
         return code || s.lowercased().contains("placeholder") ? "" : s
     }
 
+    /// Not a word or two: "房价会跌吗？" is a question too, in six characters and no spaces.
     static func validQuestion(_ q: String) -> Bool {
-        q.count >= 12 && q.split(separator: " ").count >= 3
+        q.columns >= 12 && q.wordCount >= 3
     }
 
     // MARK: Applying the model's edits
@@ -560,7 +566,7 @@ extension ArgumentMap {
                 // The topic itself stays a topic where it is: only the global pass moves one.
                 if !parent.isEmpty, parent != id, id != home, clean(op.op) == "update" { m.nodes[i].parent = parent }
                 if let t = type, id != home, clean(op.op) == "update" { m.nodes[i].type = t }
-                if !Self.readable(op.label).isEmpty, clean(op.op) == "update" || m.nodes[i].label.count < 3 { m.nodes[i].label = Self.readable(op.label) }
+                if !Self.readable(op.label).isEmpty, clean(op.op) == "update" || !m.nodes[i].label.isLabel { m.nodes[i].label = Self.readable(op.label) }
                 if !Self.readable(op.summary).isEmpty { m.nodes[i].summary = Self.readable(op.summary) }
                 if let d = Drift(rawValue: clean(op.drift)) { m.nodes[i].drift = d }
                 if let e = EvidenceStatus(rawValue: clean(op.evidence)), m.nodes[i].cardId.isEmpty { m.nodes[i].evidence = e }
@@ -568,7 +574,7 @@ extension ArgumentMap {
                 if ["agreed", "contested", "open"].contains(clean(op.status)) { m.nodes[i].status = clean(op.status) }
             } else if isNew && (clean(op.op) != "update" || !Self.readable(op.label).isEmpty) {
                 let label = Self.readable(op.label)
-                guard label.count >= 3 else { onDrop(.noLabel); continue }   // junk like "x"
+                guard label.isLabel else { onDrop(.noLabel); continue }   // junk like "x"
                 m.nodes.append(MapNode(
                     id: id, parent: parent.isEmpty ? rootId : parent, type: type ?? .claim,
                     label: label, summary: Self.readable(op.summary),
@@ -611,7 +617,7 @@ extension ArgumentMap {
                 let members = (op.members ?? []).map { resolve(clean($0)) }
                     .filter { m.node($0)?.type == .thread && !frozen.contains($0) }
                 let label = Self.readable(op.label)
-                guard members.count >= 2, label.count >= 3, !id.isEmpty else { continue }
+                guard members.count >= 2, label.isLabel, !id.isEmpty else { continue }
                 // A group named like one of its members is a re-nest ("Settlements" > "Settlements"):
                 // that member should take the others in instead, which the model can do with move.
                 if members.contains(where: { Self.similarLabels(m.node($0)?.label ?? "", label) }) { continue }
@@ -638,7 +644,7 @@ extension ArgumentMap {
                       m.node(parent)?.type == .thread, m.firstDiscussed(parent) != nil, parent != Self.earlierTopicsId else { continue }
                 m.fold(id, into: parent)
             case "relabel":
-                guard Self.readable(op.label).count >= 3, let i = m.nodes.firstIndex(where: { $0.id == id }) else { continue }
+                guard Self.readable(op.label).isLabel, let i = m.nodes.firstIndex(where: { $0.id == id }) else { continue }
                 m.nodes[i].label = Self.readable(op.label)
             default: continue
             }
@@ -649,7 +655,7 @@ extension ArgumentMap {
 
     static func meaningfulWords(_ s: String) -> Set<String> {
         let stop: Set<String> = ["the", "a", "an", "of", "and", "or", "in", "on", "to", "for", "vs", "with", "about"]
-        return Set(s.lowercased().split(whereSeparator: { !$0.isLetter && !$0.isNumber }).map(String.init).filter { !stop.contains($0) })
+        return Set(Words.split(s.lowercased().split(whereSeparator: { !$0.isLetter && !$0.isNumber }).map(String.init)).filter { !stop.contains($0) })
     }
 
     /// True when two labels share most of their meaningful words.
