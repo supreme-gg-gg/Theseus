@@ -308,6 +308,11 @@ struct Moment: Codable, Hashable, Identifiable {
            title[r].last?.isNumber == false || title[r.upperBound...].first.map({ !$0.isLetter && !$0.isNumber }) ?? true {
             return l.text(.episodeNumber, String(title[r].filter(\.isNumber)))
         }
+        return day(date, now: now, in: l)
+    }
+
+    /// "Dec 12", or "Dec 12, 2024" for another year.
+    static func day(_ date: Date, now: Date = Date(), in l: SessionLanguage = .english) -> String {
         let sameYear = Calendar.current.isDate(date, equalTo: now, toGranularity: .year)
         return date.formatted(l.dated(sameYear ? .dateTime.month(.abbreviated).day() : .dateTime.month(.abbreviated).day().year()))
     }

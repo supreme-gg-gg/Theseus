@@ -95,7 +95,7 @@ struct ProjectPage: View {
         var out = [project.count(sessions.count)]
         let people = index.people
         if !people.isEmpty { out.append(people.prefix(4).joined(separator: ", ") + (people.count > 4 ? " and \(people.count - 4) more" : "")) }
-        if let last = sessions.first?.createdAt { out.append("last on \(last.formatted(.dateTime.month(.abbreviated).day()))") }
+        if let last = sessions.first?.createdAt { out.append("last on \(Moment.day(last))") }
         if let title = filer.working[project.id] { out.append("looking for themes in \(title)") }
         else if waiting > 0, sessions.count > 1 { out.append("\(waiting) not looked through for themes yet") }
         return out.joined(separator: " · ")
@@ -200,7 +200,7 @@ private struct ProjectSessionRow: View {
                     }
                     .multilineTextAlignment(.leading)
                     Spacer(minLength: Space.medium)
-                    Text("\(summary.createdAt.formatted(.dateTime.month(.abbreviated).day())) · \(size)").font(.callout).foregroundStyle(.secondary).fixedSize()
+                    Text("\(Moment.day(summary.createdAt)) · \(size)").font(.callout).foregroundStyle(.secondary).fixedSize()
                 }
                 .padding(Space.medium)
                 .contentShape(Rectangle())

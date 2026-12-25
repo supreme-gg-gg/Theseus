@@ -98,15 +98,19 @@ private struct ThemeDetail: View {
                 else if page.stands == nil { Text(waiting).foregroundStyle(.secondary) }
             }
             section("What Was Said") {
-                ForEach(page.said) { s in
-                    HStack(alignment: .top, spacing: Space.medium) {
-                        VStack(alignment: .leading, spacing: 3) {
-                            Text(s.point).fontWeight(.semibold)
-                            Text("\(s.moment.speaker.map { "\($0): " } ?? "")“\(s.moment.quote)”").foregroundStyle(.secondary).textSelection(.enabled)
+                ForEach(points, id: \.first?.id) { said in
+                    VStack(alignment: .leading, spacing: Space.small) {
+                        Text(said[0].point).fontWeight(.semibold)
+                        ForEach(said) { s in
+                            HStack(alignment: .firstTextBaseline, spacing: Space.medium) {
+                                Text("\(s.moment.speaker.map { "\($0): " } ?? "")“\(s.moment.quote)”")
+                                    .foregroundStyle(.secondary)
+                                    .textSelection(.enabled)
+                                    .fixedSize(horizontal: false, vertical: true)
+                                Spacer(minLength: 0)
+                                MomentButton(moment: s.moment).fixedSize()
+                            }
                         }
-                        .fixedSize(horizontal: false, vertical: true)
-                        Spacer(minLength: 0)
-                        MomentButton(moment: s.moment).fixedSize()
                     }
                     .padding(Space.medium)
                     .background(.quinary, in: RoundedRectangle(cornerRadius: Corner.card, style: .continuous))
@@ -126,7 +130,7 @@ private struct ThemeDetail: View {
                             Label { Text(e.card.headline) } icon: { Image(systemName: e.card.symbol).foregroundStyle(e.card.verdict.color) }
                                 .help(e.card.detail)
                             Spacer(minLength: 0)
-                            Text("\(e.session) · checked \(e.card.createdAt.formatted(.dateTime.month(.abbreviated).day()))")
+                            Text("\(e.session) · checked \(Moment.day(e.card.createdAt))")
                                 .font(.callout).foregroundStyle(.secondary).fixedSize()
                         }
                     }
@@ -134,6 +138,13 @@ private struct ThemeDetail: View {
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    /// What was said, with quotes in a row for the same point of the same session together.
+    private var points: [[ThemePage.Said]] {
+        page.said.reduce(into: []) { out, s in
+            if let l = out.last?.last, l.point == s.point, l.moment.session == s.moment.session { out[out.count - 1].append(s) } else { out.append([s]) }
+        }
     }
 
     private func section(_ title: String, @ViewBuilder _ content: () -> some View) -> some View {
