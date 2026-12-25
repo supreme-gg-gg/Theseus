@@ -645,7 +645,7 @@ final class RunRecorder {
         }
         if !session.claims.isEmpty {
             md += "\n## Claims left to check (\(session.claims.count))\n\n"
-            for c in session.claims { md += "- L\(c.line) \(c.label) (\(c.text))\n" }
+            for c in session.claims { md += "- L\(c.line) \(c.label) (\(c.text))\(c.earlier.map { ": checked before in \(Moment.name(title: $0.title, date: $0.date)), \($0.headline)" } ?? "")\n" }
         }
         md += "\n## Reasoning notes (\(session.notes.count))\n\n"
         if session.notes.isEmpty { md += "_None._\n" }

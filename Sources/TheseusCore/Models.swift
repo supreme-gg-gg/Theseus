@@ -322,6 +322,8 @@ struct ListedClaim: Codable, Identifiable, Hashable {
     var at: Date
     /// It was checked, and nothing reliable enough for a card turned up.
     var noAnswer = false
+    /// The card of an earlier session of the project that settled it, shown in place of a new check.
+    var earlier: EarlierCheck? = nil
 
     /// Whether a claim says nothing that `earlier` (a listed claim, or what a card is about) doesn't: most of its words
     /// are there, and all its numbers and names. The model is asked not to pick a claim twice, but over a long talk it

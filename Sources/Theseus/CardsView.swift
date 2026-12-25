@@ -63,7 +63,10 @@ struct CardsColumn: View {
                         if visible.isEmpty && session.pendingQuestions.isEmpty && session.checkingClaim == nil && session.claims.isEmpty {
                             EmptyCardsHint(imported: session.meta.importedFrom != nil, wakePhrase: session.language.wakePhrase)
                         }
-                        ClaimList(session: session).disabled(app.importingOpenSession)
+                        ClaimList(session: session) { e in
+                            if let card = app.card(of: e, in: session.meta.project) { CardView(card: card, session: nil, startExpanded: true, inline: true) }
+                        }
+                        .disabled(app.importingOpenSession)
                     }
                     .padding(Space.medium)
                     .animation(.unlessReduced(reduceMotion, .spring(duration: 0.35)), value: visible.map(\.id))

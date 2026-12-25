@@ -297,6 +297,10 @@ struct OutlineSheet: View {
     @Environment(\.dismiss) private var dismiss
     @State private var text = ""
     @State private var title = ""
+    /// What earlier sessions of the project left open, before anything was said in this one.
+    @State private var leftOpen: [LeftOpen] = []
+    @State private var allOpen = false
+    private static let shownOpen = 4
 
     var body: some View {
         Form {
@@ -306,6 +310,25 @@ struct OutlineSheet: View {
                     Picker("Project", selection: $project) {
                         Text("None").tag(String?.none)
                         ForEach(app.projects) { Text($0.name).tag(String?.some($0.id)) }
+                    }
+                }
+            }
+            if !leftOpen.isEmpty {
+                Section("Left Open in Earlier \(app.project(id: project)?.sessionsTitle ?? "Sessions")") {
+                    ForEach(allOpen ? leftOpen : Array(leftOpen.prefix(Self.shownOpen))) { q in
+                        LabeledContent {
+                            let added = Outline.lines(text).contains(q.question)
+                            Button(added ? "Added" : "Add") { text = text.trimmingCharacters(in: .newlines) + (text.isEmpty ? "" : "\n") + "- \(q.question)\n" }
+                                .disabled(added)
+                                .help("Add this question to the outline")
+                                .accessibilityLabel("\(added ? "Added" : "Add"): \(q.question)")
+                        } label: {
+                            Text(q.question)
+                            Text(q.entry.episodeAndDay)
+                        }
+                    }
+                    if leftOpen.count > Self.shownOpen, !allOpen {
+                        Button("Show All \(leftOpen.count)") { allOpen = true }.buttonStyle(.link)
                     }
                 }
             }
@@ -340,6 +363,7 @@ struct OutlineSheet: View {
             title = session.meta.title
             project = app.project(of: session.summary)?.id
         }
+        .task(id: project) { leftOpen = session.lines.isEmpty ? await LeftOpen.all(in: project, before: session.meta.id) : [] }
     }
 
     private func loadFile() {

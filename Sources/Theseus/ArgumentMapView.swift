@@ -19,9 +19,15 @@ struct ArgumentMapPanel: View {
     @State private var zoom: CGFloat = 1
     @State private var fitRequest = 0
     /// By topic: where else in the project it was discussed.
-    @State private var alsoIn: [String: AlsoIn] = [:]
+    @State private var compared: [String: AlsoIn] = [:]
+    /// What earlier sessions of the project left open, to know a topic again that was taken from there.
+    @State private var leftOpen: [LeftOpen] = []
+    private var alsoIn: [String: AlsoIn] {
+        AlsoIn.pickedUp(in: session.map, outline: session.meta.outline, questions: leftOpen).merging(compared) { $0.with($1) }
+    }
 
     var body: some View {
+        let alsoIn = alsoIn
         VStack(spacing: 0) {
             header
             ZStack(alignment: .bottom) {
@@ -44,6 +50,10 @@ struct ArgumentMapPanel: View {
             .onReceive(app.filer.$saves) { _ in readAlsoIn() }   // now, and whenever sessions were compared
             .onReceive(app.mapTopic) { n in selected = session.map.topics.filter { alsoIn[$0.id] != nil }.dropFirst(n).first?.id }
             .onChange(of: session.meta.project) { readAlsoIn() }
+            // Once, also when the session starts listening right away: it is only needed with an outline.
+            .task(id: [session.meta.id, session.meta.project ?? "", session.meta.outline.isEmpty ? "" : "outline"]) {
+                leftOpen = session.meta.outline.isEmpty ? [] : await LeftOpen.all(in: session.meta.project, before: session.meta.id)
+            }
             .onChange(of: app.library) { readAlsoIn() }
             .environment(\.sessionLanguage, session.language)   // the map and a node's panel; the header stays in English
         }
@@ -51,7 +61,7 @@ struct ArgumentMapPanel: View {
 
     private func readAlsoIn() {
         // Nothing is compared while listening, so there is nothing to read again then.
-        if !app.isListening { alsoIn = AlsoIn.all(in: session.map, of: session.meta.id, project: Project.find(session.meta.project), library: app.library) }
+        if !app.isListening { compared = AlsoIn.all(in: session.map, of: session.meta.id, project: Project.find(session.meta.project), library: app.library) }
     }
 
     private func zoom(_ z: AppModel.MapZoom) {
