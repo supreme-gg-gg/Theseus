@@ -287,6 +287,21 @@ final class ProjectFilingTests: SessionTestCase {
         XCTAssertEqual(project.waiting(index, connections).map(\.session), ["three"])
     }
 
+    /// How two points relate was wrong too often in version 1 to be shown by a later one.
+    func testConnectionsAnOlderVersionMadeAreMadeAgain() async throws {
+        try await fileTwo(subjects: [subject(round, "N1", sell, "A1")], links: [link("same_point", round, "N1", "for", sell, "A1", "for")])
+        let before = connections
+        XCTAssertEqual(before.links.count, 2)
+        XCTAssertEqual(before.filed.count, 2)
+        let file = project.dir.appendingPathComponent("themes.json")
+        var saved = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(contentsOf: file)) as? [String: Any])
+        saved["version"] = ProjectConnections.version - 1
+        try JSONSerialization.data(withJSONObject: saved).write(to: file)
+        XCTAssertEqual(connections.links.map(\.kind), [.alsoDiscussed])
+        XCTAssertEqual(connections.themes, before.themes, "a theme stays until it is found again")
+        XCTAssertEqual(project.waiting(index, connections).map(\.session), ["one", "two", "three"])
+    }
+
     // MARK: In the background
 
     private func wait(_ f: ProjectFiler, for saves: Int) async {

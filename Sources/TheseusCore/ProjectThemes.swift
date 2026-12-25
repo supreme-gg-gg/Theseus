@@ -88,6 +88,7 @@ struct ThemePage: Identifiable, Hashable {
             guard let f = files[end.session], let line = f.lines.first(where: { $0.n == end.moment.line }) else { continue }
             var m = end.moment
             m.speaker = f.name(of: line)   // may have been named since
+            m.seconds = line.seconds(since: f.meta.createdAt)
             if let e = index.entries.first(where: { $0.session == end.session }) { (m.title, m.date) = (e.title, e.date) }
             said.append(Said(point: Self.point(at: line, topic: end.topic, in: f), moment: m))
         }
