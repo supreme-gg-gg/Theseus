@@ -25,6 +25,7 @@ Theseus listens along on your Mac or iPhone. It brings up short cards with sourc
 - **The argument map** shows the topics, each side's points, and what is agreed, contested or still open.
 - **Reasoning notes** point out a step in an argument that doesn't follow, such as a false choice or a contradiction.
 - **Ask** anything by saying "Hey Theseus", holding a key or button while you speak, or typing.
+- **Projects** (Mac) group sessions, such as a podcast's episodes. Ask what was said in any of them and jump to the moment.
 - **Every session is saved** with a one-screen recap, and AirDrop moves it between your Mac and iPhone.
 
 ## Modes

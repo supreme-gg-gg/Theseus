@@ -94,6 +94,16 @@ Every session saves itself as it goes, including a small `summary.json` index en
 
 The recap is built from the map and cards with no model call: central question, each topic with its summary and its agreed / contested / unresolved / unexplored points, the topics grouped under it with theirs, outline topics never discussed, and every checked claim with its verdict and source. `Recap.swift` is shared by both apps. On the iPhone the recap is the first tab of each chat, next to Map, Cards and Transcript.
 
+### Projects (Mac)
+
+- **One project per session, or none.** The session says which (`SessionMeta.project`), so moving a session changes one field. Projects aren't shared between devices: a session that comes back keeps the project it has here, and one whose project this Mac doesn't have shows as being in none.
+- **An index instead of a search engine.** A year of episodes is a few tens of thousands of words of topics and points, which the cheap model can read whole. It costs about a tenth of a cent for five episodes, and there is nothing to keep in step but the maps.
+- **Two steps, so an answer is fast and grounded.** Haiku says where to look (about 1 s), Opus answers from those lines (3 to 5 s). Code then looks for every quote in the transcript and drops those that aren't there; an answer with none left says that nothing was found.
+- **"Not found" is a claim too.** It says how many sessions were looked through, that a passing remark could be missed, and which sessions have a part nobody could read.
+- **Reminders are held back.** Someone has to refer to a particular thing said before, the lines have to match clearly, and more than half of the moments have to be new. Nobody asked, so a wrong guess is worse than nothing.
+- **A button's name comes from the title** ("Episode 9…" gives "Ep 9"), otherwise the date, so adding an old recording renumbers nothing.
+- **While listening, a button previews.** Opening another session ends the current one, so that takes a second click.
+
 ### Podcast mode (Mac)
 
 A switch in Settings, off by default; until it is on, nothing about recording shows. The app isn't a podcast tool: this records a session, makes it ready to upload, and leaves real editing to other apps (**Show Original in Finder**).
@@ -140,3 +150,4 @@ After a break, speaker detection can't know the voices it heard before, so new v
 7. **iPhone needs iOS 27** (the speech framework it uses), and live listening can only be tested on a real phone: the Simulator has no speech recognition.
 8. **Cards and the map stop while the iPhone is locked.** The API key is stored so it can be read only while the phone is unlocked, so model calls fail until it is unlocked again; transcription carries on.
 9. **Suggest Edits misses some false starts, and its edges are approximate in fast talk.** It finds the long retakes reliably and most short false starts, but two runs on one recording can differ by a few small ones, and the rule that the restart must repeat two words drops some real ones. Where words run together, an edge can be a syllable out, or a short word next to the join ("and", "well") can end up on the other side of the cut from where the list shows it. A suggestion can also take in a remark from the other speaker. **Original**, **With Cut** and the movable edges are there to check and to fix.
+10. **A project is searched by its topics and main points.** What the map left out as a passing remark can't be found, and a point filed under an unlikely topic can be missed.
