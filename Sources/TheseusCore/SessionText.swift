@@ -30,6 +30,9 @@ enum SessionText: CaseIterable {
     case couldBeMissed, partUnread, andMore
     // A topic of the map that other sessions of the project discuss too.
     case alsoIn, listComma
+    // What a session came back to from the project's earlier ones, in its recap.
+    case connectionsEpisodes, connectionsConversations, thisEpisode, thisConversation, inOneTheme, inThemes
+    case sameSubject, samePoint, otherSide, picksUp, changeOfMind, changeOfMindAsk, lookingForConnections, notComparedYet
     // Claims worth checking, under the cards.
     case worthChecking, notCheckedYet, checking, checkedNoAnswer, check, checkNamed, showAll, showFewer, toCheck
     // Reasoning notes.
@@ -110,6 +113,21 @@ enum SessionText: CaseIterable {
         case .andMore: "%@ and %d more"
         case .alsoIn: "Also in %@"
         case .listComma: ", "
+
+        case .connectionsEpisodes: "Connections to Earlier Episodes"
+        case .connectionsConversations: "Connections to Earlier Conversations"
+        case .thisEpisode: "This episode"
+        case .thisConversation: "This conversation"
+        case .inOneTheme: "Part of %d theme in %@"
+        case .inThemes: "Part of %d themes in %@"
+        case .sameSubject: "Same Subject"
+        case .samePoint: "Same Point"
+        case .otherSide: "Other Side"
+        case .picksUp: "Picks Up"
+        case .changeOfMind: "A Change of Mind"
+        case .changeOfMindAsk: "A Change of Mind?"
+        case .lookingForConnections: "Comparing this with the earlier ones…"
+        case .notComparedYet: "Not compared with the earlier ones yet. Theseus tries again when you open the project."
 
         case .worthChecking: "Worth Checking"
         case .notCheckedYet: "Not checked yet"
@@ -250,6 +268,13 @@ enum SessionText: CaseIterable {
         .couldBeMissed: "一带而过的内容可能会漏掉。",
         .partUnread: "%@有部分内容无法读取，也许就在其中。", .andMore: "%@等，另有 %d 次",
         .alsoIn: "%@也谈到", .listComma: "、",
+
+        .connectionsEpisodes: "与往期节目的联系", .connectionsConversations: "与以往对话的联系",
+        .thisEpisode: "本集", .thisConversation: "本次对话",
+        .inOneTheme: "属于“%2$@”的 %1$d 个主题", .inThemes: "属于“%2$@”的 %1$d 个主题",
+        .sameSubject: "同一话题", .samePoint: "观点相同", .otherSide: "观点相反", .picksUp: "接续此前的问题",
+        .changeOfMind: "看法改变", .changeOfMindAsk: "看法改变了？",
+        .lookingForConnections: "正在与以往的内容比较…", .notComparedYet: "尚未与以往的内容比较。打开项目页面时，Theseus 会再试一次。",
 
         .worthChecking: "值得核查", .notCheckedYet: "尚未核查", .checking: "正在核查…",
         .checkedNoAnswer: "已核查，暂无明确结论",

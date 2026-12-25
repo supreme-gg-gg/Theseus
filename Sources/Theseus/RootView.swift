@@ -107,7 +107,8 @@ struct SessionView: View {
                       share: session.lines.isEmpty || app.ending ? nil : {
                           if app.canEnd { showRecap = false }   // End shows the finished recap, with Share in it
                           app.shareOpenSession()
-                      })
+                      },
+                      session: session.meta.id, project: app.project(id: session.meta.project))
         }
         .onChange(of: app.showRecapRequest) { showRecap = true }
         .onChange(of: app.showOutlineRequest) { showOutline = true }

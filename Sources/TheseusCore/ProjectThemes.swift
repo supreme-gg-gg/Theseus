@@ -80,11 +80,7 @@ struct ThemePage: Identifiable, Hashable {
 
         var said: [Said] = []
         for end in own.flatMap({ [$0.earlier, $0.later] }) where !said.contains(where: { $0.id == end.moment.id }) {
-            guard let f = files[end.session], let line = f.lines.first(where: { $0.n == end.moment.line }) else { continue }
-            var m = end.moment
-            m.speaker = f.name(of: line)   // may have been named since
-            m.seconds = line.seconds(since: f.meta.createdAt)
-            if let e = index.entries.first(where: { $0.session == end.session }) { (m.title, m.date) = (e.title, e.date) }
+            guard let f = files[end.session], let line = f.lines.first(where: { $0.n == end.moment.line }), let m = end.now(index, f) else { continue }
             said.append(Said(point: Self.point(at: line, topic: end.topic, in: f), moment: m))
         }
         self.said = said.sorted { ($0.moment.date, $0.moment.line) < ($1.moment.date, $1.moment.line) }

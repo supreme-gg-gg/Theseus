@@ -52,6 +52,14 @@ extension AppModel {
         filer.file(p.id)
     }
 
+    /// Changes what was found between two sessions. Where a theme stands is then written again if its moments changed.
+    func connect(in p: Project, _ change: (inout ProjectConnections) -> Void) {
+        var c = ProjectConnections(project: p)
+        change(&c)
+        c.save(to: p)
+        filer.file(p.id)
+    }
+
     func createProject(name: String, podcast: Bool, adding s: SessionSummary?) {
         guard let p = Project.create(name: name, podcast: podcast) else {
             notice = ("Couldn’t make the project", "Theseus can’t write to \(Project.root.path).")
@@ -121,6 +129,10 @@ struct MomentButton: View {
     let moment: Moment
     /// For a screenshot of what shows while listening.
     var previewed = false
+    /// In place of the session's name, for a moment in the one on screen.
+    var name: String? = nil
+    /// Before the session opens, such as closing the sheet the button is on.
+    var opening: () -> Void = {}
     @State private var preview = false
     @Environment(\.sessionLanguage) private var language
 
@@ -128,16 +140,16 @@ struct MomentButton: View {
         let s = app.summary(of: moment)
         Button {
             // Opening another session stops listening, so that is asked for on its own.
-            if app.isListening { preview = true } else { app.open(moment) }
+            if app.isListening { preview = true } else { opening(); app.open(moment) }
         } label: {
-            Label(moment.label(title: s?.displayTitle, in: language), systemImage: "text.quote").labelStyle(.symbolAndText).lineLimit(1)
+            Label(name.map { "\($0) · \(Moment.time(moment.seconds))" } ?? moment.label(title: s?.displayTitle, in: language), systemImage: "text.quote").labelStyle(.symbolAndText).lineLimit(1)
         }
         .buttonStyle(.bordered)
         .controlSize(.small)
         .disabled(s == nil)
         .help(s == nil ? "This session is no longer in the library" : "\(moment.speaker.map { "\($0): " } ?? "")“\(moment.quote)”")
         .popover(isPresented: $preview) {
-            MomentPreview(moment: moment, title: s?.displayTitle ?? moment.title) { preview = false; app.open(moment) }
+            MomentPreview(moment: moment, title: s?.displayTitle ?? moment.title) { preview = false; opening(); app.open(moment) }
         }
         .task {
             guard previewed else { return }

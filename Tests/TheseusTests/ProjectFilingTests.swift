@@ -239,6 +239,46 @@ final class ProjectFilingTests: SessionTestCase {
         XCTAssertEqual(pages[0].stands, ["Ana is for caps."])
     }
 
+    private func recap(_ session: String) -> RecapConnections? {
+        _ = index
+        return RecapConnections(session: session, in: Project.find(project.id), library: library)
+    }
+
+    func testARecapHasWhatTheSessionCameBackTo() async throws {
+        XCTAssertNil(recap("one"), "nothing came before it")
+        XCTAssertEqual(recap("two")?.waiting, true)
+        let asked = "Who would pay for the repairs then", answer = "The city pays for the repairs"
+        try await fileTwo(subjects: [subject(answer, "N2", asked, "A2")],
+                          links: [link("picks_up", answer, "N2", "answers", asked, "A2", "asks", question: "n2"), link("changed_mind", round, "N1", "for", sell, "A1", "against")])
+        let r = try XCTUnwrap(recap("two"))
+        XCTAssertFalse(r.waiting)
+        XCTAssertEqual(r.themes, 1)
+        XCTAssertEqual(r.items.map { $0.link.title(in: .english) }, ["A Change of Mind?", "Picks Up", "Same Subject"], "what asks something first")
+        XCTAssertEqual([r.items[1].earlier.quote, r.items[1].later.quote], [asked, answer], "in the order it was said")
+        XCTAssertNil(recap("one"), "it is in the later one's recap")
+
+        let md = r.markdown(in: .english)
+        XCTAssertTrue(md.contains("- **Picks Up**: Rent caps work.\n  - Ep 1 · 0:10: Ana: “\(asked)”\n  - This episode · 0:10: Ana: “\(answer)”\n"), md)
+        XCTAssertFalse(md.contains("Change of Mind"), "not before it is confirmed")
+        XCTAssertFalse(md.contains("Ben then and now"), "the reason is shown nowhere")
+
+        var c = connections
+        c.confirm(r.items[0].id)
+        c.save(to: project)
+        XCTAssertTrue(try XCTUnwrap(recap("two")).markdown(in: .english).contains("**A Change of Mind**"))
+    }
+
+    func testRemovingAConnectionCanBeUndone() async throws {
+        try await fileTwo(subjects: [subject(round, "N1", sell, "A1")])
+        let before = connections, l = before.links[0]
+        var c = before
+        let held = c.remove(l.id)
+        XCTAssertTrue(c.themes.isEmpty)
+        XCTAssertTrue(c.remove(l.id).isEmpty, "only once")
+        c.restore(l, themes: held)
+        XCTAssertEqual(c, before)
+    }
+
     func testEvidenceIsUnderItsThemeAndTheRestIsNotLost() async throws {
         func give(_ session: String, _ cards: [(String, String?, Bool)]) {
             let dir = library.appendingPathComponent(index.entries.first { $0.session == session }!.folder)
