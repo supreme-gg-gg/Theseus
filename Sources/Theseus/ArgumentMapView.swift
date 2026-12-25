@@ -139,13 +139,13 @@ struct NodeInspector: View {
             if let alsoIn {
                 Label(language.text(.alsoIn, Moment.names(alsoIn.sessions, in: language)), systemImage: "link").labelStyle(.symbolAndText)
                     .font(.caption).foregroundStyle(.secondary)
-                // The newest three: more would push the panel over the map. The theme's page has all of them.
-                ForEach(alsoIn.moments.suffix(3)) { m in
+                // The newest two: more would push the panel over the map. The theme's page has all of them.
+                ForEach(alsoIn.said.suffix(2)) { s in
                     HStack(alignment: .firstTextBaseline, spacing: Space.medium) {
-                        Text("\(m.speaker.map { $0 + language[.colon] } ?? "")“\(m.quote)”")
-                            .font(.callout).lineLimit(3).fixedSize(horizontal: false, vertical: true)
+                        Text("\(s.moment.speaker.map { $0 + language[.colon] } ?? "")“\(s.words)”")
+                            .font(.callout).fixedSize(horizontal: false, vertical: true)
                         Spacer(minLength: 0)
-                        MomentButton(moment: m).fixedSize()
+                        MomentButton(moment: s.moment).fixedSize()
                     }
                 }
             }
