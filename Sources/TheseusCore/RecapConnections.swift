@@ -6,10 +6,15 @@ struct RecapConnections: Equatable {
         var link: ProjectLink
         /// The two sides in the order they were said, as their sessions name them now.
         var earlier: Moment, later: Moment
+        /// The theme both sides belong to, or a few words for what they are about.
+        var subject: String
         var id: String { link.id }
         /// A change of mind stays a question until somebody confirms it.
         var asks: Bool { link.state == .waiting }
     }
+
+    /// The kinds that people see. The others are found and saved, and wait here until enough of them were right in a test.
+    static let shown: Set<ProjectLink.Kind> = [.alsoDiscussed]
 
     let session: String
     let project: Project
@@ -20,7 +25,8 @@ struct RecapConnections: Equatable {
     var waiting = false
 
     /// nil outside a project, in one with nothing earlier to come back to, and when the session is kept out of its memory.
-    init?(session: String, in project: Project?, index known: ProjectIndex? = nil, library: URL = Session.root) {
+    init?(session: String, in project: Project?, index known: ProjectIndex? = nil, library: URL = Session.root,
+          kinds: Set<ProjectLink.Kind> = RecapConnections.shown) {
         guard let project, project.remembers(session) else { return nil }
         let index = known ?? project.index
         guard let own = index.entries.first(where: { $0.session == session }), index.entries.contains(where: { $0.date < own.date && project.remembers($0.session) }) else { return nil }
@@ -30,7 +36,7 @@ struct RecapConnections: Equatable {
         waiting = project.waiting(index, all).contains { $0.session == session }
         themes = c.themes.filter { $0.sessions.contains(session) }.count
 
-        let mine = c.links.filter { $0.later.session == session && $0.state != .removed }
+        let mine = c.links.filter { $0.later.session == session && $0.state != .removed && kinds.contains($0.kind) }
         var files: [String: SessionFile] = [:]
         for id in Set(mine.flatMap { [$0.earlier.session, $0.later.session] }) {
             guard let e = index.entries.first(where: { $0.session == id }) else { continue }
@@ -38,7 +44,7 @@ struct RecapConnections: Equatable {
         }
         items = mine.compactMap { l in
             guard let a = l.earlier.now(index, files[l.earlier.session]), let b = l.later.now(index, files[l.later.session]) else { return nil }
-            return Item(link: l, earlier: a, later: b)
+            return Item(link: l, earlier: a, later: b, subject: c.subject(of: l))
         }
         .sorted { ($0.asks ? 0 : 1, Self.order($0.link.kind), $0.later.line) < ($1.asks ? 0 : 1, Self.order($1.link.kind), $1.later.line) }
     }
@@ -56,7 +62,7 @@ struct RecapConnections: Equatable {
             "  - \(name.map { "\($0) · \(Moment.time(m.seconds))" } ?? m.label(in: l))\(l[.colon])\(m.speaker.map { $0 + l[.colon] } ?? "")“\(m.quote)”\n"
         }
         return "\n## \(l[project.podcast ? .connectionsEpisodes : .connectionsConversations])\n\n" + sure.map {
-            "- **\($0.link.title(in: l))**\(l[.colon])\($0.link.about)\n" + side($0.earlier, nil) + side($0.later, l[project.podcast ? .thisEpisode : .thisConversation])
+            "- **\($0.link.title(in: l))**\(l[.colon])\($0.subject)\n" + side($0.earlier, nil) + side($0.later, l[project.podcast ? .thisEpisode : .thisConversation])
         }.joined()
     }
 }
@@ -66,7 +72,8 @@ extension LinkEnd {
     func now(_ index: ProjectIndex, _ file: SessionFile?) -> Moment? {
         guard let file, let line = file.lines.first(where: { $0.n == moment.line }) else { return nil }
         var m = moment
-        m.speaker = file.name(of: line)
+        m.speaker = file.name(of: line)   // may have been named since
+        m.seconds = line.seconds(since: file.meta.createdAt)
         if let e = index.entries.first(where: { $0.session == session }) { (m.title, m.date) = (e.title, e.date) }
         return m
     }
@@ -85,6 +92,12 @@ extension ProjectLink {
 }
 
 extension ProjectConnections {
+    /// What a connection is about, in a few words: the theme both ends belong to, when there is one.
+    func subject(of l: ProjectLink) -> String {
+        func has(_ t: Theme, _ e: LinkEnd) -> Bool { t.topics.contains(Theme.Topic(session: e.session, topic: e.topic)) }
+        return themes.first { has($0, l.earlier) && has($0, l.later) }?.name ?? l.subject ?? l.about
+    }
+
     /// Takes a connection away for good: filing the session again won't bring it back. Returns the themes it was holding
     /// together, for `restore`.
     mutating func remove(_ id: String) -> [Theme] {

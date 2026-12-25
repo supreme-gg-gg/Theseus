@@ -83,7 +83,7 @@ extension CLI {
         var out = ""
         for t in c.themes { out += "Theme: \(t.name) (\(t.topics.map { "\($0.session)/\($0.topic)" }.joined(separator: ", ")))\n" }
         for l in c.links {
-            out += "\n[\(l.kind.rawValue)\(l.state == .shown ? "" : ", \(l.state.rawValue)")] \(l.about)\n  why: \(l.reason)\n"
+            out += "\n[\(l.kind.rawValue)\(l.state == .shown ? "" : ", \(l.state.rawValue)")] \(c.subject(of: l))\n  about: \(l.about)\n"
             for e in [l.later, l.earlier] {
                 out += "  \(e.moment.label()) line \(e.moment.line), \(e.topic)\(e.point.map { " / \($0)" } ?? "")\(e.moment.speaker.map { ", \($0)" } ?? ""): “\(e.moment.quote)”\n"
             }

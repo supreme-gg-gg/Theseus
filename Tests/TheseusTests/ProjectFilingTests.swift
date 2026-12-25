@@ -57,7 +57,7 @@ final class ProjectFilingTests: SessionTestCase {
     private func link(_ kind: String, _ quote: String, _ ref: String, _ stance: String, _ other: String, _ otherRef: String, _ otherStance: String,
                       question: String = "") -> [String: Any] {
         ["claim": "Rent caps work.", "kind": kind, "ref": ref, "quote": quote, "stance": stance, "other_ref": otherRef, "other_quote": other,
-         "other_stance": otherStance, "open_question": question, "reason": "Ben then and now."]
+         "other_stance": otherStance, "open_question": question, "subject": "The point of rent caps", "said": "", "other_said": ""]
     }
     private func decide(subjects: [[String: Any]] = [], links: [[String: Any]] = []) {
         let json = String(decoding: try! JSONSerialization.data(withJSONObject: ["subjects": subjects, "links": links]), as: UTF8.self)
@@ -241,7 +241,7 @@ final class ProjectFilingTests: SessionTestCase {
 
     private func recap(_ session: String) -> RecapConnections? {
         _ = index
-        return RecapConnections(session: session, in: Project.find(project.id), library: library)
+        return RecapConnections(session: session, in: Project.find(project.id), library: library, kinds: Set(ProjectLink.Kind.allCases))
     }
 
     func testARecapHasWhatTheSessionCameBackTo() async throws {
@@ -258,9 +258,10 @@ final class ProjectFilingTests: SessionTestCase {
         XCTAssertNil(recap("one"), "it is in the later one's recap")
 
         let md = r.markdown(in: .english)
-        XCTAssertTrue(md.contains("- **Picks Up**: Rent caps work.\n  - Ep 1 · 0:10: Ana: “\(asked)”\n  - This episode · 0:10: Ana: “\(answer)”\n"), md)
+        XCTAssertTrue(md.contains("- **Picks Up**: Rent caps\n  - Ep 1 · 0:10: Ana: “\(asked)”\n  - This episode · 0:10: Ana: “\(answer)”\n"), md)
         XCTAssertFalse(md.contains("Change of Mind"), "not before it is confirmed")
-        XCTAssertFalse(md.contains("Ben then and now"), "the reason is shown nowhere")
+        XCTAssertFalse(md.contains("Rent caps work"), "the claim is shown nowhere")
+        XCTAssertEqual(RecapConnections(session: "two", in: Project.find(project.id), library: library)?.items.map(\.link.kind), [.alsoDiscussed], "the kinds that passed no test wait")
 
         var c = connections
         c.confirm(r.items[0].id)

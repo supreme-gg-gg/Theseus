@@ -24,8 +24,11 @@ struct ProjectLink: Codable, Identifiable, Hashable {
     var kind: Kind
     var later: LinkEnd
     var earlier: LinkEnd
-    /// What both ends are about: the subject, or the claim they take a position on.
+    /// What both ends are about: the subject, or the claim they take a position on. A claim is kept for judging the link
+    /// and shown nowhere: tested on public podcasts, it often said a little more than one of the two had.
     var about: String
+    /// For two points: what both are about, in a few words, for when they share no theme.
+    var subject: String? = nil
     /// Why they belong together, in the model's words. Kept for judging them, and shown nowhere: tested on public podcasts,
     /// the places were right far more often than this sentence was.
     var reason: String
@@ -72,8 +75,8 @@ struct ProjectConnections: Equatable {
     var filed: [String: Int] = [:]
 
     /// Raise it when connections are made in a better way: those an older version made of how two points relate are then
-    /// dropped, and every session is compared again (about 7 cents each). Version 1's were wrong too often to be shown.
-    static let version = 1
+    /// dropped, and every session is compared again (about 7 cents each). Version 1's were wrong too often.
+    static let version = 2
 
     private struct ThemesFile: Codable { var themes: [Theme]; var filed: [String: Int]; var version: Int? }
 
@@ -153,10 +156,10 @@ struct FilingDTO: Decodable {
         var both_about: String?; var theme: String?; var name: String?; var reason: String?
     }
     struct Link: Decodable {
-        var claim: String?; var kind: String?
-        var ref: String?; var quote: String?; var stance: String?
-        var other_ref: String?; var other_quote: String?; var other_stance: String?
-        var open_question: String?; var reason: String?
+        var ref: String?; var quote: String?; var said: String?
+        var other_ref: String?; var other_quote: String?; var other_said: String?
+        var claim: String?; var stance: String?; var other_stance: String?
+        var kind: String?; var open_question: String?; var subject: String?
     }
     var subjects: [Subject]?
     var links: [Link]?
@@ -273,6 +276,7 @@ struct ProjectFiling {
             let about = text(l.claim)
             func drop(_ why: String) { out.dropped.append("\(l.kind ?? "link"): \(why): \(about)") }
             guard var kind = l.kind.flatMap(ProjectLink.Kind.init), kind != .alsoDiscussed, !about.isEmpty else { drop("no kind"); continue }
+            guard !text(l.subject).isEmpty else { drop("no subject"); continue }
             guard let p = passage(l.other_ref), let a = here.moment(ref: l.ref ?? "", quote: l.quote ?? ""),
                   let b = there.moment(ref: l.other_ref ?? "", quote: l.other_quote ?? "") else { drop("quote not found"); continue }
             // The kind has to follow from what each side says about the same claim.
@@ -293,10 +297,11 @@ struct ProjectFiling {
                 // The earlier of the two has to have left it open.
                 let mineIsLater = a.date >= b.date
                 let map = maps[mineIsLater ? p.letter : Self.own]
-                guard let q = map?.stillOpen.first(where: { $0.id == l.open_question }) else { drop("no such open question"); continue }
+                guard let q = map?.openQuestions.first(where: { $0.id == l.open_question }) else { drop("no such open question"); continue }
                 if mineIsLater { ends.1.point = q.id } else { ends.0.point = q.id }
             }
-            let new = link(kind, ends.0, ends.1, about: about, reason: text(l.reason))
+            var new = link(kind, ends.0, ends.1, about: about, reason: "")
+            new.subject = text(l.subject)
             guard !out.links.contains(where: { $0.kind != .alsoDiscussed && $0.isLike(new) }) else { drop("twice"); continue }
             guard points < Self.maxLinks else { drop("one too many"); continue }
             points += 1
@@ -318,10 +323,8 @@ struct ProjectFiling {
 }
 
 extension ArgumentMap {
-    /// Questions and claims the session left open.
-    var stillOpen: [MapNode] {
-        nodes.filter { ($0.type == .question && $0.status != "agreed") || ($0.type == .claim && $0.status == "open") }.filter { $0.firstLine > 0 }
-    }
+    /// Questions the session left open. A claim nobody settled isn't one: saying it again later doesn't pick anything up.
+    var openQuestions: [MapNode] { nodes.filter { $0.type == .question && $0.status != "agreed" && $0.firstLine > 0 } }
 }
 
 extension Project {
@@ -389,20 +392,24 @@ subjects: a topic of N and a topic of another conversation that are about the sa
 - theme: when one of the themes listed is this same subject, its id, and otherwise "".
 - One entry for each pair of topics.
 
-links: a line in N and a line in another conversation that take a position on the same claim. At most \(ProjectFiling.maxLinks), usually 0 to 3.
-- claim: the one statement both lines are about, as a full sentence that could be agreed or disagreed with. It has to be specific. Check that each quote on its own, read in its place, takes a position on exactly this claim. Word it no stronger or wider than the more careful of the two would accept: when one of them says "one source of trouble", the claim isn't "the real danger", and someone who isn't against a thing hasn't argued for it.
-- stance and other_stance: what the person at that line says to the claim: "for", "against", "asks" or "answers". When someone reads out or reports another person's view without taking it up, it is not their position: say in the reason whose it is.
-- kind: "same_point" when both are for it or both against it, and it is a real point that somebody came back to, not a shared fact or a story told again. "other_side" when one is for it and the other against it. "picks_up" when the earlier conversation left a question open and the later one answers it or takes it further: open_question is that question's id from the list, and otherwise "". "changed_mind" only when the same named person holds the opposite view later, in their own words, and it isn't a joke, a nuance, or somebody else's view.
+links: a line in N and a line in another conversation that take a position on the same claim. At most \(ProjectFiling.maxLinks), usually 0 to 3. Fill in the fields in the order they come: what each side says first, then whether that makes a connection. Once you have written what they say, "none" is often the right kind.
+- ref, quote, other_ref, other_quote: the two lines and the words that show the connection. People see only the two quotes, a name for the subject and the kind. So each quote has to make sense to someone who reads nothing else: it says itself what it is about, and doesn't sound like more, less or something else than the person means there.
+- said, other_said: what the person at that line means, in one plain sentence, from the lines around it: who should or did do what, and whether it is their view, a hope, a forecast, a question, or somebody else's view they are reporting. Write each as if the other didn't exist.
+- claim: the one statement both take a position on, as a full sentence that could be agreed or disagreed with. Word it no stronger or wider than the more careful of the two would accept: when one of them says "one source of trouble", the claim isn't "the real danger", and someone who isn't against a thing hasn't argued for it.
+- stance and other_stance: what the person at that line says to the claim: "for", "against", "asks" or "answers". Somebody else's view that is only read out or reported is no stance.
+- kind: "same_point" when both are for it or both against it, and it is a real point that came back, not a shared fact or a story told again. "other_side" when one is for it and the other against it. "picks_up" when the earlier conversation left a question open and the later one answers it or takes it further. "changed_mind" only when the same named person holds the opposite view later, in their own words, and it isn't a joke, a nuance, or somebody else's view. "none" when said and other_said don't make it one of these: they use the same word for different things, such as a cost put on others and a cost somebody chose; one is a wish and the other a forecast; one of them only implies it; or a reader of the two quotes couldn't tell.
+- open_question: for "picks_up" the question's id from left_open, and otherwise "".
+- subject: 2 to 6 words that name what both are about, true of both places. A subject, never a statement: "Who pays for repairs", not "Tenants shouldn't pay for repairs".
 
 For both:
 - ref and other_ref: the lines' ids, ref in N and other_ref in the other conversation. quote and other_quote: words copied exactly from that one line, 5 to 30 of them, that show the connection without the rest being read.
-- reason: at most 25 words for people who were there: what was said in each place, with names when the lines have them. Never write a line's id in it. Then check it word by word against the passages, and take out what they don't say: two events are "the same" only when somebody there says so, a view that was read out belongs to its author, and nobody "agreed", "repeated" or "argued" more than their lines show. The same goes for both_about.
+- reason, for subjects: at most 25 words for people who were there: what was said in each place, with names when the lines have them. Never write a line's id in it. Then check it word by word against the passages, and take out what they don't say: two events are "the same" only when somebody there says so, a view that was read out belongs to its author, and nobody "agreed", "repeated" or "argued" more than their lines show. The same goes for both_about.
 - The lines come from speech recognition: read through misheard words.
 """
 
     static func filingTask(here: Recall, there: Recall, maps: [String: ArgumentMap], themes: [Theme]) -> String {
         func open(_ r: Recall) -> String {
-            r.passages.flatMap { p in (maps[p.letter]?.stillOpen ?? []).filter { n in p.given.contains { $0.n == n.firstLine } }
+            r.passages.flatMap { p in (maps[p.letter]?.openQuestions ?? []).filter { n in p.given.contains { $0.n == n.firstLine } }
                 .map { "- \(p.letter), \($0.id), line \($0.firstLine): \($0.label)" } }.joined(separator: "\n")
         }
         let left = [open(there), open(here)].filter { !$0.isEmpty }.joined(separator: "\n")
@@ -429,15 +436,18 @@ For both:
         "subjects": list(object(["topic": string, "other_conversation": string, "other_topic": string, "both_about": string,
                                  "ref": string, "quote": string, "other_ref": string, "other_quote": string,
                                  "name": string, "theme": string, "reason": string])),
-        "links": list(object(["claim": string, "ref": string, "quote": string, "stance": choice(["for", "against", "asks", "answers"]),
-                              "other_ref": string, "other_quote": string, "other_stance": choice(["for", "against", "asks", "answers"]),
-                              "kind": choice(["same_point", "other_side", "picks_up", "changed_mind"]), "open_question": string, "reason": string])),
+        // What each side says comes before what it makes of the two.
+        "links": list(object(["ref": string, "quote": string, "said": string, "other_ref": string, "other_quote": string, "other_said": string,
+                              "claim": string, "stance": choice(["for", "against", "asks", "answers"]), "other_stance": choice(["for", "against", "asks", "answers"]),
+                              "kind": choice(["none", "same_point", "other_side", "picks_up", "changed_mind"]), "open_question": string, "subject": string],
+                             order: ["ref", "quote", "said", "other_ref", "other_quote", "other_said", "claim", "stance", "other_stance", "kind", "open_question", "subject"])),
     ])
 
     private static let string: [String: Any] = ["type": "string"]
     private static func choice(_ of: [String]) -> [String: Any] { ["type": "string", "enum": of] }
     private static func list(_ of: [String: Any]) -> [String: Any] { ["type": "array", "items": of] }
-    private static func object(_ of: [String: Any]) -> [String: Any] {
-        ["type": "object", "additionalProperties": false, "required": of.keys.sorted(), "properties": of]
+    /// Claude fills the fields in `order`.
+    private static func object(_ of: [String: Any], order: [String]? = nil) -> [String: Any] {
+        ["type": "object", "additionalProperties": false, "required": order ?? of.keys.sorted(), "properties": of]
     }
 }

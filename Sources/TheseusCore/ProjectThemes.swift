@@ -89,7 +89,7 @@ struct ThemePage: Identifiable, Hashable {
         for e in sessions {
             guard let f = files[e.session] else { continue }
             let nodes = theme.topics.filter { $0.session == e.session }.flatMap { f.map.ownPoints(of: $0.topic) }
-            open += f.map.stillOpen.filter { $0.type == .question && nodes.contains($0.id) }.map { Question(id: "\(e.session) \($0.id)", text: $0.label) }
+            open += f.map.openQuestions.filter { nodes.contains($0.id) }.map { Question(id: "\(e.session) \($0.id)", text: $0.label) }
             let cards = f.checked.byNode(f.map)
             evidence += nodes.flatMap { cards[$0] ?? [] }.map { Checked(card: $0, session: e.name) }
         }

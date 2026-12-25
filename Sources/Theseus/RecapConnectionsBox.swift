@@ -70,7 +70,7 @@ struct RecapConnectionsBox: View {
             VStack(alignment: .leading, spacing: Space.small) {
                 VStack(alignment: .leading, spacing: 2) {
                     Text(i.link.title(in: language)).font(.caption.weight(.semibold)).foregroundStyle(.secondary)
-                    Text(i.link.about).font(.headline).fixedSize(horizontal: false, vertical: true)
+                    Text(i.subject).font(.headline).fixedSize(horizontal: false, vertical: true)
                 }
                 side(i.earlier)
                 side(i.later, name: language[project.podcast ? .thisEpisode : .thisConversation])
@@ -98,7 +98,7 @@ struct RecapConnectionsBox: View {
 
     private func gone(_ i: RecapConnections.Item) -> some View {
         HStack(spacing: Space.medium) {
-            Text("Removed: \(i.link.about)").font(.callout).foregroundStyle(.secondary).lineLimit(1)
+            Text("Removed: \(i.subject)").font(.callout).foregroundStyle(.secondary).lineLimit(1)
             Spacer(minLength: 0)
             Button("Undo") { links.undo(i, with: app) }
         }
