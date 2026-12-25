@@ -23,12 +23,16 @@ struct SessionDetailView: View {
                     .pickerStyle(.segmented)
                     .padding(.horizontal, Space.large)
                     .padding(.vertical, Space.small)
-                    switch tab {
-                    case .recap: RecapView(recap: recap(session), cost: session.estimatedCost, dir: session.dir)
-                    case .map: ReadOnlyMapView(session: session)
-                    case .cards: CardsListView(session: session)
-                    case .transcript: TranscriptView(session: session)
+                    // What the chat produced is in its language; the tabs and the toolbar stay in English.
+                    Group {
+                        switch tab {
+                        case .recap: RecapView(recap: recap(session), cost: session.estimatedCost, dir: session.dir)
+                        case .map: ReadOnlyMapView(session: session)
+                        case .cards: CardsListView(session: session)
+                        case .transcript: TranscriptView(session: session)
+                        }
                     }
+                    .environment(\.sessionLanguage, session.language)
                 }
             } else {
                 ContentUnavailableView("Couldn't open this chat", systemImage: "exclamationmark.triangle")
@@ -88,13 +92,14 @@ struct RecapView: View {
     var cost: Double? = nil
     /// The chat's folder, for Continue.
     var dir: URL? = nil
+    private var language: SessionLanguage { recap.language }
 
     var body: some View {
         List {
             Section {
                 VStack(alignment: .leading, spacing: Space.small) {
                     Text(recap.title).font(.title2.weight(.bold))
-                    Text("\(recap.date.formatted(date: .abbreviated, time: .shortened)) · \(recap.stats)\(cost.map { $0 > 0 ? String(format: " · about $%.2f", $0) : "" } ?? "")")
+                    Text("\(recap.date.formatted(date: .abbreviated, time: .shortened)) · \(recap.stats)\(cost.map { $0 > 0 ? " · " + language.text(.aboutCost, $0) : "" } ?? "")")
                         .font(.subheadline).foregroundStyle(.secondary)
                     if !recap.centralQuestion.isEmpty && recap.centralQuestion != recap.title && recap.centralQuestion != "Discussion" {
                         Text(recap.centralQuestion).font(.body).padding(.top, 4)
@@ -104,7 +109,7 @@ struct RecapView: View {
             }
             if let dir { Section { ContinueRow(dir: dir) } }
             if recap.topics.isEmpty {
-                Section { Text("No topics were mapped in this chat.").foregroundStyle(.secondary) }
+                Section { Text(language[.noTopicsMapped]).foregroundStyle(.secondary) }
             }
             ForEach(recap.topics) { t in
                 Section {
@@ -113,7 +118,7 @@ struct RecapView: View {
                 }
             }
             if !recap.notDiscussed.isEmpty {
-                Section("Planned but Not Discussed") {
+                Section(language[.plannedNotDiscussed]) {
                     ForEach(recap.notDiscussed, id: \.self) { Text($0).font(.subheadline).foregroundStyle(.secondary) }
                 }
             }
@@ -121,7 +126,7 @@ struct RecapView: View {
                 Section { Text(followUp).font(.footnote).foregroundStyle(.secondary) }
             }
             if !recap.checked.isEmpty {
-                Section("Checked During the Talk") {
+                Section(language[.checkedDuringTalk]) {
                     ForEach(recap.checked) { c in
                         HStack(alignment: .firstTextBaseline, spacing: Space.small) {
                             Image(systemName: c.verdict.symbol ?? "info.circle.fill").foregroundStyle(c.verdict.color)
@@ -137,7 +142,7 @@ struct RecapView: View {
                 }
             }
             if !recap.notes.isEmpty {
-                Section(Recap.notesTitle) {
+                Section(language[.reasoningToRevisit]) {
                     ForEach(recap.notes) { n in
                         HStack(alignment: .firstTextBaseline, spacing: Space.small) {
                             Image(systemName: ReasoningNote.symbol).foregroundStyle(Color.reasoning)
@@ -176,6 +181,7 @@ struct ContinueRow: View {
 struct RecapTopic: View {
     let topic: Recap.Topic
     var title: Font
+    @Environment(\.sessionLanguage) private var language
 
     var body: some View {
         VStack(alignment: .leading, spacing: Space.small) {
@@ -187,7 +193,7 @@ struct RecapTopic: View {
             ForEach(topic.agreed, id: \.self) { RecapPoint(status: .agreed, text: $0) }
             ForEach(topic.contested, id: \.self) { RecapPoint(status: .contested, text: $0) }
             ForEach(topic.open, id: \.self) { RecapPoint(status: .unresolved, text: $0) }
-            ForEach(topic.gaps, id: \.self) { RecapPoint(status: .notExplored, text: "Not explored: \($0)") }
+            ForEach(topic.gaps, id: \.self) { RecapPoint(status: .notExplored, text: language.text(.notExploredItem, $0)) }
         }
         .padding(.vertical, 4)
     }
@@ -196,9 +202,10 @@ struct RecapTopic: View {
 struct RecapPoint: View {
     var status: ClaimStatus
     var text: String
+    @Environment(\.sessionLanguage) private var language
     var body: some View {
         HStack(alignment: .firstTextBaseline, spacing: Space.small) {
-            Image(systemName: status.symbol).foregroundStyle(status.color).font(.caption).accessibilityLabel(status.title)
+            Image(systemName: status.symbol).foregroundStyle(status.color).font(.caption).accessibilityLabel(status.title(in: language))
             Text(text).font(.footnote)
         }
     }
@@ -219,8 +226,8 @@ struct ReadOnlyMapView: View {
         let notes = session.notes.byNode(map)
         let cards = session.cards.byNode(map)
         if map.nodes.isEmpty {
-            ContentUnavailableView("No map", systemImage: "point.3.connected.trianglepath.dotted",
-                                   description: Text("This chat was too short to map."))
+            ContentUnavailableView(session.language[.noMap], systemImage: "point.3.connected.trianglepath.dotted",
+                                   description: Text(session.language[.tooShortToMap]))
         } else {
             ZStack(alignment: .bottom) {
                 MapCanvas(map: map, collapsed: collapsed, flagged: Set(notes.keys), withCards: Set(cards.keys), selected: $selected, zoom: $zoom, fitRequest: fitRequest,
@@ -231,7 +238,7 @@ struct ReadOnlyMapView: View {
                 if let id = selected, let n = map.node(id) {
                     VStack(alignment: .leading, spacing: Space.small) {
                         HStack(alignment: .firstTextBaseline) {
-                            Text(n.label).font(.headline)
+                            Text(session.language.shown(n.label)).font(.headline)
                             Spacer(minLength: Space.medium)
                             Button { selected = nil } label: {
                                 Label("Close", systemImage: "xmark").labelStyle(.iconOnly)
@@ -247,7 +254,7 @@ struct ReadOnlyMapView: View {
                             Button { openCard = card } label: { PhoneCardView(card: card) }.buttonStyle(.pressable)
                         }
                         ForEach(notes[id] ?? []) { note in
-                            ReasoningNoteView(note: note, name: session.displayName) { session.dismissNote(note.id) }
+                            ReasoningNoteView(note: note, name: session.shownName) { session.dismissNote(note.id) }
                         }
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -266,7 +273,7 @@ struct ReadOnlyMapView: View {
                     .padding(Space.large)
                 }
             }
-            .sheet(item: $openCard) { CardDetailView(card: $0) }
+            .sheet(item: $openCard) { CardDetailView(card: $0).environment(\.sessionLanguage, session.language) }
             .onAppear { if let first = map.topics.min(by: { ($0.firstLine > 0 ? $0.firstLine : .max) < ($1.firstLine > 0 ? $1.firstLine : .max) }) { expanded.insert(first.id) } }
         }
     }
@@ -287,19 +294,19 @@ struct CardsListView: View {
         ScrollView {
             LazyVStack(spacing: Space.medium) {
                 let items = StackItem.merged(session.cards, session.notes.filter { !$0.dismissed }).reversed()
-                if items.isEmpty { Text("No cards in this chat.").foregroundStyle(.secondary).padding(.top, 40) }
+                if items.isEmpty { Text(session.language[.noCardsInChat]).foregroundStyle(.secondary).padding(.top, 40) }
                 ForEach(Array(items)) { item in
                     switch item {
                     case .card(let c): Button { open = c } label: { PhoneCardView(card: c) }.buttonStyle(.pressable)
                     case .note(let note):
-                        ReasoningNoteView(note: note, name: session.displayName) { session.dismissNote(note.id) }
+                        ReasoningNoteView(note: note, name: session.shownName) { session.dismissNote(note.id) }
                     }
                 }
             }
             .padding(Space.large)
         }
         .background(Color(.systemGroupedBackground))
-        .sheet(item: $open) { CardDetailView(card: $0) }
+        .sheet(item: $open) { CardDetailView(card: $0).environment(\.sessionLanguage, session.language) }
     }
 }
 
@@ -313,7 +320,7 @@ struct TranscriptView: View {
             VStack(alignment: .leading, spacing: 2) {
                 HStack(spacing: Space.small) {
                     if let sp = line.speaker {
-                        Button(session.displayName(sp)) { renaming = sp; name = session.displayName(sp) }
+                        Button(session.shownName(sp)) { renaming = sp; name = session.shownName(sp) }
                             .font(.caption.weight(.semibold))
                             .buttonStyle(.borderless)
                             .foregroundStyle(Color.speaker(sp))

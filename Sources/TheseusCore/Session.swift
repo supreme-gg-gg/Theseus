@@ -617,8 +617,11 @@ final class Session: ObservableObject {
         return "L\(l.n) [\(ts)]\(l.ask ? " (asked Theseus)" : "")\(who) \(l.text)"
     }
 
-    /// The name shown and sent to the model for a detected speaker.
+    /// The name sent to the model for a detected speaker, and written in run reports.
     func displayName(_ speaker: String) -> String { meta.speakerNames?[speaker] ?? speaker }
+
+    /// The name the apps show: the same, with an unnamed "Speaker 2" in the session's language.
+    func shownName(_ speaker: String) -> String { language.speakerName(speaker, names: meta.speakerNames) }
 
     /// Names a detected speaker everywhere: past lines, prompts from now on, the transcript panel.
     func nameSpeaker(_ speaker: String, as name: String) {

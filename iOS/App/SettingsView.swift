@@ -73,7 +73,7 @@ struct SettingsView: View {
 
                 Section {
                     Picker("Language", selection: $language) {
-                        ForEach(SessionLanguage.tested) { Text($0.name).tag($0.id) }
+                        ForEach(SessionLanguage.tested) { Text($0.listName).tag($0.id) }
                     }
                 } header: {
                     Text("Speech")

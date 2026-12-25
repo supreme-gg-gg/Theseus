@@ -320,6 +320,7 @@ struct MapNodeView: View {
     var hasCard = false
     let canCollapse: Bool
     let toggle: () -> Void
+    @Environment(\.sessionLanguage) private var language
 
     #if os(macOS)
     private static let labelFont = Font.body, subFont = Font.subheadline, hitWidth: CGFloat = 32
@@ -334,7 +335,7 @@ struct MapNodeView: View {
         HStack(spacing: Space.small) {
             RoundedRectangle(cornerRadius: 2).fill(tint).frame(width: 4)
             VStack(alignment: .leading, spacing: 1) {
-                Text(node.label)
+                Text(language.shown(node.label))
                     .font(node.type == .root || node.type == .thread ? Self.labelFont.weight(.semibold) : Self.labelFont)
                     .lineLimit(2)
                     .fixedSize(horizontal: false, vertical: true)
@@ -375,7 +376,7 @@ struct MapNodeView: View {
         )
         .opacity(node.drift == .offTrack || notYet ? 0.55 : 1)
         .shadow(color: isCurrent ? Color.accentColor.opacity(0.45) : .clear, radius: 7)
-        .help(node.summary.isEmpty ? node.label : node.summary)
+        .help(node.summary.isEmpty ? language.shown(node.label) : node.summary)
         .contentShape(Rectangle())
     }
 
@@ -384,36 +385,24 @@ struct MapNodeView: View {
         // expand it (or click it) for the claims.
         if hiddenCount > 0, node.type == .thread, !isCurrent {
             var parts: [String] = []
-            switch node.status {
-            case "agreed": parts.append("Agreed")
-            case "contested": parts.append("Contested")
-            case "open": parts.append("Unresolved")
-            default: break
-            }
-            if hiddenGaps > 0 { parts.append(hiddenGaps == 1 ? "1 gap" : "\(hiddenGaps) gaps") }
+            if let status = ClaimStatus(node.status) { parts.append(status.title(in: language)) }
+            if hiddenGaps > 0 { parts.append(language.count(hiddenGaps, .gap, .gaps)) }
             if !node.summary.isEmpty { parts.append(node.summary) }
             if !parts.isEmpty { return parts.joined(separator: " · ") }
         }
-        if isCurrent { return "Discussing now" }
-        if notYet { return "Not discussed yet" }
-        if let st = node.status {
-            switch st {
-            case "agreed": return "Agreed"
-            case "contested": return "Contested"
-            case "open": return "Unresolved"
-            default: break
-            }
-        }
+        if isCurrent { return language[.discussingNow] }
+        if notYet { return language[.notDiscussedYet] }
+        if let status = ClaimStatus(node.status) { return status.title(in: language) }
         switch node.drift {
-        case .offTrack: return "Off track"
-        case .tangent: return "Tangent"
+        case .offTrack: return language[.offTrack]
+        case .tangent: return language[.tangent]
         case .onTrack: break
         }
         switch node.type {
-        case .pro: return "For"
-        case .con: return "Against"
-        case .question: return "Open question"
-        case .gap: return "Not raised yet"
+        case .pro: return language[.forSide]
+        case .con: return language[.against]
+        case .question: return language[.openQuestion]
+        case .gap: return language[.notRaisedYet]
         default: return nil
         }
     }
@@ -439,14 +428,15 @@ struct EvidenceBadge: View {
     let status: EvidenceStatus
     /// A card about this point with no verdict of its own: a figure, or the answer to a question.
     var hasCard = false
+    @Environment(\.sessionLanguage) private var language
     var body: some View {
         switch status {
-        case .none where hasCard, .unverified where hasCard: badge("doc.text.magnifyingglass", .secondary, "There is a card about this")
+        case .none where hasCard, .unverified where hasCard: badge("doc.text.magnifyingglass", .secondary, language[.cardAboutThis])
         case .none: EmptyView()
-        case .unverified: badge("questionmark.circle.fill", .yellow, "Factual claim, not checked yet")
-        case .supported: badge("checkmark.circle.fill", .green, "Supported by evidence")
-        case .disputed: badge("xmark.circle.fill", .red, "Disputed by evidence")
-        case .mixed: badge("plusminus.circle.fill", .orange, "Mixed evidence")
+        case .unverified: badge("questionmark.circle.fill", .yellow, language[.claimNotChecked])
+        case .supported: badge("checkmark.circle.fill", .green, language[.supportedByEvidence])
+        case .disputed: badge("xmark.circle.fill", .red, language[.disputedByEvidence])
+        case .mixed: badge("plusminus.circle.fill", .orange, language[.mixedEvidence])
         }
     }
 

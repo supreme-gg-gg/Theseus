@@ -421,10 +421,11 @@ final class PhoneModel: ObservableObject {
         if UIApplication.shared.applicationState == .active {
             UIImpactFeedbackGenerator(style: .light).impactOccurred()
         } else {
+            let l = live?.language ?? .english   // the card's own words are in the chat's language, so the note about it is too
             for c in new {
                 let content = UNMutableNotificationContent()
-                content.title = c.confidence == .low && c.unsearched != true ? "Unverified: \(c.headline)" : c.headline
-                content.body = c.detail
+                content.title = c.confidence == .low && c.unsearched != true ? l.text(.unverifiedCard, l.shown(c.headline)) : l.shown(c.headline)
+                content.body = l.shown(c.detail)
                 UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: c.id, content: content, trigger: nil))
             }
         }

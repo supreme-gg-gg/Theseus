@@ -51,7 +51,7 @@ On the Mac, change it at any time in the menu beside **Cards**. On the iPhone, i
 
 ## Language
 
-A session is held in one language: English, or Chinese (Mandarin), which is new and still being tested. Theseus transcribes in that language and writes its cards, map, notes and recap in it. Menus and settings stay in English.
+A session is held in one language: English, or Chinese (Mandarin), which is experimental: it works on test recordings and has not yet been tried in enough real conversations, so the language list marks it "experimental". Theseus transcribes in that language and writes its cards, map, notes and recap in it. Their labels are in that language too (a card's kind and verdict, where a point stands on the map, the headings of the recap), so a Chinese session reads in Chinese throughout. The app around it stays in English: menus, toolbars, Settings, the status line and the hints on how to use it.
 
 - **Choose it before you start.** Settings has the language of new sessions on both apps. On the Mac, **Session → Language** also sets it for the open session until someone speaks. After that the session keeps its language, also when you continue it later.
 - **One language at a time.** Theseus doesn't follow a conversation that switches between languages. English terms and names inside Chinese sentences are fine: the recognizer often misspells them, and Theseus works out the term from what is being said when that is clear, and leaves it alone when it isn't.
@@ -273,6 +273,6 @@ Theseus uses your own Claude API key. Checking a claim on Claude Opus 5.5 is mos
 
 - **Speaker labels are approximate**, and speech recognition can mishear names and numbers.
 - **A verdict is the model's judgement.** Each card's links come from that card's own web search, but Theseus doesn't check that a page says what the card says. Open the sources for anything that matters.
-- **English, and Chinese (Mandarin) as a first test.** See [Language](#language) for what differs in Chinese.
+- **English, and Chinese (Mandarin), which is experimental.** See [Language](#language) for what differs in Chinese.
 
 The full list is in the [design notes](design.md#known-limitations).

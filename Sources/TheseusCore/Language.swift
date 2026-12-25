@@ -22,14 +22,19 @@ struct SessionLanguage: Identifiable, Hashable, Sendable {
     var doubtPhrases = false
     /// "Numbers don't add up" notes, which the code double-checks against number words that sound alike.
     var sumNotes = false
+    /// Offered, but not yet tried in enough real conversations: the apps say so where the language is chosen.
+    var experimental = false
 
     static let english = SessionLanguage(id: "en", name: "English", recognizer: "en-US", writtenAs: nil,
                                          wakePhrase: true, doubtPhrases: true, sumNotes: true)
     static let chinese = SessionLanguage(id: "zh-Hans", name: "Chinese (Mandarin)", recognizer: "zh-CN",
-                                         writtenAs: "Simplified Chinese (Mandarin)")
+                                         writtenAs: "Simplified Chinese (Mandarin)", experimental: true)
 
     /// The languages offered in the apps: only ones that were tested end to end.
     static let tested: [SessionLanguage] = [.english, .chinese]
+
+    /// The name where the language is chosen: "Chinese (Mandarin), experimental".
+    var listName: String { experimental ? "\(name), experimental" : name }
 
     var locale: Locale { Locale(identifier: recognizer) }
 

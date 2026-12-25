@@ -13,14 +13,8 @@ import Foundation
 enum ReasoningKind: String, Codable, CaseIterable {
     case fallacy, hiddenPremise = "hidden_premise", contradiction, arithmetic
 
-    var title: String {
-        switch self {
-        case .fallacy: return "Doesn't follow"
-        case .hiddenPremise: return "Unstated assumption"
-        case .contradiction: return "Conflicts with earlier"
-        case .arithmetic: return "Numbers don't add up"
-        }
-    }
+    /// In English, for run reports. The apps show `title(in:)`, in the session's language (SessionText.swift).
+    var title: String { title(in: .english) }
 }
 
 struct ReasoningNote: Codable, Identifiable, Hashable {
@@ -47,10 +41,9 @@ struct ReasoningNote: Codable, Identifiable, Hashable {
     var faded: Bool = false
     var latency: Double? = nil
 
-    static let label = "Reasoning"
     static let symbol = "exclamationmark.bubble"
-    /// "Reasoning · False dilemma"
-    var kicker: String { "\(Self.label) · \(fallacy ?? kind.title)" }
+    /// "Reasoning · False dilemma", in English. The apps show `kicker(in:)`.
+    var kicker: String { kicker(in: .english) }
 }
 
 extension Array where Element == ReasoningNote {

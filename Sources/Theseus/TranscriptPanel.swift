@@ -17,7 +17,7 @@ struct TranscriptPanel: View {
                     LazyVStack(alignment: .leading, spacing: Space.small) {
                         ForEach(session.lines) { line in
                             LineRow(line: line, start: session.meta.createdAt,
-                                    speaker: line.speaker.map { session.displayName($0) }, speakerID: line.speaker,
+                                    speaker: line.speaker.map { session.shownName($0) }, speakerID: line.speaker,
                                     rename: line.speaker.map { raw in { session.nameSpeaker(raw, as: $0) } })
                                 .id(line.n)
                         }
@@ -178,7 +178,7 @@ struct SettingsView: View {
             }
             Section("Language") {
                 Picker("New sessions are in", selection: $language) {
-                    ForEach(SessionLanguage.tested) { Text($0.name).tag($0.id) }
+                    ForEach(SessionLanguage.tested) { Text($0.listName).tag($0.id) }
                 }
                 Text("Theseus transcribes the session in this language and writes its cards and map in it. A session is in one language and keeps the one it started in. The speech model for a language downloads the first time. “Hey Theseus” works in English only: in other languages, hold ⌃⌥Space or type.")
                     .font(.caption).foregroundStyle(.secondary)

@@ -221,6 +221,8 @@ A language is data, not code. `SessionLanguage.tested` in `Language.swift` has o
 - **The recognizer's locale.** Apple's on-device recognizer listens in it, and its model downloads the first time.
 - **What Claude writes in.** The prompts stay in English. For any other language `Prompts.inLanguage` adds one paragraph to each system prompt: write what people read in that language, keep ids and fixed values as they are, read a length in words as about the same reading length, and watch for the same kinds of mishearing. English prompts are sent exactly as before.
 - **Words of another language.** People drop English terms and names into Chinese speech. The recognizer listens for one language, so they arrive spelled by sound ("Qbernete", "ChatGPE"), in characters that sound alike, or not at all. The same paragraph tells the models to restore a term only when the talk around it makes clear which it is, and to build nothing on a word they can't identify. Apple's recognizer takes no vocabulary: contextual strings change nothing in what it writes (tested with 29 terms), and the dictation recognizer, which does take a custom language model, hears Chinese far worse.
+- **The wording on the session's content.** A card's kind and verdict, the tags on the map, the topic list and the headings of the recap are shown in the session's language, not the system's. Every such string is a case of `SessionText` (`SessionText.swift`), with its English there and one table per other language in `SessionText.wording`; a string a table leaves out is shown in English. Views read the language from the environment (`\.sessionLanguage`, set where a session's content begins) and ask it for the wording: `language[.agreed]`, `language.text(.sources, 3)`. Only what is drawn changes. What is saved and what the models are told stay in English (a card's `kind`, the map's "Discussion" root, the "No reliable answer found" card, "Speaker 2"), and `SessionLanguage.shown` swaps the words in on screen, so the engine reads a session the same whatever its language. Menus, toolbars, Settings, the status line and how-to hints are not session content and stay in English.
+- **`experimental`**, for a language that works on test recordings and hasn't been tried in enough real conversations. The pickers then list it as "Chinese (Mandarin), experimental".
 - **Three extras that only English has**, as flags: "Hey Theseus" (`wakePhrase`), the phrases of doubt that bring a check forward (`doubtPhrases`), and the "numbers don't add up" notes (`sumNotes`). A new language starts with all three off. Ask works by key, button or typing in every language.
 
 Everything else goes by the script the text is written in, with no list of languages:
@@ -234,7 +236,7 @@ Everything else goes by the script the text is written in, with no list of langu
 | Quotes in notes | `ReasoningRules.words` | Character by character where there are no spaces, with Traditional folded to Simplified and full-width forms to half-width. |
 | Long results | `Transcriber.longResult` | In English the recognizer finalizes sentence by sentence. In Chinese it hands over 15 to 20 seconds at once, with few full stops and often two speakers. A result of 10 s or more is cut at its pauses and becomes one line for each speaker's turn, straight away. |
 
-**To add a language**, add its entry and test it. None of this needs new code unless a test shows a rule above is wrong for it.
+**To add a language**, add its entry and its table of wording, and test it. None of this needs new code unless a test shows a rule above is wrong for it.
 
 1. Write a made-up discussion in it, like `samples/sample-discussion-zh.txt`: checkable claims (one of them false), a tangent, two `[ask]` questions and speaker names.
 2. Read it aloud and see what the recognizer makes of it (free). The first run downloads the model.
@@ -247,7 +249,7 @@ Everything else goes by the script the text is written in, with no list of langu
 4. Run the audio through the app's live path and look at the frames: `open "$(tools/build-label.sh path)" --args --env-file "$PWD/.env" --library <dir> --input-file <wav> --record-frames <dir> -sessionLanguage zh-Hans --listen` (`--listen` last, or the app opens no window). On the phone: `IOS_ARGS="-sessionLanguage zh-Hans" make test-ios FILE=samples/sample-discussion-zh.txt`.
 5. Read-aloud speech is far cleaner than talk in a room, and the Mac's voices say English words inside another language their own way. Before the language is offered, someone who speaks it records a real conversation and reads the cards.
 
-**Not in other languages yet:** podcast mode's Suggest Edits and Chapters (they transcribe the recording in English), and a few words the engine writes itself (a card's kind and verdict, "No reliable answer found", "Earlier topics").
+**Not in other languages yet:** podcast mode's Suggest Edits and Chapters (they transcribe the recording in English). A session's automatic title ("Discussion 2026-12-25…", until the map has a central question) and the session lists stay in English, like the rest of the app around a session.
 
 ## How it works
 
@@ -285,6 +287,7 @@ The map and card design is in [docs/design.md](docs/design.md).
 | `ClaudeClient.swift` | Claude HTTP client: search, cards, JSON output, caching, retries, credentials. |
 | `Transcriber.swift` | Mic and audio files through SpeechAnalyzer, one recognizer per mic channel, utterance and sentence splitting, audio replay. |
 | `Language.swift` | The languages a session can be held in (`SessionLanguage`), and the rules that count, cut and join text in any script. |
+| `SessionText.swift` | The fixed wording on a session's content (card kinds, verdicts, map tags, recap headings), in English and in each other language. |
 | `Speakers.swift` | On-device speaker labels for a shared mic (FluidAudio Sortformer). |
 | `CLI.swift`, `MapScore.swift` | `replay`, `transcribe`, `episode`, `suggest-edits`, `chapters` and `score` commands. |
 | `Recap.swift` | Session list entries and the recap. |

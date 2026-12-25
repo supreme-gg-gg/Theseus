@@ -4,6 +4,7 @@ import SwiftUI
 /// Same content and wording as the Mac's card (`CardView`), laid out for the phone.
 struct PhoneCardView: View {
     var card: Card
+    @Environment(\.sessionLanguage) private var language
 
     var body: some View {
         VStack(alignment: .leading, spacing: Space.small) {
@@ -11,12 +12,12 @@ struct PhoneCardView: View {
             if let q = card.question {
                 Text("“\(q)”").font(.caption).foregroundStyle(.secondary).lineLimit(2)
             }
-            Text(card.headline).font(.headline).fixedSize(horizontal: false, vertical: true)
+            Text(language.shown(card.headline)).font(.headline).fixedSize(horizontal: false, vertical: true)
             if !card.detail.isEmpty {
-                Text(card.detail).font(.subheadline).foregroundStyle(.secondary).lineLimit(4)
+                Text(language.shown(card.detail)).font(.subheadline).foregroundStyle(.secondary).lineLimit(4)
             }
             TrustLabel(card: card)
-            if let about = card.reLine {
+            if let about = card.reLine(in: language) {
                 Text(about).font(.caption).foregroundStyle(.secondary).lineLimit(2)
             }
             if let s = card.sources.first {
@@ -36,6 +37,7 @@ struct CardDetailView: View {
     /// Hides the card from the live chat; nil after the chat.
     var hide: ((String) -> Void)? = nil
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.sessionLanguage) private var language
 
     var body: some View {
         NavigationStack {
@@ -46,17 +48,17 @@ struct CardDetailView: View {
                         if let q = card.question {
                             Text("“\(q)”").font(.subheadline).foregroundStyle(.secondary)
                         }
-                        Text(card.headline).font(.title3.weight(.semibold))
-                        Text(card.detail).font(.body)
+                        Text(language.shown(card.headline)).font(.title3.weight(.semibold))
+                        Text(language.shown(card.detail)).font(.body)
                         TrustLabel(card: card)
-                        if let about = card.reLine {
+                        if let about = card.reLine(in: language) {
                             Text(about).font(.footnote).foregroundStyle(.secondary)
                         }
                     }
                     .padding(.vertical, 4)
                 }
                 if !card.sources.isEmpty {
-                    Section("Sources") {
+                    Section(language[.sourcesHeading]) {
                         ForEach(card.sources, id: \.url) { s in
                             if let url = URL(string: s.url) {
                                 Link(destination: url) {
@@ -70,8 +72,8 @@ struct CardDetailView: View {
                     }
                 }
                 Section {
-                    if card.unsearched != true { LabeledContent("Confidence", value: card.confidence.rawValue.capitalized) }
-                    LabeledContent("Time", value: card.createdAt.formatted(date: .omitted, time: .shortened))
+                    if card.unsearched != true { LabeledContent(language[.confidence], value: card.confidence.title(in: language)) }
+                    LabeledContent(language[.time], value: card.createdAt.formatted(date: .omitted, time: .shortened))
                 }
             }
             .navigationBarTitleDisplayMode(.inline)

@@ -25,16 +25,8 @@ struct TranscriptLine: Codable, Identifiable, Hashable {
 enum CardKind: String, Codable, CaseIterable {
     case factCheck = "fact_check", data, research, news, definition, answer
 
-    var title: String {
-        switch self {
-        case .factCheck: return "Fact check"
-        case .data: return "Data"
-        case .research: return "Research"
-        case .news: return "News"
-        case .definition: return "Definition"
-        case .answer: return "Answer"
-        }
-    }
+    /// In English, for run reports. The apps show `title(in:)`, in the session's language (SessionText.swift).
+    var title: String { title(in: .english) }
     var symbol: String {
         switch self {
         case .factCheck: return "checkmark.seal"
@@ -50,16 +42,8 @@ enum CardKind: String, Codable, CaseIterable {
 enum Verdict: String, Codable, CaseIterable {
     case supported, disputed, mixed, unclear, na = "n/a"
 
-    /// The word shown on a card; "" for n/a (definitions, plain data, news).
-    var label: String {
-        switch self {
-        case .supported: return "Supported"
-        case .disputed: return "Disputed"
-        case .mixed: return "Mixed"
-        case .unclear: return "Unclear"
-        case .na: return ""
-        }
-    }
+    /// The word shown on a card, in English; "" for n/a (definitions, plain data, news). The apps show `label(in:)`.
+    var label: String { label(in: .english) }
 }
 
 enum Confidence: String, Codable, CaseIterable { case high, medium, low }
@@ -96,12 +80,6 @@ struct Card: Codable, Identifiable, Hashable {
     /// What it checked is the claim of its map node, so its verdict is the node's badge. nil or false: it is only about the node.
     var checksNode: Bool? = nil
 
-    /// The card's header word on both apps: "You asked" for an answer, otherwise its kind.
-    var originLabel: String { origin == .direct ? "You asked" : kind.title }
-    /// Shown on low-confidence cards (only answers to questions can be low confidence).
-    static let unverifiedNote = "Couldn't verify: treat with care"
-    /// Shown instead when it was general knowledge and nothing was looked up.
-    static let unsearchedNote = "Answered without a web search"
 }
 
 extension Array where Element == Card {

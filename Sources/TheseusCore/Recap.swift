@@ -130,6 +130,8 @@ struct Recap {
     var checked: [Checked]
     /// Reasoning notes nobody dismissed, in the order they came up.
     var notes: [ReasoningNote] = []
+    /// The session's language: the recap's own words (headings, counts, where a point stands) are in it.
+    var language: SessionLanguage = .english
 
     /// Every topic, nested ones too, without mere headings.
     var allTopics: [Topic] { topics.flatMap { [$0] + $0.subtopics }.filter { !$0.isHeading } }
@@ -138,22 +140,25 @@ struct Recap {
 
     /// The header line under the title on both apps: "12 min · 3 topics · 4 checked".
     var stats: String {
-        let n = allTopics.count
-        return "\(max(1, Int(minutes.rounded()))) min · \(n) topic\(n == 1 ? "" : "s") · \(checked.count) checked"
+        let l = language
+        return [l.text(.minutes, max(1, Int(minutes.rounded()))), l.count(allTopics.count, .topic, .topics),
+                l.text(.checkedCount, checked.count)].joined(separator: " · ")
     }
 
     /// What is left to pick up next time, or nil when everything was settled and explored.
     var followUp: String? {
         let gaps = allTopics.reduce(0) { $0 + $1.gaps.count }
+        let l = language
         var parts: [String] = []
-        if unsettledCount > 0 { parts.append(unsettledCount == 1 ? "1 point is still unsettled" : "\(unsettledCount) points are still unsettled") }
-        if gaps > 0 { parts.append(gaps == 1 ? "1 question nobody explored" : "\(gaps) questions nobody explored") }
-        return parts.isEmpty ? nil : parts.joined(separator: ", ") + ": worth picking up next time."
+        if unsettledCount > 0 { parts.append(l.count(unsettledCount, .pointUnsettled, .pointsUnsettled)) }
+        if gaps > 0 { parts.append(l.count(gaps, .questionUnexplored, .questionsUnexplored)) }
+        return parts.isEmpty ? nil : parts.joined(separator: l[.comma]) + l[.worthPickingUp]
     }
 
     static func make(meta: SessionMeta, lines: [TranscriptLine], cards: [Card], notes: [ReasoningNote] = [],
                      map: ArgumentMap) -> Recap {
         let summary = SessionSummary.make(meta: meta, lines: lines, cards: cards, map: map, dir: URL(fileURLWithPath: "/"))
+        let language = SessionLanguage.saved(meta.language)
         var topics: [Topic] = []
         // Cards saved before they recorded their line: the last line said before the card appeared.
         let lineOfCard: [String: Int] = Dictionary(cards.compactMap { c in
@@ -179,7 +184,7 @@ struct Recap {
                 }
             }
             let checked = ids.reduce(0) { $0 + (cardsByNode[$1]?.count ?? 0) }
-            return Topic(id: t.id, label: t.label, summary: t.summary, firstLine: firstLine, drift: t.drift,
+            return Topic(id: t.id, label: language.shown(t.label), summary: t.summary, firstLine: firstLine, drift: t.drift,
                          agreed: agreed, contested: contested, open: open, gaps: gaps, checked: checked)
         }
         for t in map.topics {
@@ -198,38 +203,39 @@ struct Recap {
         return Recap(title: summary.displayTitle, date: meta.createdAt, minutes: summary.minutes,
                      centralQuestion: map.centralQuestion, topics: topics,
                      notDiscussed: map.undiscussedTopics.map(\.label), checked: checked,
-                     notes: notes.filter { !$0.dismissed }.sorted { $0.line < $1.line })
+                     notes: notes.filter { !$0.dismissed }.sorted { $0.line < $1.line }, language: language)
     }
-
-    static let notesTitle = "Reasoning to revisit"
 
     /// Plain Markdown, for copying into notes or show notes.
     var markdown: String {
         let df = DateFormatter(); df.dateStyle = .medium; df.timeStyle = .short
-        var md = "# \(title)\n\n\(df.string(from: date)) · \(Int(minutes.rounded())) min\n\n"
-        if !centralQuestion.isEmpty && centralQuestion != title { md += "**Central question:** \(centralQuestion)\n\n" }
-        md += "## Topics\n\n"
+        let l = language
+        // "**Central question:** …": a space after the bold part where the language's colon doesn't bring its own.
+        func bold(_ t: SessionText) -> String { "**\(l[t])**" + (l[.colon].hasSuffix(" ") ? " " : "") }
+        func list(_ t: SessionText, _ items: [String]) -> String {
+            items.isEmpty ? "" : "- " + l[t] + l[.colon] + items.joined(separator: l[.semicolon]) + "\n"
+        }
+        var md = "# \(title)\n\n\(df.string(from: date)) · \(l.text(.minutes, Int(minutes.rounded())))\n\n"
+        if !centralQuestion.isEmpty && centralQuestion != title { md += "\(bold(.centralQuestion))\(centralQuestion)\n\n" }
+        md += "## \(l[.topicsHeading])\n\n"
         for (t, mark) in topics.flatMap({ t in [(t, "###")] + t.subtopics.map { ($0, "####") } }) {
-            md += "\(mark) \(t.label)\(t.drift == .onTrack ? "" : " (\(t.drift == .tangent ? "tangent" : "off track"))")\n\n"
+            md += "\(mark) \(t.label)\(t.drift == .onTrack ? "" : l.text(.inBrackets, l[t.drift == .tangent ? .tangentLower : .offTrackLower]))\n\n"
             if !t.summary.isEmpty { md += "\(t.summary)\n\n" }
-            if !t.agreed.isEmpty { md += "- Agreed: " + t.agreed.joined(separator: "; ") + "\n" }
-            if !t.contested.isEmpty { md += "- Contested: " + t.contested.joined(separator: "; ") + "\n" }
-            if !t.open.isEmpty { md += "- Unresolved: " + t.open.joined(separator: "; ") + "\n" }
-            if !t.gaps.isEmpty { md += "- Not explored: " + t.gaps.joined(separator: "; ") + "\n" }
+            md += list(.agreed, t.agreed) + list(.contested, t.contested) + list(.unresolved, t.open) + list(.notExplored, t.gaps)
             md += "\n"
         }
-        if !notDiscussed.isEmpty { md += "**Planned but not discussed:** " + notDiscussed.joined(separator: "; ") + "\n\n" }
+        if !notDiscussed.isEmpty { md += bold(.plannedNotDiscussedLower) + notDiscussed.joined(separator: l[.semicolon]) + "\n\n" }
         if !checked.isEmpty {
-            md += "## Checked\n\n"
+            md += "## \(l[.checkedHeading])\n\n"
             for c in checked {
-                md += "- **\(c.headline)** (\(c.verdict.rawValue))\(c.line.map { " · L\($0)" } ?? "")"
-                if let u = c.url { md += " · [source](\(u))" }
+                md += "- **\(c.headline)**\(l.text(.inBrackets, c.verdict.word(in: l)))\(c.line.map { " · L\($0)" } ?? "")"
+                if let u = c.url { md += " · [\(l[.sourceLink])](\(u))" }
                 md += "\n"
             }
         }
         if !notes.isEmpty {
-            md += "\n## \(Self.notesTitle)\n\n"
-            for n in notes { md += "- **\(n.headline)** · L\(n.line): “\(n.quote)”. \(n.detail)\n" }
+            md += "\n## \(l[.reasoningToRevisit])\n\n"
+            for n in notes { md += "- **\(n.headline)** · L\(n.line)\(l[.colon])“\(n.quote)”\(l[.afterQuote])\(n.detail)\n" }
         }
         return md
     }
