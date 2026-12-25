@@ -239,6 +239,27 @@ final class ProjectFilingTests: SessionTestCase {
         XCTAssertEqual(pages[0].stands, ["Ana is for caps."])
     }
 
+    func testEvidenceIsUnderItsThemeAndTheRestIsNotLost() async throws {
+        func give(_ session: String, _ cards: [(String, String?, Bool)]) {
+            let dir = library.appendingPathComponent(index.entries.first { $0.session == session }!.folder)
+            Files.writeJSON(cards.enumerated().map { i, c in
+                Card(id: "card-\(i)", createdAt: Date(timeIntervalSince1970: 1_780_000_000 + Double(i)), origin: .proactive, kind: .factCheck, about: "", headline: c.0,
+                     detail: "", verdict: .supported, confidence: .high, sources: c.2 ? [CardSource(title: "Study", url: "https://example.org", fromSearch: true)] : [], mapNodeId: c.1)
+            }, to: dir.appendingPathComponent("cards.json"))
+        }
+        func shown() -> [[String]] { ProjectEvidence(project, pages: pages, index: index, library: library).groups.map { [$0.name] + $0.cards.map { "\($0.session) \($0.card.headline)" } } }
+        give("one", [("Caps and sales", "n1", true), ("No source", "n1", false)])
+        give("three", [("Geese", nil, true), ("Streets", "n1", true)])
+        XCTAssertEqual(shown(), [["Checked So Far", "Ep 1 Caps and sales", "Ep 3 Geese", "Ep 3 Streets"]], "without themes")
+
+        try await fileTwo(subjects: [subject(round, "N1", sell, "A1")])
+        XCTAssertEqual(shown(), [["Rent caps", "Ep 1 Caps and sales"], ["Outside the Themes", "Ep 3 Geese", "Ep 3 Streets"]])
+        project.remember("three", topic: "t-rent", false)
+        XCTAssertEqual(shown().last, ["Outside the Themes", "Ep 3 Geese"], "not what was said to be forgotten")
+        project.remember("three", false)
+        XCTAssertEqual(shown().count, 1)
+    }
+
     func testWhatIsKeptOutIsNotShownAndComesBackForFree() async throws {
         try await fileTwo(subjects: [subject(round, "N1", sell, "A1")])
         let calls = claude.calls.count
