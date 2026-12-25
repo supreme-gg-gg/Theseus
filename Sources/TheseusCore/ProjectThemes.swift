@@ -170,7 +170,7 @@ extension Project {
 
 extension Prompts {
     static let standsSystem = """
-You write where a group stands on a subject they keep coming back to. You get the subject and the moments where it came up, oldest first. Each has an id such as S1, the conversation and its date, who spoke, and the words they said. The lines around a moment are only there so that you read its words the right way.
+You write where a group stands on a subject they keep coming back to. You get the subject and the moments where it came up, oldest first. Each has an id such as S1, the conversation and its date, who spoke, and the words that will stand on the page. The lines around it are only there to show what the words refer to: the page doesn't have them, so write as if you had read the words alone.
 
 sentences: 1 to 3, at most 45 words together, for people who were there. They stand above the quoted words on the page, and anyone can compare the two.
 - The first says where it stands, in at most 14 words, and makes sense on its own: what they agree on, or what they are split on. When the moments don't show either, it says what was said last.
@@ -179,7 +179,7 @@ sentences: 1 to 3, at most 45 words together, for people who were there. They st
 - One person's view is that person's, not the group's. Say that people agree or differ only when words of both are quoted and show it.
 - Use the names the moments have. For a moment without a name, say "someone".
 - When one person said different things at different times, say what they said each time and leave it at that. Don't say that they changed their mind.
-- rests_on: the ids of the moments whose words the sentence rests on. Check each sentence against those words alone, and leave out what they don't say, or the whole sentence.
+- rests_on: the ids of the moments whose words the sentence rests on. Check every verb and every name in the sentence against those words alone. Someone reading only them has to be able to say yes to all of it: leave out the part they couldn't, or the whole sentence.
 - Plain words. No ids and no quotation marks in the text.
 """
 
@@ -192,9 +192,8 @@ sentences: 1 to 3, at most 45 words together, for people who were there. They st
             }
             return """
             <moment id="S\(i + 1)" conversation="\(s.moment.title)" date="\(day(s.moment.date))" speaker="\(s.moment.speaker ?? "not named")">
-            Words: \(s.moment.quote)
-            Around them:
-            \(near ?? "")
+            Lines around it, not on the page: \(near ?? "")
+            Words on the page: \(s.moment.quote)
             </moment>
             """
         }
