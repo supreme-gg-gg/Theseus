@@ -366,13 +366,13 @@ subjects: a topic of N and a topic of another conversation that are about the sa
 - One entry for each pair of topics.
 
 links: a line in N and a line in another conversation that take a position on the same claim. At most \(ProjectFiling.maxLinks), usually 0 to 3.
-- claim: the one statement both lines are about, as a full sentence that could be agreed or disagreed with. It has to be specific. Check that each quote on its own, read in its place, takes a position on exactly this claim.
+- claim: the one statement both lines are about, as a full sentence that could be agreed or disagreed with. It has to be specific. Check that each quote on its own, read in its place, takes a position on exactly this claim. Word it no stronger or wider than the more careful of the two would accept: when one of them says "one source of trouble", the claim isn't "the real danger", and someone who isn't against a thing hasn't argued for it.
 - stance and other_stance: what the person at that line says to the claim: "for", "against", "asks" or "answers". When someone reads out or reports another person's view without taking it up, it is not their position: say in the reason whose it is.
 - kind: "same_point" when both are for it or both against it, and it is a real point that somebody came back to, not a shared fact or a story told again. "other_side" when one is for it and the other against it. "picks_up" when the earlier conversation left a question open and the later one answers it or takes it further: open_question is that question's id from the list, and otherwise "". "changed_mind" only when the same named person holds the opposite view later, in their own words, and it isn't a joke, a nuance, or somebody else's view.
 
 For both:
 - ref and other_ref: the lines' ids, ref in N and other_ref in the other conversation. quote and other_quote: words copied exactly from that one line, 5 to 30 of them, that show the connection without the rest being read.
-- reason: at most 25 words for people who were there: what was said in each place, with names when the lines have them. Never write a line's id in it.
+- reason: at most 25 words for people who were there: what was said in each place, with names when the lines have them. Never write a line's id in it. Then check it word by word against the passages, and take out what they don't say: two events are "the same" only when somebody there says so, a view that was read out belongs to its author, and nobody "agreed", "repeated" or "argued" more than their lines show. The same goes for both_about.
 - The lines come from speech recognition: read through misheard words.
 """
 
