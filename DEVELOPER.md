@@ -163,7 +163,9 @@ make replay FILE=samples/external/shapiro-destiny-35min.txt OUT=runs/my-test ARG
 .build/debug/Theseus help
 ```
 
-`transcribe --speakers` runs the same diarizer the app uses on a shared mic and writes `Speaker n: text` lines. Replay reads such labels back (when most lines start with a short `Name:`), so a labelled transcript tests speaker-aware prompts without audio. The speaker model downloads from Hugging Face on first use.
+`transcribe --speakers` tells the voices apart as `import` does (below) and writes `Speaker n: text` lines. Replay reads such labels back (when most lines start with a short `Name:`), so a labelled transcript tests speaker-aware prompts without audio. The speaker model downloads from Hugging Face on first use.
+
+`.build/debug/Theseus import <recording> --out runs/<name> --date YYYY-MM-DD` makes a session from a finished recording: the transcript with speakers, the argument map and a list of claims to check, with no cards and no web searches. It writes the same files as `replay`, and `summary.md` also has the time of each step. If it is stopped, the same command carries on where it was, in a new process too; `--force` starts over. It exits with 0 when the session is finished and 3 when it stopped, with the reason. How it works: [docs/architecture.md](docs/architecture.md#importing-a-recording).
 
 `.build/debug/Theseus episode <session folder> -o out.m4a` exports a podcast-mode recording as the app does, with `--start S`, `--end S` and `--as-recorded` (no levelling). It makes no API calls. To test recording without a microphone, launch the app with `-podcastMode YES --input-file <audio> --listen`.
 
@@ -288,6 +290,8 @@ The map and card design is in [docs/design.md](docs/design.md).
 | `ModelProvider.swift` | Model choice, engine settings, the Mac and short-chat profiles (`EngineProfile`), pricing, `.env` loading. |
 | `ClaudeClient.swift` | Claude HTTP client: search, cards, JSON output, caching, retries, credentials. |
 | `Transcriber.swift` | Mic and audio files through SpeechAnalyzer, one recognizer per mic channel, utterance and sentence splitting, audio replay. |
+| `Recording.swift` | A finished audio file to lines: words and voices side by side, a new line wherever the voice changes. |
+| `Import.swift` | `ImportRunner`: a recording to a finished session, with stop, resume and retries. Its tunables are at the top. |
 | `Language.swift` | The languages a session can be held in (`SessionLanguage`), and the rules that count, cut and join text in any script. |
 | `SessionText.swift` | The fixed wording on a session's content (card kinds, verdicts, map tags, recap headings), in English and in each other language. |
 | `Speakers.swift` | On-device speaker labels for a shared mic (FluidAudio Sortformer). |

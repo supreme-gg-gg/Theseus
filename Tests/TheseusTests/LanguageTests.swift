@@ -176,6 +176,27 @@ final class LanguageTests: XCTestCase {
         return out
     }
 
+    /// A recording's words are put with voices one by one, so a Chinese sentence can't be one long word there.
+    func testARecordingsLongResultIsCutIntoTimedWords() {
+        let text = heard("。可是电是从哪儿来的呢|0.3|中国的电大部分还是烧煤发出来的|0.7|这个我承认 ，现在大概还有六成")
+        let long = Recording.phrases(of: text, from: 0, to: 12, .chinese)
+        XCTAssertEqual(long.map { Words.join($0.map(\.text)) }, Transcriber.cutAtPauses(text).map(\.text), "the same phrases as live")
+        XCTAssertEqual(long[0].count, 10, "a word for each time the recognizer gave")
+        for (words, live) in zip(long, Transcriber.cutAtPauses(text)) {
+            XCTAssertEqual(words[0].start, live.start, accuracy: 0.01, "without the pause before it")
+            XCTAssertEqual(words.last!.end, live.end, accuracy: 0.01)
+        }
+        XCTAssertEqual(Recording.phrases(of: text, from: 0, to: 9, .chinese).count, 1, "a short result stays whole")
+        // Two voices in one stretch: the line is cut between words, and joined without spaces.
+        var voices = Voices(), cutter = LineCutter()
+        for i in 0..<130 { for v in 0..<Voices.count { voices.odds.append(v == (Double(i) * Voices.frame < long[2][0].start - 0.2 ? 0 : 1) ? 0.95 : 0.03) } }
+        let lines = long.flatMap { cutter.add($0, voices) } + cutter.finish()
+        XCTAssertEqual(lines.map { "\($0.speaker!): \($0.text)" },
+                       ["Speaker 1: 可是电是从哪儿来的呢中国的电大部分还是烧煤发出来的", "Speaker 2: 这个我承认，现在大概还有六成"])
+        // English is read as it always was.
+        XCTAssertEqual(Recording.phrases(of: AttributedString("So it is"), from: 0, to: 12, .english), [Transcriber.words(of: AttributedString("So it is"), from: 0, to: 12)])
+    }
+
     func testALongResultIsCutAtItsPauses() {
         let phrases = Transcriber.cutAtPauses(heard("。可是电是从哪儿来的呢|0.3|中国的电大部分还是烧煤发出来的|0.7|这个我承认 ，现在大概还有六成"))
         XCTAssertEqual(phrases.map(\.text), ["可是电是从哪儿来的呢", "中国的电大部分还是烧煤发出来的", "这个我承认，现在大概还有六成"])

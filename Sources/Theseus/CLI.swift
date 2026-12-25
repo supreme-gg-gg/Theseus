@@ -1,4 +1,3 @@
-import AVFoundation
 import AppKit
 import Foundation
 
@@ -6,6 +5,7 @@ import Foundation
 ///
 ///   theseus replay <transcript.txt | recording.m4a> [options]   run the engine on a transcript or recording
 ///   theseus transcribe <recording> [-o out.txt] [--speakers]     audio file -> text replay file (one utterance per line; --speakers adds "Speaker n:" labels)
+///   theseus import <recording> [--out DIR]                       a finished recording -> a session: transcript with speakers, map, claims to check
 ///   theseus episode <session folder> [-o episode.m4a]             a podcast-mode recording -> the episode, as Export Episode saves it
 ///   theseus suggest-edits <session folder | recording>           the false starts Suggest Edits would offer to cut
 ///   theseus chapters <session folder>                            the episode's chapters, made from the map's topics
@@ -48,9 +48,20 @@ enum CLI {
       theseus score <run-dir> --reference samples/reference/<clip>.md [--judge model]
           Judges the run's argument map against a coarse reference tree. Writes score.md and score.json.
 
+      theseus import <audio> [options]
+          Makes a session from a finished recording: the transcript with speakers, the argument map and a list of claims
+          worth checking. No cards and no web searches. Much faster than the talk. Writes the same files as replay. Run it
+          again with the same --out to carry on with an import that was stopped. The recording is only read.
+          --out DIR             where to write the session (default: runs/<name>-<timestamp>)
+          --date YYYY-MM-DD     the day it was recorded (default: what the file says)
+          --title TEXT          the session's title (default: the file's name)
+          --force               start over in --out, replacing the run there
+          --env-file FILE, --quiet   as for replay
+
       theseus transcribe <audio> [-o out.txt] [--speakers] [--language L]
           Transcribes on-device (SpeechAnalyzer), faster than real time. Also writes <out>.timed.jsonl.
-          --speakers adds "Speaker n:" labels; --language as for replay.
+          --speakers tells the voices apart, as import does: a new line wherever the voice changes, "Speaker n:" in front.
+          --language as for replay.
 
       theseus episode <session-dir> [-o episode.m4a] [--start S] [--end S] [--as-recorded]
           Exports a podcast-mode recording as the app does: takes joined, trimmed to S seconds, loudness evened out
@@ -87,8 +98,8 @@ enum CLI {
     /// Returns true if the arguments asked for a CLI command (and it ran); false to start the app.
     static func runIfRequested() -> Bool {
         let args = Array(CommandLine.arguments.dropFirst())
-        guard let cmd = args.first, ["replay", "transcribe", "score", "episode", "suggest-edits", "chapters", "project", "help", "--help", "-h"].contains(cmd) else { return false }
-        if !["replay", "transcribe", "score", "episode", "suggest-edits", "chapters", "project"].contains(cmd) { print(usage); exit(0) }
+        guard let cmd = args.first, ["replay", "import", "transcribe", "score", "episode", "suggest-edits", "chapters", "project", "help", "--help", "-h"].contains(cmd) else { return false }
+        if !["replay", "import", "transcribe", "score", "episode", "suggest-edits", "chapters", "project"].contains(cmd) { print(usage); exit(0) }
 
         NSApplication.shared.setActivationPolicy(.prohibited)
         Credentials.useKeychain = false   // key comes from .env / the environment; never prompt for Keychain access
@@ -97,6 +108,7 @@ enum CLI {
             do {
                 switch cmd {
                 case "replay": code = try await replay(Array(args.dropFirst()))
+                case "import": code = try await importRecording(Array(args.dropFirst()))
                 case "score": APIKeys.loadDotEnv(URL(fileURLWithPath: FileManager.default.currentDirectoryPath).appendingPathComponent(".env")); code = try await score(Array(args.dropFirst()))
                 case "episode": code = try await episode(Array(args.dropFirst()))
                 case "suggest-edits": code = try await suggestEdits(Array(args.dropFirst()))
@@ -297,26 +309,20 @@ enum CLI {
         let url = URL(fileURLWithPath: path)
         let out = URL(fileURLWithPath: o.value("o") ?? o.value("out") ?? url.deletingPathExtension().path + ".txt")
         let started = Date()
-        let utterances = try await Transcriber.transcribeFile(url, language: try language(o))
-        var labels: [String?] = utterances.map { _ in nil }
+        let language = try language(o)
+        var utterances: [TimedUtterance] = []
         if o.switches.contains("speakers") {
-            // The same streaming diarizer the app uses on a shared mic, fed the file in mic-sized chunks.
-            let tracker = SpeakerTracker()
-            await tracker.prepare()
-            if let f = tracker.failure { print("Speaker model failed: \(f)"); return 1 }
-            let file = try AVAudioFile(forReading: url)
-            let fmt = file.processingFormat
-            while file.framePosition < file.length {
-                guard let buf = AVAudioPCMBuffer(pcmFormat: fmt, frameCapacity: 2048) else { break }
-                try file.read(into: buf, frameCount: 2048)
-                guard buf.frameLength > 0, let ch = buf.floatChannelData else { break }
-                tracker.add(Array(UnsafeBufferPointer(start: ch[0], count: Int(buf.frameLength))), sampleRate: fmt.sampleRate)
-                if file.framePosition % (2048 * 16) == 0 { tracker.drain() }
+            for try await event in Recording.events(from: url, language: language) {
+                switch event {
+                case .lines(let lines): utterances += lines
+                case .progress: break
+                case .noVoices(let why): print("Speaker model failed: \(why)"); return 1
+                }
             }
-            tracker.drain()
-            labels = utterances.map { tracker.speaker(from: $0.start, to: $0.end) }
+        } else {
+            utterances = try await Transcriber.transcribeFile(url, language: language)
         }
-        let text = zip(utterances, labels).map { u, l in l.map { "\($0): \(u.text)" } ?? u.text }
+        let text = utterances.map { u in u.speaker.map { "\($0): \(u.text)" } ?? u.text }
         try (text.joined(separator: "\n") + "\n").write(to: out, atomically: true, encoding: .utf8)
         let timed = out.deletingPathExtension().appendingPathExtension("timed.jsonl")
         let enc = JSONEncoder()
@@ -374,12 +380,7 @@ enum CLI {
         guard !items.isEmpty else { print("Nothing to replay."); return 2 }
         let base = items.first.map { $0.at - max(1.0, Double($0.text.wordCount) / 2.5) } ?? 0
 
-        let stamp: String = {
-            let f = DateFormatter()
-            f.dateFormat = "yyyyMMdd-HHmmss"
-            return f.string(from: Date())
-        }()
-        let runName = "\(input.deletingPathExtension().lastPathComponent)-\(stamp)"
+        let runName = "\(input.deletingPathExtension().lastPathComponent)-\(stamp())"
         let inLibrary = useLibrary(o)
         let outDir = o.value("out").map { URL(fileURLWithPath: $0) }
             ?? (inLibrary ? Session.root.appendingPathComponent(runName) : URL(fileURLWithPath: "runs/\(runName)"))
@@ -397,7 +398,7 @@ enum CLI {
 
         var began = Date()
         if let d = o.value("date") {
-            guard let day = try? Date(d + "T12:00:00Z", strategy: .iso8601) else { print("--date needs a day like 2024-01-23"); return 2 }
+            guard let day = day(d) else { print("--date needs a day like 2024-01-23"); return 2 }
             began = day
         }
         let manual = ManualClock(start: began)
@@ -443,6 +444,76 @@ enum CLI {
         return recorder.errors.isEmpty ? 0 : 3
     }
 
+    // MARK: import
+
+    @MainActor
+    static func importRecording(_ args: [String]) async throws -> Int32 {
+        let o = try parse(args, switches: ["quiet", "force"])
+        guard let path = o.positional.first else { print(usage); return 2 }
+        loadEnv(o)
+        let quiet = o.switches.contains("quiet"), audio = URL(fileURLWithPath: path)
+        guard FileManager.default.fileExists(atPath: audio.path) else { print("No such file: \(audio.path)"); return 2 }
+        var date: Date?
+        if let d = o.value("date") {
+            guard let day = day(d) else { print("--date needs a day like 2024-01-23"); return 2 }
+            date = day
+        }
+        let out = URL(fileURLWithPath: o.value("out") ?? "runs/\(audio.deletingPathExtension().lastPathComponent)-\(stamp())")
+        let there = (try? FileManager.default.contentsOfDirectory(atPath: out.path)) ?? []
+        var earlier: ImportRunner?
+        if !there.isEmpty {
+            guard there.contains("meta.json") else { print("\(out.path) already exists and isn't a run (no meta.json). Pick another --out."); return 2 }
+            if o.switches.contains("force") {
+                try FileManager.default.removeItem(at: out)
+            } else {
+                earlier = try ImportRunner(dir: out, audio: audio)
+                guard let earlier else { print("\(out.path) holds another run. Pick another --out, or pass --force to replace it."); return 2 }
+                if earlier.status == .finished { print("\(out.path) is finished. Pass --force to import the recording again."); return 2 }
+            }
+        }
+        if date == nil { date = await Recording.date(of: audio) }
+        let runner = try earlier ?? ImportRunner(audio: audio, dir: out, date: date, title: o.value("title"))
+        let session = runner.session
+        let recorder = RunRecorder(dir: out, start: session.meta.createdAt, quiet: quiet, carryingOn: earlier != nil)
+        session.onEvent = { recorder.record($0) }
+        if !quiet { print("\(earlier == nil ? "Importing" : "Carrying on with") \(audio.lastPathComponent) (\(fmtTime(runner.state.seconds)))\nWriting to \(out.path)\n") }
+
+        let news = Task {
+            var last = ""
+            while !quiet, !Task.isCancelled {
+                try? await Task.sleep(for: .seconds(1))
+                var now = "\(runner.stage.rawValue)"
+                if case .waiting(let why) = runner.status { now = "waiting to try again: \(why)" }
+                now += ", \(Int(runner.progress * 20) * 5)%"
+                if now != last { print("— \(now)\(runner.secondsLeft.map { ", about \(fmtTime($0)) left" } ?? "")") }
+                last = now
+            }
+        }
+        await runner.run()
+        news.cancel()
+        guard runner.status == .finished else {
+            if case .stopped(let problem) = runner.status { FileHandle.standardError.write(Data("Stopped: \(problem.localizedDescription)\n".utf8)) }
+            print("What is done is kept: run the same command with --out \"\(out.path)\" to carry on.")
+            return 3
+        }
+        let took = runner.state.took
+        recorder.finish(session: session, config: EngineConfig(profile: .mac), wall: runner.state.worked, talk: runner.state.seconds, mode: "import",
+                        stages: [("transcript, with speakers", "transcript"), ("topics", "topics"), ("points", "points"), ("last pass", "tidy"), ("claims, alongside", "claims")]
+                            .compactMap { name, key in took[key].map { (name, $0) } })
+        if let why = runner.noVoices { print("The voices couldn't be told apart: \(why)") }
+        if !runner.state.declined.isEmpty { print("Claude declined to read \(runner.state.declined.count) lines: \(runner.state.declined.map { "L\($0)" }.joined(separator: ", "))") }
+        if !quiet { print("\nSummary: \(out.appendingPathComponent("summary.md").path)") }
+        return 0
+    }
+
+    private static func day(_ s: String) -> Date? { try? Date(s + "T12:00:00Z", strategy: .iso8601) }
+
+    private static func stamp() -> String {
+        let f = DateFormatter()
+        f.dateFormat = "yyyyMMdd-HHmmss"
+        return f.string(from: Date())
+    }
+
     static func fmtTime(_ s: Double) -> String {
         let t = Int(s.rounded())
         return String(format: "%d:%02d", t / 60, t % 60)
@@ -462,13 +533,21 @@ final class RunRecorder {
     private var checks: [(claim: String, outcome: CheckOutcome, dropped: [CardDrop], line: Int)] = []
     private var flags: [(flag: ReasoningFlag, outcome: String, reason: String?)] = []
 
-    init(dir: URL, start: Date, quiet: Bool) {
+    /// `carryingOn`: adds to what an earlier process wrote there (`theseus import`).
+    init(dir: URL, start: Date, quiet: Bool, carryingOn: Bool = false) {
         self.dir = dir
         self.start = start
         self.quiet = quiet
         let url = dir.appendingPathComponent("events.jsonl")
-        FileManager.default.createFile(atPath: url.path, contents: nil)
+        if !carryingOn || !FileManager.default.fileExists(atPath: url.path) { FileManager.default.createFile(atPath: url.path, contents: nil) }
         events = try? FileHandle(forWritingTo: url)
+        guard carryingOn else { return }
+        _ = try? events?.seekToEnd()
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .iso8601
+        let log = (try? String(contentsOf: dir.appendingPathComponent("calls.jsonl"), encoding: .utf8)) ?? ""
+        calls = log.split(separator: "\n").compactMap { try? decoder.decode(CallRecord.self, from: Data($0.utf8)) }
+        errors = calls.compactMap { c in c.errorMessage.map { "L\(c.line) \(c.step): \($0)" } }
     }
 
     func record(_ e: EngineEvent) {
@@ -524,12 +603,14 @@ final class RunRecorder {
         }
     }
 
-    func finish(session: Session, config: EngineConfig, wall: Double, talk: Double, mode: String) {
+    func finish(session: Session, config: EngineConfig, wall: Double, talk: Double, mode: String,
+                stages: [(name: String, seconds: Double)] = []) {
         try? events?.close()
         var md = "# Theseus run: \(session.meta.title)\n\n"
         md += "- Models: research `\(config.researchModel)`, cards `\(config.cardModel ?? config.researchModel)`, map and triage `\(config.mapModel)`; card search on the \(config.cheapSearch ? "map" : "card") model; map step in \(config.twoCallMap ? "two calls" : "one call"); proactivity \(session.meta.proactivity.rawValue), profile \(config.profile.name), mode \(mode)\n"
         if session.language != .english { md += "- Language: \(session.language.name)\n" }
         md += "- Talk replayed: \(CLI.fmtTime(talk)) in \(session.lines.count) lines; wall time \(CLI.fmtTime(wall))\n"
+        if !stages.isEmpty { md += "- Time by step (they overlap): " + stages.map { "\($0.name) \(CLI.fmtTime($0.seconds))" }.joined(separator: "; ") + "\n" }
         let cost = session.estimatedCost
         md += String(format: "- **Estimated cost: $%.2f, about $%.2f per hour of talk**\n", cost, talk > 0 ? cost * 3600 / talk : 0)
         if let lat = session.summary.medianCardLatency {

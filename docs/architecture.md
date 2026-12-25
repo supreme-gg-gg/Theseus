@@ -90,6 +90,31 @@ All map calls are Haiku with structured outputs, so each reply is JSON in a fixe
 
 The final pass runs when a chat ends: **End** on either app. On the Mac, a session left without End (New Session, or opening another) still gets it once, in the background.
 
+## Importing a recording
+
+`theseus import` turns a finished recording into an ordinary session (`Sources/TheseusCore/Import.swift`). A live map has to look right all the time; here only the end result counts, so the same model calls run in another order:
+
+```mermaid
+flowchart LR
+    A["Audio file<br/>(only read)"] --> W["Words<br/>SpeechAnalyzer"]
+    A --> V["Voices<br/>Sortformer"]
+    W --> L["Lines<br/>cut where the voice changes"]
+    V --> L
+    L --> R["Router, in order<br/>finds the topics"]
+    R --> P["Points<br/>topics side by side,<br/>each in order"]
+    P --> Q["Last look<br/>a main point<br/>that was missed?"]
+    Q --> G["Topic merger<br/>once per topic"]
+    G --> T["Global tidy<br/>groups topics,<br/>sets the question"]
+    L --> C["Triage<br/>lists claims to check"]
+```
+
+- **Lines** (`Recording.swift`): each word gets a voice first, and only then are lines cut, so two people never share one.
+- **No scheduler:** `ImportRunner` decides what is read when. The wake phrase, cards, notes and searches have no part in it. The session is on Quiet and keeps the day it was recorded, also when a claim is checked later.
+- **The last look:** a long topic is read a part at a time, and each part may only add about one point per minute, so a main position can fall between two parts. Once a topic is read, one more call sees all of it and may only add what is missing, five points at most.
+- **Stop and resume:** `import.json` is written after every step, in one write, and holds how far each topic was read and the map as it was then. With `import-lines.jsonl` (the transcript with its real times) it is all a new process needs, so only calls that were still running are made again.
+- **Pause:** the recognizer and the voices are fed only as fast as they read, so a pause stops them too, and no call is started.
+- **Failed calls:** a lost connection or a busy server is waited out with growing pauses, and nothing is skipped. A missing or refused key, no credit, or a file with no speech stops the import with the reason.
+
 ## Asking about earlier sessions
 
 ```mermaid
@@ -138,7 +163,7 @@ Each session is a folder: `~/Documents/Theseus Sessions/<id>/` on the Mac, and t
 
 | File | What's in it |
 |---|---|
-| `meta.json` | Title, start time, outline, card frequency, speaker names, and the project it is in |
+| `meta.json` | Title, start time, outline, card frequency, speaker names, the project it is in, and the file's name if it was imported |
 | `transcript.jsonl` | One line per utterance: time, text, speaker, and whether it was a question |
 | `cards.json` | Every card, with its verdict, confidence, sources and the line it came from |
 | `claims.json` | Claims left to check (Quiet, Balanced) and whether a check found no clear answer |
@@ -147,6 +172,7 @@ Each session is a folder: `~/Documents/Theseus Sessions/<id>/` on the Mac, and t
 | `map-edits.jsonl` | Every map change, with the node before and after |
 | `usage.json` | Tokens and cost per model |
 | `calls.jsonl` | One line per model call: step, model, tokens, seconds, cost, outcome, and why the rules dropped anything (`CallRecord`). Stays on the device it was made on |
+| `import.json`, `import-lines.jsonl` | Only for an imported recording: how far the import is, and its lines with their times in the recording. Not part of a shared session |
 | `summary.json` | The small entry the session list reads: title, length, card count, topics, cost |
 | `audio/take-01.caf`, … | Mac, podcast mode only: the microphone as recorded, 24-bit, a new take after each pause or microphone change. Not part of a shared session |
 | `audio/suggested-edits.json` | Mac, podcast mode only: what Suggest Edits found for these takes, which of them are cut, any edges that were moved, and what the call cost. Thrown away when the takes change. Not part of a shared session |

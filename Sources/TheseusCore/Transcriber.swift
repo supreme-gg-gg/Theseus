@@ -12,6 +12,8 @@ struct TimedUtterance: Sendable, Codable {
     var text: String
     var start: Double   // seconds into the recording
     var end: Double
+    /// "Speaker 1", when the voices were told apart (`Recording`).
+    var speaker: String? = nil
 }
 
 /// One spoken word of an audio file and where the recognizer heard it. The times run on from word to word, pauses
@@ -818,8 +820,9 @@ final class Transcriber: ObservableObject {
     }
 
     /// The words of a finalized phrase with their times. A stretch of text that has one time for several words shares it
-    /// out by their length; one without a time takes what is left between its neighbours.
-    nonisolated static func words(of text: AttributedString, from: Double, to: Double) -> [TimedWord] {
+    /// out by their length; one without a time takes what is left between its neighbours. `apart`: words of writing that
+    /// takes no spaces are told apart by their times too, instead of a whole Chinese sentence being one word.
+    nonisolated static func words(of text: AttributedString, from: Double, to: Double, apart: Bool = false) -> [TimedWord] {
         var out: [TimedWord] = []
         var at = from, joined = false   // `joined`: the text so far ends in the middle of a word
         for run in text.runs {
@@ -831,6 +834,14 @@ final class Transcriber: ObservableObject {
             var t = start
             for (i, piece) in pieces.enumerated() {
                 let until = t + (end - start) * Double(piece.count) / letters
+                if apart {
+                    // A mark goes with the word before it, and the time it took was a pause, so the word doesn't get longer.
+                    // At the very start it belongs to a sentence that has gone.
+                    let spoken = piece.contains { $0.isLetter || $0.isNumber }
+                    if !spoken, !out.isEmpty { out[out.count - 1].text += piece }
+                    if !spoken { t = until; continue }
+                    if let before = out.last?.text.last, let first = piece.first, before.isUnspaced || before.isWide || first.isUnspaced { joined = false }
+                }
                 if i == 0, joined, part.first?.isWhitespace == false, !out.isEmpty {
                     out[out.count - 1].text += piece
                     out[out.count - 1].end = max(out[out.count - 1].end, until)
@@ -847,9 +858,11 @@ final class Transcriber: ObservableObject {
         return out
     }
 
-    /// The finalized phrases of a recording as the recognizer gives them.
-    nonisolated private static func phrases(in url: URL, language: SessionLanguage,
-                                            progress: @escaping @Sendable (Double) -> Void = { _ in }) async throws
+    /// The finalized phrases of a recording as the recognizer gives them. `onPhrase` gets each one as it is ready.
+    /// `hold`: awaited before each stretch of audio, so the recognizer can be paused.
+    nonisolated static func phrases(in url: URL, language: SessionLanguage, hold: (@Sendable () async throws -> Void)? = nil,
+                                    progress: @escaping @Sendable (Double) -> Void = { _ in },
+                                    onPhrase: @escaping @Sendable (AttributedString, Double, Double) -> Void = { _, _, _ in }) async throws
         -> [(text: AttributedString, start: Double, end: Double)] {
         let module = try await makeModule(live: false, language: language)
         let file = try AVAudioFile(forReading: url)
@@ -860,12 +873,15 @@ final class Transcriber: ObservableObject {
             var out: [(text: AttributedString, start: Double, end: Double)] = []
             for try await r in module.results where r.isFinal {
                 out.append((r.text, r.range.start.seconds, r.range.end.seconds))
+                onPhrase(r.text, r.range.start.seconds, r.range.end.seconds)
                 progress(min(1, r.range.end.seconds / length))
             }
             return out
         }
         return try await withTaskCancellationHandler {
-            if let last = try await analyzer.analyzeSequence(from: file) {
+            let last = if let hold { try await analyzer.analyzeSequence(try await Stretches.of(file, for: module, hold: hold)) }
+                       else { try await analyzer.analyzeSequence(from: file) }
+            if let last {
                 try await analyzer.finalizeAndFinish(through: last)
             } else {
                 await analyzer.cancelAndFinishNow()
@@ -877,12 +893,46 @@ final class Transcriber: ObservableObject {
         }
     }
 
+    /// A recording in stretches of a few seconds, each read only when the recognizer asks for it.
+    private final class Stretches: @unchecked Sendable {   // asked for one at a time
+        private let file: AVAudioFile, converter: AVAudioConverter, format: AVAudioFormat
+        private var ended = false
+        private init(_ file: AVAudioFile, _ converter: AVAudioConverter, _ format: AVAudioFormat) { (self.file, self.converter, self.format) = (file, converter, format) }
+
+        nonisolated static func of(_ file: AVAudioFile, for module: SpeechTranscriber, hold: @escaping @Sendable () async throws -> Void) async throws
+            -> AsyncThrowingStream<AnalyzerInput, Error> {
+            let natural = file.processingFormat
+            guard let format = await SpeechAnalyzer.bestAvailableAudioFormat(compatibleWith: [module], considering: natural),
+                  let converter = AVAudioConverter(from: natural, to: format) else {
+                throw LLMError(kind: .api, message: "Speech recognition can't read this kind of audio.")
+            }
+            let all = Stretches(file, converter, format)
+            return AsyncThrowingStream { try await hold(); return try all.next() }
+        }
+
+        private func next() throws -> AnalyzerInput? {
+            guard !ended, let out = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: AVAudioFrameCount(format.sampleRate * 4)) else { return nil }
+            var problem: Error?, failed: NSError?
+            converter.convert(to: out, error: &failed) { [file] want, status in
+                let frames = min(max(want, 4096), AVAudioFrameCount(file.processingFormat.sampleRate))
+                guard file.framePosition < file.length, let b = AVAudioPCMBuffer(pcmFormat: file.processingFormat, frameCapacity: frames) else { status.pointee = .endOfStream; return nil }
+                do { try file.read(into: b, frameCount: frames) } catch { problem = error }
+                guard problem == nil, b.frameLength > 0 else { status.pointee = .endOfStream; return nil }
+                status.pointee = .haveData
+                return b
+            }
+            if let error = problem ?? failed { throw error }
+            if out.frameLength < out.frameCapacity { ended = true }
+            return out.frameLength > 0 ? AnalyzerInput(buffer: out) : nil
+        }
+    }
+
     /// The analyzer finalizes roughly sentence by sentence. Join sentences spoken without a real
     /// pause into one utterance, the same way the live mic commits on a pause.
     nonisolated static func merge(_ parts: [TimedUtterance], pause: Double = 0.6, maxWords: Int = 45) -> [TimedUtterance] {
         var out: [TimedUtterance] = []
         for p in parts {
-            if var last = out.last, p.start - last.end < pause, last.text.wordCount + p.text.wordCount <= maxWords {
+            if var last = out.last, last.speaker == p.speaker, p.start - last.end < pause, last.text.wordCount + p.text.wordCount <= maxWords {
                 last.text = Words.join(last.text, p.text)
                 last.end = p.end
                 out[out.count - 1] = last
