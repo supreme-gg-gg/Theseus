@@ -343,7 +343,7 @@ final class ProjectMemoryTests: SessionTestCase {
 
         let again = ProjectAnswers(project)
         XCTAssertEqual(again.answers.map(\.headline), ["Ben: caps backfire", "Not found in earlier episodes", "Couldn't finish this one"])
-        XCTAssertGreaterThan(again.cost, 0)
+        XCTAssertGreaterThan(project.cost, 0)
         again.remove(card.id)
         XCTAssertEqual(ProjectAnswers(project).answers.count, 2)
     }

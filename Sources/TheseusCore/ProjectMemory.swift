@@ -36,8 +36,8 @@ struct Recall {
     static let maxMoments = 4
 
     /// Reads the picked topics from the sessions on disk. A session that can't be read any more is left out.
-    static func open(_ picks: [RecallPick], aboutEarlier: Bool, from index: ProjectIndex, in library: URL) -> Recall {
-        let budget = min(maxWordsPerPick, maxWords / max(1, picks.count))
+    static func open(_ picks: [RecallPick], aboutEarlier: Bool, from index: ProjectIndex, in library: URL, words: Int? = nil) -> Recall {
+        let budget = words ?? min(maxWordsPerPick, maxWords / max(1, picks.count))
         var passages: [Passage] = []
         for entry in picks.map(\.entry).reduce(into: [ProjectIndex.Entry](), { if !$0.contains($1) { $0.append($1) } }) {
             guard let file = try? SessionFile(dir: library.appendingPathComponent(entry.folder)) else { continue }
@@ -91,10 +91,14 @@ struct Recall {
     }
 
     /// The passages as the model reads them.
-    var prompt: String {
+    var prompt: String { prompt(ids: false) }
+    /// With the topics' ids, for a reply that names them.
+    var promptWithIds: String { prompt(ids: true) }
+
+    private func prompt(ids: Bool) -> String {
         passages.map { p in
             var s = "<conversation id=\"\(p.letter)\" title=\"\(p.entry.title)\" date=\"\(Prompts.day(p.entry.date))\">\n"
-            for t in p.topics { s += "Topic: \(t.label)\(t.summary.isEmpty ? "" : ". \(t.summary)")\n" }
+            for t in p.topics { s += "Topic\(ids ? " \(t.id)" : ""): \(t.label)\(t.summary.isEmpty ? "" : ". \(t.summary)")\n" }
             var last: Int?
             for l in p.given {
                 if let last, l.n > last + 1 { s += "…\n" }
@@ -145,7 +149,8 @@ struct RecallAnswerDTO: Decodable {
 
 extension Project {
     /// The index as it may be looked through: without what is kept out, and without the session being asked in.
-    func searchable(_ index: ProjectIndex, except session: String? = nil) -> ProjectIndex {
+    /// `unread`: with the stretches that aren't on a map.
+    func searchable(_ index: ProjectIndex, except session: String? = nil, unread: Bool = true) -> ProjectIndex {
         let out = keptOut ?? []
         var index = index
         index.entries.removeAll { e in e.session == session || out.contains { $0.session == e.session && $0.topic == nil } }
@@ -153,7 +158,7 @@ extension Project {
             var e = e
             let left = Set(out.filter { $0.session == e.session }.compactMap(\.topic))
             e.topics.removeAll { left.contains($0.id) }
-            e.topics = (e.topics + (e.unread ?? [])).sorted { $0.line < $1.line }
+            if unread { e.topics = (e.topics + (e.unread ?? [])).sorted { $0.line < $1.line } }
             return e
         }
         index.entries.removeAll(where: \.topics.isEmpty)
@@ -230,7 +235,6 @@ final class ProjectAnswers: ObservableObject {
     var project: Project
     @Published private(set) var answers: [Card]
     @Published private(set) var pending: [String] = []
-    private var usage: [String: Usage]
     private let config: EngineConfig?
 
     /// `config`: fixed settings (CLI, tests); nil reads Settings on every question (app).
@@ -244,10 +248,7 @@ final class ProjectAnswers: ObservableObject {
             try? FileManager.default.moveItem(at: file, to: file.appendingPathExtension("\(Int(Date().timeIntervalSince1970)).bad"))
         }
         answers = saved ?? []
-        usage = Files.readJSON(project.dir.appendingPathComponent("usage.json"), as: [String: Usage].self) ?? [:]
     }
-
-    var cost: Double { usage.values.reduce(0) { $0 + $1.cost } }
 
     /// Answers from the project's sessions alone, without a web search. What it comes to is on the page either way.
     @discardableResult
@@ -260,14 +261,14 @@ final class ProjectAnswers: ObservableObject {
             let index = project.searchable(project.sync(with: library ?? SessionSummary.all(in: Session.root)))
             var picks: [RecallPick] = []
             if !index.entries.isEmpty {
-                let dto = try await timed("lookup", cfg.map()) { try await self.project.choose(question, index: index, client: $0) }
+                let dto = try await project.timed("lookup", cfg.map()) { try await self.project.choose(question, index: index, client: $0) }
                 picks = Project.picks(dto, in: index)
             }
             let recall = Recall.open(picks, aboutEarlier: true, from: index, in: Session.root)
             if recall.passages.isEmpty {
                 card = project.notFound(question: question, about: question, recall: recall, at: Date())
             } else {
-                let dto = try await timed("ask", cfg.research()) { try await self.project.answer(question, from: recall, client: $0) }
+                let dto = try await project.timed("ask", cfg.research()) { try await self.project.answer(question, from: recall, client: $0) }
                 card = project.card(dto, recall: recall, question: question, about: question, at: Date())
             }
         } catch {
@@ -289,20 +290,29 @@ final class ProjectAnswers: ObservableObject {
         guard Project.find(project.id) != nil else { return }
         Files.writeJSON(answers, to: project.dir.appendingPathComponent("answers.json"))
     }
+}
 
-    private func timed<T>(_ step: String, _ client: ClaudeClient, _ body: (ClaudeClient) async throws -> (T, Usage, String)) async throws -> T {
+extension Project {
+    /// What questions and connections have cost, apart from the sessions themselves.
+    var cost: Double { usage.values.reduce(0) { $0 + $1.cost } }
+    private var usage: [String: Usage] { Files.readJSON(dir.appendingPathComponent("usage.json"), as: [String: Usage].self) ?? [:] }
+
+    /// Makes a model call for the project, times it, and adds it to the project's cost and call log.
+    @MainActor
+    func timed<T>(_ step: String, _ client: ClaudeClient, _ body: (ClaudeClient) async throws -> (T, Usage, String)) async throws -> T {
         var call = CallRecord(step: step, line: 0, startedAt: Date(), requestModel: client.model)
         func done(_ u: Usage?, _ model: String?, _ outcome: String) {
             call.seconds = Date().timeIntervalSince(call.startedAt)
             call.outcome = outcome
+            guard Project.find(id) != nil else { return }
             if let u, let model {
                 call.usage = u
                 call.responseModel = model
-                usage[model] = (usage[model] ?? Usage()) + u
+                var all = usage
+                all[model] = (all[model] ?? Usage()) + u
+                Files.writeJSON(all, to: dir.appendingPathComponent("usage.json"))
             }
-            guard Project.find(project.id) != nil else { return }
-            Files.appendLine(call, to: project.dir.appendingPathComponent("calls.jsonl"))
-            Files.writeJSON(usage, to: project.dir.appendingPathComponent("usage.json"))
+            Files.appendLine(call, to: dir.appendingPathComponent("calls.jsonl"))
         }
         do {
             let (value, u, model) = try await body(client)

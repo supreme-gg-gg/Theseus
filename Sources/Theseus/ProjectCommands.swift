@@ -36,18 +36,43 @@ extension CLI {
             let answers = ProjectAnswers(p, config: EngineConfig(researchModel: o.value("model") ?? EngineConfig.defaultResearchModel,
                                                                  mapModel: o.value("map-model") ?? EngineConfig.defaultMapModel))
             for q in rest {
-                let before = answers.cost
+                let before = p.cost
                 let c = await answers.ask(q)
                 print("Q: \(q)\nA: \(c.headline)\n   \(c.detail)")
                 for m in c.moments ?? [] { print("   [\(m.label())] line \(m.line)\(m.speaker.map { ", \($0)" } ?? ""): “\(m.quote)”") }
-                print(String(format: "   %.1f s, $%.3f\n", c.latency ?? 0, answers.cost - before))
+                print(String(format: "   %.1f s, $%.3f\n", c.latency ?? 0, p.cost - before))
             }
-            print(String(format: "Project total: $%.3f", answers.cost))
+            print(String(format: "Project total: $%.3f", p.cost))
+        case "file":
+            let config = EngineConfig(researchModel: o.value("model") ?? EngineConfig.defaultResearchModel, mapModel: o.value("map-model") ?? EngineConfig.defaultMapModel)
+            let index = p.sync(with: SessionSummary.all(in: Session.root))
+            for e in p.waiting(index, ProjectConnections(project: p)) {
+                let before = p.cost, started = Date()
+                let found = try await p.file(e, index: index, config: config)
+                print(String(format: "%@: %d topics opened, %d connections, %.1f s, $%.3f", e.title, found.candidates, found.links.count, Date().timeIntervalSince(started), p.cost - before))
+                for d in found.dropped { print("   dropped \(d)") }
+            }
+            print(String(format: "Project total: $%.3f", p.cost))
+        case "links":
+            print(links(ProjectConnections(project: p)))
         default:
             print(usage)
             return 2
         }
         return 0
+    }
+
+    /// Every connection with both quotes, for judging them by hand.
+    static func links(_ c: ProjectConnections) -> String {
+        var out = ""
+        for t in c.themes { out += "Theme: \(t.name) (\(t.topics.map { "\($0.session)/\($0.topic)" }.joined(separator: ", ")))\n" }
+        for l in c.links {
+            out += "\n[\(l.kind.rawValue)\(l.state == .shown ? "" : ", \(l.state.rawValue)")] \(l.about)\n  why: \(l.reason)\n"
+            for e in [l.later, l.earlier] {
+                out += "  \(e.moment.label()) line \(e.moment.line), \(e.topic)\(e.point.map { " / \($0)" } ?? "")\(e.moment.speaker.map { ", \($0)" } ?? ""): “\(e.moment.quote)”\n"
+            }
+        }
+        return out
     }
 
     /// Points the command at another session library. False when no --library was given.

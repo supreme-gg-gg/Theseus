@@ -5,7 +5,7 @@ import XCTest
 /// A stand-in for the Claude API: canned replies and errors, so the loop from new lines to a card, an answer or a
 /// map step runs for free, including when a call fails.
 final class StandInClaude {
-    enum Call: String { case triage, check, ask, map, whereNow, points, merge, tidy, refresh, note, lookup, memory }
+    enum Call: String { case triage, check, ask, map, whereNow, points, merge, tidy, refresh, note, lookup, memory, fileLook, file }
     /// What each kind of call gives, asked each time it is made.
     var reply: [Call: ([String: Any]) async throws -> [String: Any]] = [:]
     private(set) var calls: [Call] = []
@@ -38,6 +38,8 @@ final class StandInClaude {
         if fields.contains("show") { return .note }
         if fields.contains("about_earlier") { return .lookup }
         if fields.contains("found") { return .memory }
+        if fields.contains("pairs") { return .fileLook }
+        if fields.contains("subjects") { return .file }
         if fields.isSuperset(of: ["topic_summary", "central_question"]) { return .points }
         return fields.contains("topic_summary") ? .merge : .tidy
     }

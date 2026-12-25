@@ -7,6 +7,8 @@ enum ReplyLimit {
     static let triage = 2000, mapStep = 3000, points = 5000, merge = 16_000, tidy = 3000
     /// Looking up earlier sessions of a project: which topics to open, and the answer from them.
     static let recall = 2000, memory = 2000
+    /// Connecting a session to earlier ones, thinking included.
+    static let filing = 10_000
 }
 
 /// Minimal Claude Messages API client over URLSession (there is no official Swift SDK).
