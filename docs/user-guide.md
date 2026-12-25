@@ -103,7 +103,7 @@ Sessions are stored in `~/Documents/Theseus Sessions/`, and projects in `~/Docum
 **Themes** are what the page opens on. A theme starts when a second session returns to a subject, and the one discussed most recently comes first. Each one shows:
 
 - **Where it stands,** in a sentence or two written only from the words quoted below it.
-- **What Was Said:** each point, who said it, and a button that opens that moment.
+- **What Was Said:** each point, the sentences it was made in and who said them, and a button that opens that moment.
 - **Left Open:** questions the maps still have open.
 - **Evidence:** cards checked in those sessions, with the date.
 

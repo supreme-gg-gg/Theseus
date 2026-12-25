@@ -72,7 +72,7 @@ extension CLI {
 
     static func theme(_ t: ThemePage) -> String {
         var out = "\(t.theme.name) (\(t.sessionNames))\n  \(Words.join(t.stands ?? ["(not written)"]))\n"
-        for s in t.said { out += "  - \(s.point)\n    \(s.moment.speaker.map { "\($0): " } ?? "")“\(s.moment.quote)” [\(s.moment.label())]\n" }
+        for s in t.said { out += "  - \(s.point)\n    \(s.moment.speaker.map { "\($0): " } ?? "")“\(s.words)” [\(s.moment.label())]\n" }
         for q in t.open { out += "  ? \(q.text)\n" }
         for e in t.evidence { out += "  * \(e.card.headline) (\(e.session))\n" }
         return out

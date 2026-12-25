@@ -24,6 +24,8 @@ struct ThemePage: Identifiable, Hashable {
     struct Said: Identifiable, Hashable {
         var point: String
         var moment: Moment
+        /// The whole sentences the words are from, for the screen. Where it stands rests on the words themselves.
+        var words: String
         var id: String { moment.id }
     }
     struct Question: Identifiable, Hashable {
@@ -90,7 +92,7 @@ struct ThemePage: Identifiable, Hashable {
             m.speaker = f.name(of: line)   // may have been named since
             m.seconds = line.seconds(since: f.meta.createdAt)
             if let e = index.entries.first(where: { $0.session == end.session }) { (m.title, m.date) = (e.title, e.date) }
-            said.append(Said(point: Self.point(at: line, topic: end.topic, in: f), moment: m))
+            said.append(Said(point: Self.point(at: line, topic: end.topic, in: f), moment: m, words: WholeSentences.around(m.quote, line: line.n, in: f.lines)))
         }
         self.said = said.sorted { ($0.moment.date, $0.moment.line) < ($1.moment.date, $1.moment.line) }
 

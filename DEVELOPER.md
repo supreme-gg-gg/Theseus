@@ -309,6 +309,7 @@ The map and card design is in [docs/design.md](docs/design.md).
 | `Project.swift` | Projects, the index of their sessions, and moments (a line in an earlier session). No model calls. |
 | `ProjectMemory.swift` | Asking about earlier sessions: the lookup, the answer, its rules and prompts. |
 | `ProjectFiling.swift` | Connecting a finished session to the earlier ones: links, themes, and the checks on each. |
+| `WholeSentences.swift` | A saved quote as it is shown: the whole sentences it is part of. |
 | `ProjectThemes.swift` | A theme's page, put together from the links; where it stands, which Opus writes; and when filing runs (`ProjectFiler`). |
 | `ProjectModel.swift`, `ProjectView.swift`, `ProjectThemesView.swift` | Mac: projects in the app's state, the project page, its themes, its sheets and menus, and the moment buttons. |
 | `ProjectCommands.swift` | The `project` command. |
