@@ -106,7 +106,7 @@ private struct ThemeDetail: View {
                         Text(said[0].point).fontWeight(.semibold)
                         ForEach(said) { s in
                             HStack(alignment: .firstTextBaseline, spacing: Space.medium) {
-                                Text("\(s.moment.speaker.map { "\($0): " } ?? "")“\(s.moment.quote)”")
+                                Text("\(s.moment.speaker.map { "\($0): " } ?? "")“\(s.words)”")
                                     .foregroundStyle(.secondary)
                                     .textSelection(.enabled)
                                     .fixedSize(horizontal: false, vertical: true)

@@ -3,7 +3,7 @@ import Foundation
 /// One model call, as one line of `calls.jsonl` in the session folder: what it was for, what it cost and what came of it.
 /// The names are OpenTelemetry's for generative AI (github.com/open-telemetry/semantic-conventions-genai), so a trace
 /// exporter could send them as they are. The `theseus.` ones are ours. No transcript text, no key.
-struct CallRecord: Encodable, Sendable {
+struct CallRecord: Codable, Sendable {
     /// What the call was for: triage, search, proactive, refresh, ask, map, merge, tidy, reasoning.
     var step: String
     /// The newest transcript line when it began.
@@ -56,6 +56,27 @@ struct CallRecord: Encodable, Sendable {
     }
 }
 
+extension CallRecord {
+    /// Reads a line back, for a run that is carried on (`theseus import`).
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: Key.self)
+        self.init(step: try c.decode(String.self, forKey: .step), line: try c.decode(Int.self, forKey: .line),
+                  startedAt: try c.decode(Date.self, forKey: .startedAt), requestModel: try c.decode(String.self, forKey: .requestModel))
+        seconds = try c.decode(Double.self, forKey: .seconds)
+        responseModel = try c.decodeIfPresent(String.self, forKey: .responseModel)
+        usage.cacheRead = try c.decode(Int.self, forKey: .cacheRead)
+        usage.cacheWrite = try c.decode(Int.self, forKey: .cacheWrite)
+        usage.input = try c.decode(Int.self, forKey: .input) - usage.cacheRead - usage.cacheWrite
+        usage.output = try c.decode(Int.self, forKey: .output)
+        usage.searches = try c.decode(Int.self, forKey: .searches)
+        usage.cost = try c.decode(Double.self, forKey: .cost)
+        outcome = try c.decode(String.self, forKey: .outcome)
+        dropped = try c.decodeIfPresent([String].self, forKey: .dropped) ?? []
+        errorType = try c.decodeIfPresent(String.self, forKey: .errorType)
+        errorMessage = try c.decodeIfPresent(String.self, forKey: .errorMessage)
+    }
+}
+
 /// Why the accuracy rules dropped an unprompted card (`Session.cards(from:…)`).
 enum CardDrop: String {
     case noSource = "no source from this search", lowConfidence = "low confidence", noDetail = "no detail"
@@ -76,8 +97,16 @@ extension CallRecord {
             enum CodingKeys: String, CodingKey { case step = "theseus.step", line = "theseus.line", outcome = "theseus.outcome", error = "error.type" }
         }
         let text = (try? String(contentsOf: dir.appendingPathComponent("calls.jsonl"), encoding: .utf8)) ?? ""
-        let calls = text.split(separator: "\n").compactMap { try? JSONDecoder().decode(Call.self, from: Data($0.utf8)) }
+        var calls = text.split(separator: "\n").compactMap { try? JSONDecoder().decode(Call.self, from: Data($0.utf8)) }
         var out: [Int] = [], routed: Int?, read = 0
+        // An import reads its topics side by side, and a stretch Claude declined again in smaller parts, so the order of
+        // its calls says nothing. Its own state does. What was said since is read from the log as always.
+        if let i = Files.readJSON(dir.appendingPathComponent(ImportState.file), as: ImportState.self) {
+            let imported = i.finished ? i.walked : count
+            out = i.unread(of: imported)
+            read = imported
+            calls.removeAll { $0.line <= imported }
+        }
         for c in calls {
             switch (c.step, c.error) {
             case ("where", nil), ("map", nil): routed = c.line
