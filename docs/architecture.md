@@ -133,6 +133,7 @@ stateDiagram-v2
 - A pause, by you or because someone is listening, holds the whole queue. A problem with the account stops every recording that waits; any other problem stops only its own.
 - While there is work, closing the last window doesn't quit the app. The Mac is kept from sleeping only while an import is really working.
 - A session that is still being made can be opened but not recorded into, asked in or shared.
+- The project chosen for a recording is kept in the queue (`ImportItem.project`). The session is put in it when the import finishes, just before the queue saves it as finished, so a quit in between only does it again. One that is in a project by then stays there, and one whose project was deleted is in none.
 
 ## Asking about earlier sessions
 
