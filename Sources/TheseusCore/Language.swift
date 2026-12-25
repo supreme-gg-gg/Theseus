@@ -52,6 +52,17 @@ struct SessionLanguage: Identifiable, Hashable, Sendable {
         }
     }
 
+    /// The language a question was typed in, for an answer outside any session (a project's page). A name or a term in
+    /// another script doesn't decide it: "Priya 说了什么？" is Chinese and "What did 小王 say?" is English.
+    static func of(_ text: String) -> SessionLanguage {
+        let words = Words.tokens(text), unspaced = words.filter { $0.contains(where: \.isUnspaced) }
+        let telling = unspaced.count * 2 >= words.count ? unspaced : words.filter { !$0.contains(where: \.isUnspaced) }
+        let r = NLLanguageRecognizer()
+        r.languageConstraints = tested.map { NLLanguage($0.id) }
+        r.processString(Words.join(telling))
+        return tested.first { $0.id == r.dominantLanguage?.rawValue } ?? .english
+    }
+
     /// Settings: the language a new session starts in.
     static let defaultsKey = "sessionLanguage"
     static var preferred: SessionLanguage { saved(UserDefaults.standard.string(forKey: defaultsKey)) }

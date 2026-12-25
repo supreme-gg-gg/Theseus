@@ -115,6 +115,30 @@ flowchart LR
 - **Pause:** the recognizer and the voices are fed only as fast as they read, so a pause stops them too, and no call is started.
 - **Failed calls:** a lost connection or a busy server is waited out with growing pauses, and nothing is skipped. A missing or refused key, no credit, or a file with no speech stops the import with the reason.
 
+## Asking about earlier sessions
+
+```mermaid
+sequenceDiagram
+    participant S as Session or project page
+    participant H as Haiku
+    participant D as Earlier sessions on disk
+    participant O as Opus
+    participant C as Code
+    S->>H: the question + the project's whole index
+    H-->>S: up to 6 topics to open, with lines
+    S->>D: read those lines (3,000 words at most)
+    S->>O: the question + the lines
+    O-->>C: the answer, with quotes
+    C-->>S: a card with a button for each quote found in a transcript
+```
+
+A project's index (`ProjectIndex`) is a few thousand words for a whole podcast: each session's title, date and people, and each topic with its summary, up to 10 points and the names its points mention. It is built from the maps in code, with no model call, so it can always be thrown away and built again. There is no vector search: Haiku reads the index whole.
+
+- **What isn't on a map** is listed too. `ArgumentMap.unread` keeps the lines Claude declined or couldn't be reached for. The index shows how each such stretch starts, so it can still be opened, and "not found" says that part of a session couldn't be read.
+- **On a project's page** (`ProjectAnswers`) the answer comes from those lines alone. During a session the same lines go with the question, and Opus answers from them or searches the web, whichever the question needs (`Session.lookUp`).
+- **"Last time you argued…"** is noticed by triage, which already reads every new line, so listening for it is no extra call (`Session.remind`). It counts as one of the level's own checks, so on Quiet triage isn't asked for it and nothing is looked up, and a card that mostly repeats one already shown is dropped.
+- **Earlier sessions stay out of the map and the fact checks**, or something said last month could show up as said today (`Session.ownCards`).
+
 ## The phone's live chat
 
 ```mermaid
@@ -139,12 +163,12 @@ Each session is a folder: `~/Documents/Theseus Sessions/<id>/` on the Mac, and t
 
 | File | What's in it |
 |---|---|
-| `meta.json` | Title, start time, outline, card frequency, speaker names, and the file's name if it was imported |
+| `meta.json` | Title, start time, outline, card frequency, speaker names, the project it is in, and the file's name if it was imported |
 | `transcript.jsonl` | One line per utterance: time, text, speaker, and whether it was a question |
 | `cards.json` | Every card, with its verdict, confidence, sources and the line it came from |
 | `claims.json` | Claims left to check (Quiet, Balanced) and whether a check found no clear answer |
 | `checks.json` | When Theseus last checked something on its own, and claims that gave no card, so a continued session still knows |
-| `map.json` | The argument map, including folded nodes and aliases |
+| `map.json` | The argument map, including folded nodes and aliases, and the lines that never got onto it |
 | `map-edits.jsonl` | Every map change, with the node before and after |
 | `usage.json` | Tokens and cost per model |
 | `calls.jsonl` | One line per model call: step, model, tokens, seconds, cost, outcome, and why the rules dropped anything (`CallRecord`). Stays on the device it was made on |
@@ -156,6 +180,15 @@ Each session is a folder: `~/Documents/Theseus Sessions/<id>/` on the Mac, and t
 | `audio/chapters.json` | Mac, podcast mode only: chapter titles that were changed and chapters that were removed. Thrown away when the takes change. Not part of a shared session |
 
 The recap is built from these files with no model call. A file that can't be read is renamed `*.bad` and reported, never overwritten. CLI runs (`make replay`) also write `events.jsonl` and `summary.md` for tests.
+
+A project is a folder too, next to the sessions: `~/Documents/Theseus Projects/<id>/`. It points at sessions by id and holds no copy of them.
+
+| File | What's in it |
+|---|---|
+| `project.json` | Name, whether it is a podcast, and anything kept out of lookups (no control for that yet) |
+| `index.json` | What it remembers of each session. Rebuilt when a session changes |
+| `answers.json` | Questions asked on its page, with their answers |
+| `usage.json`, `calls.jsonl` | Cost and model calls of those questions, as for a session |
 
 ## Cost and credentials
 

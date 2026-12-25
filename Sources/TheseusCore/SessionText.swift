@@ -24,6 +24,10 @@ enum SessionText: CaseIterable {
     case answering, researching, unverifiedCard
     // The card Theseus writes itself when a question got no answer (`Session.noAnswerCard`).
     case noReliableAnswer, couldntFinish, searchedNoAnswer, foundNoAnswer, cantReachClaude, keyNotAccepted, declined, askAgain
+    // Cards that rest on earlier sessions of a project, and the answer when they have nothing on it.
+    case fromEarlier, earlierSessions, episodeNumber
+    case notInEpisodes, notInConversations, notFoundUnread, notAmongTopics, oneEpisode, severalEpisodes, oneConversation, severalConversations
+    case couldBeMissed, partUnread, andMore
     // Claims worth checking, under the cards.
     case worthChecking, notCheckedYet, checking, checkedNoAnswer, check, checkNamed, showAll, showFewer, toCheck
     // Reasoning notes.
@@ -87,6 +91,21 @@ enum SessionText: CaseIterable {
         case .keyNotAccepted: "Claude didn't accept the API key. Check it in Settings, then ask again."
         case .declined: "Claude declined to answer this question."
         case .askAgain: "Ask again."
+
+        case .fromEarlier: "From earlier"
+        case .earlierSessions: "Earlier Sessions"
+        case .episodeNumber: "Ep %@"
+        case .notInEpisodes: "Not found in earlier episodes"
+        case .notInConversations: "Not found in earlier conversations"
+        case .notFoundUnread: "Not found, but not everything could be read"
+        case .notAmongTopics: "It isn't among the topics and main points of %@ searched."
+        case .oneEpisode: "the one episode"
+        case .severalEpisodes: "the %d episodes"
+        case .oneConversation: "the one conversation"
+        case .severalConversations: "the %d conversations"
+        case .couldBeMissed: "A passing remark could be missed."
+        case .partUnread: "Part of %@ couldn't be read, so it could be there."
+        case .andMore: "%@ and %d more"
 
         case .worthChecking: "Worth Checking"
         case .notCheckedYet: "Not checked yet"
@@ -218,6 +237,14 @@ enum SessionText: CaseIterable {
         .keyNotAccepted: "Claude 未接受 API 密钥。请在设置（Settings）中检查后再问一次。",
         .declined: "Claude 拒绝回答这个问题。",
         .askAgain: "请再问一次。",
+
+        .fromEarlier: "此前谈到", .earlierSessions: "以往的讨论", .episodeNumber: "第 %@ 集",
+        .notInEpisodes: "往期节目中未找到", .notInConversations: "以往的对话中未找到",
+        .notFoundUnread: "未找到，但有部分内容无法读取",
+        .notAmongTopics: "已查看%@的话题和要点，没有找到。",
+        .oneEpisode: "仅有的 1 期节目", .severalEpisodes: " %d 期节目", .oneConversation: "仅有的 1 次对话", .severalConversations: " %d 次对话",
+        .couldBeMissed: "一带而过的内容可能会漏掉。",
+        .partUnread: "%@有部分内容无法读取，也许就在其中。", .andMore: "%@等，另有 %d 次",
 
         .worthChecking: "值得核查", .notCheckedYet: "尚未核查", .checking: "正在核查…",
         .checkedNoAnswer: "已核查，暂无明确结论",
@@ -351,8 +378,8 @@ extension Confidence {
 }
 
 extension Card {
-    /// The card's header word on both apps: "You asked" for an answer, otherwise its kind.
-    func originLabel(in l: SessionLanguage) -> String { origin == .direct ? l[.youAsked] : kind.title(in: l) }
+    /// The card's header word on both apps: "You asked" for an answer, "From earlier" for a reminder, otherwise its kind.
+    func originLabel(in l: SessionLanguage) -> String { origin == .direct ? l[.youAsked] : moments != nil ? l[.fromEarlier] : kind.title(in: l) }
 
     /// The header line: "Fact check · Supported", or just "You asked" / the kind when there is no verdict.
     func kicker(in l: SessionLanguage) -> String {
@@ -361,7 +388,8 @@ extension Card {
     }
 
     /// What an unprompted card checked, in the speakers' words: "Re: “…”". Answers show the question instead.
-    func reLine(in l: SessionLanguage) -> String? { origin == .proactive && !about.isEmpty ? l.text(.re, about) : nil }
+    /// A reminder of an earlier session has none: its `about` is what was looked up, not something anyone said.
+    func reLine(in l: SessionLanguage) -> String? { origin == .proactive && !about.isEmpty && moments == nil ? l.text(.re, about) : nil }
 }
 
 extension ReasoningKind {

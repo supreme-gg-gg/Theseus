@@ -79,6 +79,9 @@ struct Card: Codable, Identifiable, Hashable {
     var unsearched: Bool? = nil
     /// What it checked is the claim of its map node, so its verdict is the node's badge. nil or false: it is only about the node.
     var checksNode: Bool? = nil
+    /// The places in earlier sessions of the project that it rests on; empty when it says they have nothing on it. nil on
+    /// every other card. Nothing in it was said in this session, so it stays off the map and out of the checks.
+    var moments: [Moment]? = nil
 
 }
 
@@ -148,6 +151,9 @@ struct ArgumentMap: Codable, Hashable {
     var activeTopic: String?
     /// Nodes folded into another by the merger. Kept, so nothing is lost and a merge can be undone.
     var archive: [MapNode]?
+    /// Lines that never got onto the map: Claude declined them, or couldn't be reached before the session ended.
+    /// nil in a session saved before this was kept.
+    var unread: [Int]?
 
     func node(_ id: String) -> MapNode? { nodes.first { $0.id == id } }
 }
@@ -198,6 +204,8 @@ struct SessionMeta: Codable, Identifiable, Hashable {
     var proactivity: Proactivity
     /// Names the user gave detected speakers, e.g. "Speaker 1" -> "Ben".
     var speakerNames: [String: String]? = nil
+    /// The project it is in (Project.swift). One this device doesn't have shows as none.
+    var project: String? = nil
     /// The language it is held in (`SessionLanguage.id`). nil: English, as every session before languages was.
     var language: String? = nil
     /// The name of the audio file it was made from (Import.swift). nil: it was held live.
@@ -296,6 +304,7 @@ struct TriageDTO: Decodable {
     var claim: String?
     var label: String?      // the claim in a few words, for the list
     var priority: String?   // high | normal
+    var earlier: String?    // what someone referred to from an earlier session of the project
 }
 
 /// A claim worth checking that Theseus didn't check on its own (Quiet, Balanced). A tap checks it.

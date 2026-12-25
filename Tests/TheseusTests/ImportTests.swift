@@ -413,6 +413,41 @@ final class ImportTests: ImportTestCase {
         XCTAssertEqual(r.status, .finished)
         XCTAssertEqual(r.state.declined, [27])
         XCTAssertEqual(r.state.read["t-2"], 20)
+        // The map keeps it, so a project can say what wasn't read. The parts around it were declined first and then read.
+        XCTAssertEqual(Files.readJSON(out.appendingPathComponent("map.json"), as: ArgumentMap.self)?.unread, [27])
+        XCTAssertEqual(CallRecord.unmappedLines(in: out, count: length), [27])
+        XCTAssertEqual(ProjectIndex.Entry(sessionAt: out)?.unread?.map(\.line), [27])
+    }
+
+    /// A session that is still being imported can already be in a project (its folder is an ordinary session's).
+    func testAnUnfinishedImportInAProject() async throws {
+        let library = dir.appendingPathComponent("library"), at = library.appendingPathComponent("s1")
+        Session.libraryOverride = library
+        defer { Session.libraryOverride = nil }
+        let project = try XCTUnwrap(Project.create(name: "Rents", podcast: true))
+        let first = ready(try ImportRunner(audio: audio, dir: at, date: recorded, seconds: 600))
+        XCTAssertNil(ProjectIndex.Entry(sessionAt: at), "nothing in it yet")
+        XCTAssertTrue(Project.put(sessionAt: at, in: project.id))
+        XCTAssertEqual(project.index.entries.count, 0)
+        // It stops while the points are being read.
+        let reply = claude.reply[.points]!
+        var reads = 0
+        claude.reply[.points] = { body in reads += 1; if reads > 2 { first.cancel(); throw CancellationError() }; return try await reply(body) }
+        await first.run()
+        XCTAssertEqual(first.status, .cancelled)
+        Project.refresh(sessionAt: at)
+        let half = try XCTUnwrap(project.index.entries.first)
+        XCTAssertFalse(half.topics.isEmpty)
+        XCTAssertFalse((half.unread ?? []).isEmpty, "what wasn't read is said")
+        claude.reply[.points] = reply
+        let second = ready(try XCTUnwrap(ImportRunner(dir: at)))
+        await second.run()
+        XCTAssertEqual(second.status, .finished)
+        XCTAssertEqual(Session.open(dir: at, tickInterval: nil)?.meta.project, project.id, "carrying on keeps the project")
+        let whole = project.sync(with: SessionSummary.all(in: library))
+        XCTAssertEqual(whole.entries.map(\.topics.count), [3])
+        XCTAssertNil(whole.entries[0].unread)
+        XCTAssertEqual(whole.entries[0].date, recorded)
     }
 
     // MARK: Lines and voices
