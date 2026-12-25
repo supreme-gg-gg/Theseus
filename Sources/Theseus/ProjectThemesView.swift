@@ -9,6 +9,8 @@ struct ProjectPlace: Equatable {
     /// nil until one is chosen: the page then opens on Themes, or on the sessions while there are no themes.
     var tab: Tab?
     var shown: Shown?
+    /// The cards that were opened under Evidence.
+    var opened: Set<String> = []
 }
 
 /// The themes on the left, the one that was chosen on the right.
@@ -89,6 +91,7 @@ private struct ThemeRow: View {
 private struct ThemeDetail: View {
     let page: ThemePage
     let waiting: String
+    @State private var opened: Set<String> = []
 
     var body: some View {
         VStack(alignment: .leading, spacing: Space.large * 1.5) {
@@ -125,7 +128,7 @@ private struct ThemeDetail: View {
             }
             if !page.evidence.isEmpty {
                 section("Evidence") {
-                    ForEach(page.evidence) { CheckedRow(checked: $0) }
+                    ForEach(page.evidence) { CheckedRow(checked: $0, opened: $opened) }
                 }
             }
         }
@@ -150,14 +153,15 @@ private struct ThemeDetail: View {
 /// A checked card on one line. A click shows all of it, with its sources, underneath.
 struct CheckedRow: View {
     let checked: ThemePage.Checked
-    @State private var open = false
+    @Binding var opened: Set<String>
     @State private var hovering = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    private var open: Bool { opened.contains(checked.id) }
 
     var body: some View {
         VStack(alignment: .leading, spacing: Space.small) {
             Button {
-                withAnimation(.unlessReduced(reduceMotion, .easeInOut(duration: 0.18))) { open.toggle() }
+                withAnimation(.unlessReduced(reduceMotion, .easeInOut(duration: 0.18))) { opened.formSymmetricDifference([checked.id]) }
             } label: {
                 HStack(alignment: .firstTextBaseline, spacing: Space.medium) {
                     Label { Text(checked.card.headline).multilineTextAlignment(.leading) } icon: {
@@ -185,6 +189,7 @@ struct CheckedRow: View {
 struct EvidenceList: View {
     let evidence: ProjectEvidence
     let project: Project
+    @Binding var opened: Set<String>
 
     var body: some View {
         if evidence.groups.isEmpty {
@@ -197,7 +202,7 @@ struct EvidenceList: View {
                     VStack(alignment: .leading, spacing: Space.small) {
                         Text(g.name).font(.headline)
                         ForEach(g.cards) { c in
-                            CheckedRow(checked: c)
+                            CheckedRow(checked: c, opened: $opened)
                             if c.id != g.cards.last?.id { Divider() }
                         }
                     }

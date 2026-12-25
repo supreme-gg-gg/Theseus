@@ -41,7 +41,7 @@ struct ProjectPage: View {
                     askField.padding(Space.medium).frame(maxWidth: 760)
                 }
             case .evidence:
-                ScrollView { if let evidence { EvidenceList(evidence: evidence, project: project).padding(Space.large) } }
+                ScrollView { if let evidence { EvidenceList(evidence: evidence, project: project, opened: place.opened).padding(Space.large) } }
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
         }
