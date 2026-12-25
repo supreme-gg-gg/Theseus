@@ -39,7 +39,7 @@ enum Recording {
                     try await withThrowingTaskGroup(of: Void.self) { group in
                         group.addTask {
                             defer { heard.finish() }
-                            _ = try await Transcriber.phrases(in: url, onPhrase: { heard.yield(Transcriber.words(of: $0, from: $1, to: $2)) })
+                            _ = try await Transcriber.phrases(in: url, hold: hold, onPhrase: { heard.yield(Transcriber.words(of: $0, from: $1, to: $2)) })
                         }
                         group.addTask {
                             for await p in phrases { await desk.add(p) }

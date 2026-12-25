@@ -102,14 +102,17 @@ flowchart LR
     V --> L
     L --> R["Router, in order<br/>finds the topics"]
     R --> P["Points<br/>topics side by side,<br/>each in order"]
-    P --> G["Topic merger<br/>once per topic"]
+    P --> Q["Last look<br/>a main point<br/>that was missed?"]
+    Q --> G["Topic merger<br/>once per topic"]
     G --> T["Global tidy<br/>groups topics,<br/>sets the question"]
     L --> C["Triage<br/>lists claims to check"]
 ```
 
 - **Lines** (`Recording.swift`): each word gets a voice first, and only then are lines cut, so two people never share one.
 - **No scheduler:** `ImportRunner` decides what is read when. The wake phrase, cards, notes and searches have no part in it. The session is on Quiet and keeps the day it was recorded, also when a claim is checked later.
+- **The last look:** a long topic is read a part at a time, and each part may only add about one point per minute, so a main position can fall between two parts. Once a topic is read, one more call sees all of it and may only add what is missing, five points at most.
 - **Stop and resume:** `import.json` is written after every step, in one write, and holds how far each topic was read and the map as it was then. With `import-lines.jsonl` (the transcript with its real times) it is all a new process needs, so only calls that were still running are made again.
+- **Pause:** the recognizer and the voices are fed only as fast as they read, so a pause stops them too, and no call is started.
 - **Failed calls:** a lost connection or a busy server is waited out with growing pauses, and nothing is skipped. A missing or refused key, no credit, or a file with no speech stops the import with the reason.
 
 ## The phone's live chat

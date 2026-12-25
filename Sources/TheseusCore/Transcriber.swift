@@ -733,7 +733,8 @@ final class Transcriber: ObservableObject {
     }
 
     /// The finalized phrases of a recording as the recognizer gives them. `onPhrase` gets each one as it is ready.
-    nonisolated static func phrases(in url: URL, progress: @escaping @Sendable (Double) -> Void = { _ in },
+    /// `hold`: awaited before each stretch of audio, so the recognizer can be paused.
+    nonisolated static func phrases(in url: URL, hold: (@Sendable () async throws -> Void)? = nil, progress: @escaping @Sendable (Double) -> Void = { _ in },
                                     onPhrase: @escaping @Sendable (AttributedString, Double, Double) -> Void = { _, _, _ in }) async throws
         -> [(text: AttributedString, start: Double, end: Double)] {
         let module = try await makeModule(live: false)
@@ -751,7 +752,9 @@ final class Transcriber: ObservableObject {
             return out
         }
         return try await withTaskCancellationHandler {
-            if let last = try await analyzer.analyzeSequence(from: file) {
+            let last = if let hold { try await analyzer.analyzeSequence(try await Stretches.of(file, for: module, hold: hold)) }
+                       else { try await analyzer.analyzeSequence(from: file) }
+            if let last {
                 try await analyzer.finalizeAndFinish(through: last)
             } else {
                 await analyzer.cancelAndFinishNow()
@@ -760,6 +763,40 @@ final class Transcriber: ObservableObject {
         } onCancel: {
             // Whoever asked has gone (the Export Episode sheet was closed mid-search): don't listen to the rest.
             Task { await analyzer.cancelAndFinishNow() }
+        }
+    }
+
+    /// A recording in stretches of a few seconds, each read only when the recognizer asks for it.
+    private final class Stretches: @unchecked Sendable {   // asked for one at a time
+        private let file: AVAudioFile, converter: AVAudioConverter, format: AVAudioFormat
+        private var ended = false
+        private init(_ file: AVAudioFile, _ converter: AVAudioConverter, _ format: AVAudioFormat) { (self.file, self.converter, self.format) = (file, converter, format) }
+
+        nonisolated static func of(_ file: AVAudioFile, for module: SpeechTranscriber, hold: @escaping @Sendable () async throws -> Void) async throws
+            -> AsyncThrowingStream<AnalyzerInput, Error> {
+            let natural = file.processingFormat
+            guard let format = await SpeechAnalyzer.bestAvailableAudioFormat(compatibleWith: [module], considering: natural),
+                  let converter = AVAudioConverter(from: natural, to: format) else {
+                throw LLMError(kind: .api, message: "Speech recognition can't read this kind of audio.")
+            }
+            let all = Stretches(file, converter, format)
+            return AsyncThrowingStream { try await hold(); return try all.next() }
+        }
+
+        private func next() throws -> AnalyzerInput? {
+            guard !ended, let out = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: AVAudioFrameCount(format.sampleRate * 4)) else { return nil }
+            var problem: Error?, failed: NSError?
+            converter.convert(to: out, error: &failed) { [file] want, status in
+                let frames = min(max(want, 4096), AVAudioFrameCount(file.processingFormat.sampleRate))
+                guard file.framePosition < file.length, let b = AVAudioPCMBuffer(pcmFormat: file.processingFormat, frameCapacity: frames) else { status.pointee = .endOfStream; return nil }
+                do { try file.read(into: b, frameCount: frames) } catch { problem = error }
+                guard problem == nil, b.frameLength > 0 else { status.pointee = .endOfStream; return nil }
+                status.pointee = .haveData
+                return b
+            }
+            if let error = problem ?? failed { throw error }
+            if out.frameLength < out.frameCapacity { ended = true }
+            return out.frameLength > 0 ? AnalyzerInput(buffer: out) : nil
         }
     }
 

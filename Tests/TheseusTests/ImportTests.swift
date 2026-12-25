@@ -2,13 +2,13 @@ import Foundation
 import XCTest
 @testable import Theseus
 
-/// `ImportRunner` on a made-up recording: ten minutes, three topics one after the other, two speakers.
+/// A made-up recording: ten minutes, three topics one after the other, two speakers.
 @MainActor
-final class ImportTests: SessionTestCase {
-    private let recorded = Date(timeIntervalSince1970: 1_706_011_200)   // 23 January 2024
-    private let length = 60, perTopic = 20
-    private var audio: URL { dir.appendingPathComponent("talk.mp3") }
-    private var out: URL { dir.appendingPathComponent("run") }
+class ImportTestCase: SessionTestCase {
+    let recorded = Date(timeIntervalSince1970: 1_706_011_200)   // 23 January 2024
+    let length = 60, perTopic = 20
+    var audio: URL { dir.appendingPathComponent("talk.mp3") }
+    var out: URL { dir.appendingPathComponent("run") }
 
     override func setUp() async throws {
         try await super.setUp()
@@ -19,34 +19,35 @@ final class ImportTests: SessionTestCase {
 
     // MARK: The recording and its replies
 
-    private func word(_ i: Int) -> String {
+    func word(_ i: Int) -> String {
         let c = Array("bdfgklmnprst"), v = Array("aeiou")
         return String([c[i % 12], v[i / 12 % 5], c[i / 60 % 12], v[(i + 2) % 5], c[(i * 7 + 3) % 12]])
     }
-    private func line(_ n: Int, _ text: String? = nil) -> TimedUtterance {
+    func line(_ n: Int, _ text: String? = nil) -> TimedUtterance {
         TimedUtterance(text: text ?? (0..<30).map { word(n * 31 + $0) }.joined(separator: " ") + ".", start: Double(n - 1) * 10, end: Double(n - 1) * 10 + 9,
                        speaker: "Speaker \(n % 2 + 1)")
     }
-    private var talk: [TimedUtterance] { (1...length).map { line($0) } }
+    var talk: [TimedUtterance] { (1...length).map { line($0) } }
 
-    private func text(_ body: [String: Any]) -> String {
+    func text(_ body: [String: Any]) -> String {
         let content = (body["messages"] as? [[String: Any]])?.first?["content"] as? [[String: Any]]
         return (content ?? []).compactMap { $0["text"] as? String }.joined(separator: "\n")
     }
     /// The numbers of the lines shown as new.
-    private func new(_ text: String) -> [Int] {
+    func new(_ text: String) -> [Int] {
         text.split(separator: "\n").filter { $0.contains(#/^L\d+ \[/#) && !$0.hasSuffix("(context)") }.compactMap { Int($0.dropFirst().prefix { $0.isNumber }) }
     }
-    private func topic(_ n: Int) -> Int { (n - 1) / perTopic + 1 }
-    private func topicRead(_ text: String) -> Int { Int(text.matches(of: #/\(id t-(\d)\)/#).last?.1 ?? "") ?? 0 }
+    func topic(_ n: Int) -> Int { (n - 1) / perTopic + 1 }
+    func topicRead(_ text: String) -> Int { Int(text.matches(of: #/\(id t-(\d)\)/#).last?.1 ?? "") ?? 0 }
 
-    private func answer() {
+    func answer() {
         claude.reply[.whereNow] = { [self] body in
             let n = new(text(body)), last = n.last!, t = topic(last)
             let first = n.first { topic($0) == t }!
             return StandInClaude.json(#"{"route": "new", "new_topic_id": "t-\#(t)", "new_topic_label": "\#(word(t)) \#(word(t + 70))", "from_line": \#(first), "current_node_id": ""}"#)
         }
         claude.reply[.points] = { [self] body in
+            if isLastLook(body) { return StandInClaude.json(#"{"ops": [], "topic_summary": "What was said.", "central_question": ""}"#) }
             let n = new(text(body))[0]
             return StandInClaude.json(#"{"ops": [{"op": "add", "id": "c-\#(n)", "parent": "", "type": "claim", "label": "\#(word(n * 3)) \#(word(n * 5 + 200)) \#(word(n * 7 + 400))", "first_line": \#(n)}], "topic_summary": "What was said.", "central_question": "Should cities cap the rent?"}"#)
         }
@@ -58,10 +59,10 @@ final class ImportTests: SessionTestCase {
         }
     }
 
-    private func runner(_ lines: [TimedUtterance]? = nil) throws -> ImportRunner {
+    func runner(_ lines: [TimedUtterance]? = nil) throws -> ImportRunner {
         ready(try ImportRunner(audio: audio, dir: out, date: recorded, seconds: 600), lines)
     }
-    private func ready(_ r: ImportRunner, _ lines: [TimedUtterance]? = nil) -> ImportRunner {
+    func ready(_ r: ImportRunner, _ lines: [TimedUtterance]? = nil) -> ImportRunner {
         let lines = lines ?? talk
         r.source = { _, _ in
             AsyncThrowingStream { s in
@@ -73,16 +74,22 @@ final class ImportTests: SessionTestCase {
         r.wait = { _ in await Task.yield(); try Task.checkCancellation() }
         return r
     }
-    private func reads(from: Int = 0) -> [[Int]] {
-        claude.calls.indices.dropFirst(from).filter { claude.calls[$0] == .points }.map { new(text(claude.bodies[$0])) }
+    /// The last look at a topic, for a main point its reads missed.
+    func isLastLook(_ body: [String: Any]) -> Bool { text(body).contains("This is the last look before the topic is finished") }
+    /// The new lines of each read of a topic, without that last look.
+    func reads(from: Int = 0) -> [[Int]] {
+        claude.calls.indices.dropFirst(from).filter { claude.calls[$0] == .points && !isLastLook(claude.bodies[$0]) }.map { new(text(claude.bodies[$0])) }
     }
-    private func logged(in dir: URL) -> [String: Int] {
+    func logged(in dir: URL) -> [String: Int] {
         let log = (try? String(contentsOf: dir.appendingPathComponent("calls.jsonl"), encoding: .utf8)) ?? ""
         let steps = log.split(separator: "\n").compactMap { (try? JSONSerialization.jsonObject(with: Data($0.utf8)) as? [String: Any])?["theseus.step"] as? String }
         return Dictionary(steps.map { ($0, 1) }, uniquingKeysWith: +)
     }
-    private func shape(_ m: ArgumentMap) -> Set<String> { Set(m.nodes.map { "\($0.id) < \($0.parent): \($0.label)" }) }
+    func shape(_ m: ArgumentMap) -> Set<String> { Set(m.nodes.map { "\($0.id) < \($0.parent): \($0.label)" }) }
+}
 
+/// `ImportRunner`: one recording from start to end, and what goes wrong on the way.
+final class ImportTests: ImportTestCase {
     // MARK: A whole import
 
     func testARecordingBecomesASession() async throws {
@@ -128,6 +135,23 @@ final class ImportTests: SessionTestCase {
         XCTAssertTrue(s.cards.isEmpty && s.notes.isEmpty)
         XCTAssertEqual(try Data(contentsOf: audio), before)
         XCTAssertFalse(try FileManager.default.contentsOfDirectory(atPath: out.path).contains { $0.hasSuffix(".mp3") }, "the recording isn't copied")
+    }
+
+    func testAPointTheReadsMissedIsAddedAtTheEnd() async throws {
+        let points = claude.reply[.points]!
+        claude.reply[.points] = { [self] body in
+            guard isLastLook(body) else { return try await points(body) }
+            XCTAssertEqual(new(text(body)).count, perTopic, "everything said on the topic")
+            let t = topicRead(text(body))
+            // Only what is missing: it can't change what is there.
+            return StandInClaude.json(#"{"ops": [{"op": "add", "id": "c-missed-\#(t)", "parent": "t-\#(t)", "type": "claim", "label": "\#(word(t * 13 + 801)) \#(word(t * 17 + 901))", "first_line": \#(t * perTopic - 1)}, {"op": "update", "id": "t-\#(t)", "label": "Something else"}], "topic_summary": "", "central_question": ""}"#)
+        }
+        let r = try runner()
+        await r.run()
+        XCTAssertEqual(r.status, .finished)
+        XCTAssertEqual(Set(r.session.map.nodes.map(\.id).filter { $0.hasPrefix("c-missed") }), ["c-missed-1", "c-missed-2", "c-missed-3"])
+        XCTAssertFalse(r.session.map.nodes.contains { $0.label == "Something else" })
+        XCTAssertEqual(logged(in: out)["missing"], 3, "once for each topic")
     }
 
     func testTheWakePhraseIsOnlyTalkHere() async throws {

@@ -20,6 +20,8 @@ struct ImportState: Codable {
     /// The lines said on each topic, in order, and how many of them are on the map.
     var topicLines: [String: [Int]] = [:]
     var read: [String: Int] = [:]
+    /// Topics whose points were compared once more with everything said on them.
+    var checked: [String] = []
     /// Topics that are finished: read to the end, and tidied.
     var topicsDone: [String] = []
     /// A question for the whole discussion, from the longest topic's read, in case the last pass gives none.
@@ -37,17 +39,26 @@ struct ImportState: Codable {
 
 /// Why an import stopped. Starting it again carries on where it was.
 enum ImportProblem: LocalizedError, Equatable {
-    case noKey, refusedKey(String), noCredit(String), noSpeech, unreadable(String), otherFile, failed(String)
+    case noKey, refusedKey(String), noCredit(String), noSpeech, missing(String), unreadable(String), otherFile, failed(String)
 
     var errorDescription: String? {
         switch self {
-        case .noKey: return "There is no Claude API key."
+        case .noKey: return "There is no Claude API key. Add one in Settings."
         case .refusedKey(let why): return why
         case .noCredit(let why): return "The Claude account has no credit left, or reached its spending limit. \(why)"
         case .noSpeech: return "No speech was found in this recording."
+        case .missing(let path): return "The recording isn't there any more: \(path)"
         case .unreadable(let why): return "This recording can't be read: \(why)"
         case .otherFile: return "This session was being made from another recording."
         case .failed(let why): return why
+        }
+    }
+
+    /// It is about the Claude account, so every other import would stop the same way.
+    var isAccount: Bool {
+        switch self {
+        case .noKey, .refusedKey, .noCredit: return true
+        default: return false
         }
     }
 
@@ -124,12 +135,16 @@ final class ImportRunner: ObservableObject {
     var source: (URL, @escaping @Sendable () async throws -> Void) -> AsyncThrowingStream<Recording.Event, Error> = { Recording.events(from: $0, hold: $1) }
     var wait: (TimeInterval) async throws -> Void = { try await Task.sleep(for: .seconds($0)) }
 
+    /// What a recording of this length usually takes, before anything about it is known.
+    nonisolated static func usual(_ seconds: Double) -> (seconds: Double, dollars: Double) { (20 + seconds * 0.12, 0.005 + seconds / 3600 * 0.17) }
+
     // MARK: Start, or carry on
 
     /// A new session in `dir` (default: the library) from an audio file, which is only read.
     /// - date: when it was recorded; nil goes by the file.
     init(audio: URL, dir: URL? = nil, date: Date?, title: String? = nil, config: EngineConfig? = nil, seconds: Double? = nil) throws {
         let length: Double
+        guard FileManager.default.fileExists(atPath: audio.path) else { throw ImportProblem.missing(audio.path) }
         do { length = try seconds ?? Recording.seconds(of: audio) } catch { throw ImportProblem.unreadable(error.localizedDescription) }
         clock = ManualClock(start: date ?? Date())
         session = Session.create(title: title ?? audio.deletingPathExtension().lastPathComponent, dir: dir, clock: clock, config: config, tickInterval: nil)
@@ -179,7 +194,7 @@ final class ImportRunner: ObservableObject {
         task = nil
     }
 
-    /// Starts no more calls until `resume()`. Those running finish; so does the speech recognizer, which costs nothing.
+    /// Starts no more calls and reads no more audio until `resume()`. What is running finishes.
     func pause() { paused = true; if task != nil { status = .paused } }
     func resume() { paused = false; if task != nil { status = .working } }
     /// Stops at once. What is done stays, so it can be carried on.
@@ -266,6 +281,7 @@ final class ImportRunner: ObservableObject {
         // Carrying on: the recording is read again from the start (that is free, and keeps every voice's number), and
         // what is already there stays as it is.
         let had = said.last?.end ?? 0
+        guard FileManager.default.fileExists(atPath: state.audio) else { throw ImportProblem.missing(state.audio) }
         try await timing("transcript") {
             do {
                 for try await event in source(URL(fileURLWithPath: state.audio), { [weak self] in try await self?.hold() }) {
@@ -406,6 +422,7 @@ final class ImportRunner: ObservableObject {
             }
             size = Self.readWords
         }
+        try await findMissing(topic)
         try await merge(topic)
         state.topicsDone.append(topic)
         try save()
@@ -447,6 +464,38 @@ final class ImportRunner: ObservableObject {
         state.read[topic, default: 0] += part.count
         try save()
         session.importLog(call, changed, dropped: dropped)
+    }
+
+    /// The points were read a part at a time, about one a minute, so a main one can be missing. One more look with the whole
+    /// topic in view. The tidy after it folds what is there twice.
+    private func findMissing(_ topic: String) async throws {
+        let lines = state.topicLines[topic] ?? [], count = words(lines)
+        guard !state.checked.contains(topic), count > Self.readWords else { return }
+        let most = min(5, 2 + count / 700)
+        let ask = """
+            Every line above was read before, a part at a time, and the points in the topic came of it. This is the last look before the \
+            topic is finished, so go through the talk from start to end and compare: which main position, disagreement or main reason \
+            that someone argued is on none of the points, in any words? Add those, each with the line it was first said, and never more \
+            than \(most). An example, a detail or a point that is there in other words is not missing. Often nothing is: then add nothing.
+            """
+        do {
+            let text = lines.map { session.importFormat(session.lines[$0 - 1]) }.joined(separator: "\n")
+            let (reply, call) = try await untilItWorks(needed: false) {
+                try await session.importCall("missing", line: lines.last ?? said.count, as: MapEditDTO.self, system: Prompts.mapPointsSystem(outline: session.meta.outline),
+                                             input: .task(Prompts.mapPointsTask(map: session.map, topic: topic, lines: text, cards: [], newWords: count, maxNew: most, ask: ask)),
+                                             schema: Prompts.mapPointsSchema, effort: .medium, maxTokens: ReplyLimit.points)
+            }
+            var added = reply
+            added.ops = reply.ops?.filter { $0.op == "add" }
+            added.central_question = nil
+            var dropped: [MapDrop] = []
+            let changed = session.importEdit("missing:\(topic)", upTo: lines.last ?? said.count) {
+                $0.applyingPoints(added, topic: topic, upTo: said.count, maxNew: most) { dropped.append($0) }.withoutDrawer()
+            }
+            session.importLog(call, changed, dropped: dropped)
+        } catch is LLMError {}
+        state.checked.append(topic)
+        try save()
     }
 
     /// The live map's merger, once, with everything said on the topic in front of it.
