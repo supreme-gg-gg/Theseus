@@ -80,7 +80,7 @@ enum CLI {
       theseus project add <project> <session-dir>… --library DIR puts saved sessions in it
       theseus project list | index <project> --library DIR       the projects; what one remembers of its sessions
       theseus project ask <project> "<question>"… --library DIR  answers from its sessions, as the project page does
-      theseus project file | links <project> --library DIR      connects its sessions, oldest first (costs a few cents each); lists what was connected
+      theseus project file | links | themes <project> --library DIR   connects its sessions, oldest first (costs a few cents each); lists what was connected; its themes as the page shows them
           <project>             its name or its id
           --model M, --map-model M, --env-file FILE   as for replay
     """

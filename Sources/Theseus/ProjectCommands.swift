@@ -46,13 +46,21 @@ extension CLI {
         case "file":
             let config = EngineConfig(researchModel: o.value("model") ?? EngineConfig.defaultResearchModel, mapModel: o.value("map-model") ?? EngineConfig.defaultMapModel)
             let index = p.sync(with: SessionSummary.all(in: Session.root))
+            var total = 0.0
+            func cost(_ dir: URL) -> Double { (Files.readJSON(dir.appendingPathComponent("usage.json"), as: [String: Usage].self) ?? [:]).values.reduce(0) { $0 + $1.cost } }
             for e in p.waiting(index, ProjectConnections(project: p)) {
-                let before = p.cost, started = Date()
+                let dir = Session.root.appendingPathComponent(e.folder)
+                let before = cost(dir), started = Date()
                 let found = try await p.file(e, index: index, config: config)
-                print(String(format: "%@: %d topics opened, %d connections, %.1f s, $%.3f", e.title, found.candidates, found.links.count, Date().timeIntervalSince(started), p.cost - before))
+                print(String(format: "%@: %d topics opened, %d connections, %.1f s, $%.3f", e.title, found.candidates, found.links.count, Date().timeIntervalSince(started), cost(dir) - before))
+                total += cost(dir) - before
                 for d in found.dropped { print("   dropped \(d)") }
             }
-            print(String(format: "Project total: $%.3f", p.cost))
+            let before = p.cost
+            try await p.writeStands(config: config)
+            print(String(format: "Total: $%.3f, of which where the themes stand: $%.3f", total + p.cost - before, p.cost - before))
+        case "themes":
+            for t in ThemePage.all(p, index: p.sync(with: SessionSummary.all(in: Session.root))) { print(theme(t)) }
         case "links":
             print(links(ProjectConnections(project: p)))
         default:
@@ -60,6 +68,14 @@ extension CLI {
             return 2
         }
         return 0
+    }
+
+    static func theme(_ t: ThemePage) -> String {
+        var out = "\(t.theme.name) (\(t.sessionNames))\n  \(Words.join(t.stands ?? ["(not written)"]))\n"
+        for s in t.said { out += "  - \(s.point)\n    \(s.moment.speaker.map { "\($0): " } ?? "")“\(s.moment.quote)” [\(s.moment.label())]\n" }
+        for q in t.open { out += "  ? \(q.text)\n" }
+        for e in t.evidence { out += "  * \(e.card.headline) (\(e.session))\n" }
+        return out
     }
 
     /// Every connection with both quotes, for judging them by hand.

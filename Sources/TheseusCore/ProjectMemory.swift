@@ -299,13 +299,14 @@ final class ProjectAnswers: ObservableObject {
 }
 
 extension Project {
-    /// What questions and connections have cost, apart from the sessions themselves.
+    /// What questions about it have cost. Connecting a session is counted with that session.
     var cost: Double { usage.values.reduce(0) { $0 + $1.cost } }
     private var usage: [String: Usage] { Files.readJSON(dir.appendingPathComponent("usage.json"), as: [String: Usage].self) ?? [:] }
 
-    /// Makes a model call for the project, times it, and adds it to the project's cost and call log.
+    /// Makes a model call for the project, times it, and adds it to the project's call log, and to its cost or
+    /// that of the session in a folder.
     @MainActor
-    func timed<T>(_ step: String, _ client: ClaudeClient, _ body: (ClaudeClient) async throws -> (T, Usage, String)) async throws -> T {
+    func timed<T>(_ step: String, _ client: ClaudeClient, session: URL? = nil, _ body: (ClaudeClient) async throws -> (T, Usage, String)) async throws -> T {
         var call = CallRecord(step: step, line: 0, startedAt: Date(), requestModel: client.model)
         func done(_ u: Usage?, _ model: String?, _ outcome: String) {
             call.seconds = Date().timeIntervalSince(call.startedAt)
@@ -314,9 +315,11 @@ extension Project {
             if let u, let model {
                 call.usage = u
                 call.responseModel = model
-                var all = usage
-                all[model] = (all[model] ?? Usage()) + u
-                Files.writeJSON(all, to: dir.appendingPathComponent("usage.json"))
+                if let session { Session.add(u, model: model, at: session) } else {
+                    var all = usage
+                    all[model] = (all[model] ?? Usage()) + u
+                    Files.writeJSON(all, to: dir.appendingPathComponent("usage.json"))
+                }
             }
             Files.appendLine(call, to: dir.appendingPathComponent("calls.jsonl"))
         }

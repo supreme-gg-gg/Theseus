@@ -26,6 +26,8 @@ struct ProjectLink: Codable, Identifiable, Hashable {
     var earlier: LinkEnd
     /// What both ends are about: the subject, or the claim they take a position on.
     var about: String
+    /// Why they belong together, in the model's words. Kept for judging them, and shown nowhere: tested on public podcasts,
+    /// the places were right far more often than this sentence was.
     var reason: String
     var state: State
     /// The session whose filing made it: filing that one again replaces it.
@@ -53,8 +55,10 @@ struct Theme: Codable, Identifiable, Hashable {
     }
     var id: String
     var name: String
-    /// Where it stands. nil until it is written.
-    var stands: String? = nil
+    /// Where it stands, in one to three sentences. nil until it is written.
+    var stands: [String]? = nil
+    /// The moments those sentences rest on (`ThemePage.basis`).
+    var writtenFrom: [String]? = nil
     var topics: [Topic]
 
     var sessions: [String] { topics.reduce(into: []) { if !$0.contains($1.session) { $0.append($1.session) } } }
@@ -64,10 +68,10 @@ struct Theme: Codable, Identifiable, Hashable {
 struct ProjectConnections: Equatable {
     var links: [ProjectLink] = []
     var themes: [Theme] = []
-    /// Sessions that were filed, with their index stamp at the time: a later one means the session was continued.
-    var filed: [String: Double] = [:]
+    /// Sessions that were filed, with how many lines they had: more now means the session was continued.
+    var filed: [String: Int] = [:]
 
-    private struct ThemesFile: Codable { var themes: [Theme]; var filed: [String: Double] }
+    private struct ThemesFile: Codable { var themes: [Theme]; var filed: [String: Int] }
 
     init() {}
     init(project: Project) {
@@ -115,10 +119,14 @@ struct ProjectConnections: Equatable {
     }
 
     /// A session left the project or was moved to the Trash.
-    mutating func forget(_ session: String) {
+    /// False when there was nothing of it.
+    @discardableResult
+    mutating func forget(_ session: String) -> Bool {
+        guard filed[session] != nil || links.contains(where: { $0.later.session == session || $0.earlier.session == session }) else { return false }
         links.removeAll { $0.later.session == session || $0.earlier.session == session }
         filed[session] = nil
         prune()
+        return true
     }
 }
 
@@ -170,9 +178,10 @@ struct ProjectFiling {
         others.entries.sort { $0.date < $1.date }
         guard !others.entries.isEmpty else { return Outcome() }
 
-        let (picks, own) = try await project.timed("file-look", config.map()) { client in
+        let language = SessionLanguage.saved(Files.readJSON(library.appendingPathComponent(mine.folder).appendingPathComponent("meta.json"), as: SessionMeta.self)?.language)
+        let (picks, own) = try await project.timed("file-look", config.map(), session: library.appendingPathComponent(mine.folder)) { client in
             let (data, usage, model) = try await client.structured(
-                system: Prompts.filingLookSystem, input: .task(Prompts.filingLookTask(mine, others: others)),
+                system: Prompts.inLanguage(Prompts.filingLookSystem, language), input: .task(Prompts.filingLookTask(mine, others: others)),
                 schema: Prompts.filingLookSchema, effort: .low, maxTokens: ReplyLimit.recall)
             guard let dto = try? JSONDecoder().decode(FilingCandidatesDTO.self, from: data) else {
                 throw LLMError(kind: .format, message: "The look for connections came back as invalid JSON.", usage: usage, model: model)
@@ -191,9 +200,9 @@ struct ProjectFiling {
         let maps = Dictionary(uniqueKeysWithValues: (here.passages + there.passages).map { p in
             (p.letter, Files.readJSON(library.appendingPathComponent(p.entry.folder).appendingPathComponent("map.json"), as: ArgumentMap.self) ?? ArgumentMap())
         })
-        let dto = try await project.timed("file", config.research()) { client in
+        let dto = try await project.timed("file", config.research(), session: library.appendingPathComponent(mine.folder)) { client in
             let (data, usage, model) = try await client.structured(
-                system: Prompts.filingSystem, input: .task(Prompts.filingTask(here: here, there: there, maps: maps, themes: known)),
+                system: Prompts.inLanguage(Prompts.filingSystem, language), input: .task(Prompts.filingTask(here: here, there: there, maps: maps, themes: known)),
                 schema: Prompts.filingSchema, effort: .medium, maxTokens: ReplyLimit.filing, fallback: false)
             guard let dto = try? JSONDecoder().decode(FilingDTO.self, from: data) else {
                 throw LLMError(kind: .format, message: "The connections came back as invalid JSON.", usage: usage, model: model)
@@ -307,7 +316,9 @@ extension ArgumentMap {
 extension Project {
     /// Sessions waiting to be filed, oldest first: never filed, or continued since.
     func waiting(_ index: ProjectIndex, _ c: ProjectConnections) -> [ProjectIndex.Entry] {
-        index.entries.filter { !$0.topics.isEmpty && c.filed[$0.session] != $0.stamp }.sorted { $0.date < $1.date }
+        index.entries.filter { e in
+            !e.topics.isEmpty && c.filed[e.session] != e.lines ?? 0 && remembers(e.session)
+        }.sorted { $0.date < $1.date }
     }
 
     /// Files one session against those filed before it, and saves what was found. Throws when a call failed: it is then
@@ -317,10 +328,10 @@ extension Project {
         var among = searchable(index, unread: false)
         let before = ProjectConnections(project: self)
         among.entries.removeAll { $0.session != entry.session && before.filed[$0.session] == nil }
-        let found = try await ProjectFiling(project: self, config: config, library: library).find(entry.session, in: among, themes: before.themes)
+        let found = try await ProjectFiling(project: self, config: config, library: library).find(entry.session, in: among, themes: before.visible(in: self, index: index).themes)
         var c = ProjectConnections(project: self)   // someone may have removed a connection meanwhile
         c.replace(session: entry.session, with: found.links, names: found.names)
-        c.filed[entry.session] = entry.stamp
+        c.filed[entry.session] = entry.lines ?? 0
         c.save(to: self)
         return found
     }

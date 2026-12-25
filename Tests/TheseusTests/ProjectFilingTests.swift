@@ -155,7 +155,7 @@ final class ProjectFilingTests: SessionTestCase {
     func testAThemeLeftWithOneSessionGoesAway() async throws {
         try await fileTwo(subjects: [subject(round, "N1", sell, "A1")])
         var c = connections
-        c.forget("one")
+        XCTAssertTrue(c.forget("one"))
         XCTAssertTrue(c.themes.isEmpty)
         XCTAssertTrue(c.links.isEmpty)
         var d = connections
@@ -177,5 +177,129 @@ final class ProjectFilingTests: SessionTestCase {
         look()
         _ = try await fileNext()
         XCTAssertEqual(claude.calls, [.fileLook])
+    }
+
+    // MARK: Themes as they are shown
+
+    private var pages: [ThemePage] { ThemePage.all(project, index: index, library: library) }
+    private func stand(_ sentences: String...) {
+        let list = sentences.map { #"{"text": "\#($0)", "rests_on": ["S1"]}"# }.joined(separator: ",")
+        claude.reply[.stands] = { _ in StandInClaude.json(#"{"sentences": [\#(list), {"text": "Everyone is furious.", "rests_on": ["S9"]}]}"#, model: "claude-opus-5-5") }
+    }
+
+    func testAThemesPage() async throws {
+        let answer = "The city pays for the repairs", asked = "Who would pay for the repairs then"
+        try await fileTwo(subjects: [subject(round, "N1", sell, "A1")])
+        let p = try XCTUnwrap(pages.first)
+        XCTAssertEqual([p.sessionNames, p.theme.name], ["Ep 1, 2", "Rent caps"])
+        XCTAssertEqual(p.said.map(\.moment.quote), [sell, round], "oldest first")
+        XCTAssertEqual(p.said.first?.point, "Ben: Rent caps made owners sell, and I think they backfire.")
+        XCTAssertEqual(p.open.map(\.text), ["Ana: Who would pay for the repairs then?"], "only what the map holds as an open question")
+
+        // Once a later episode took it up, it isn't left open.
+        var c = connections
+        c.filed["two"] = 1
+        c.save(to: project)
+        decide(subjects: [subject(round, "N1", sell, "A1")], links: [link("picks_up", answer, "N2", "answers", asked, "A2", "asks", question: "n2")])
+        _ = try await fileNext()
+        let q = try XCTUnwrap(pages.first)
+        XCTAssertTrue(q.open.isEmpty)
+        XCTAssertEqual(q.said.count, 4)
+    }
+
+    func testAChangeOfMindIsUsedNowhereUntilConfirmed() async throws {
+        try add("four", day: 4, ["Ben: Caps, then. Rent caps saved my own street."])
+        try await fileTwo(subjects: [subject("The city pays for the repairs", "N2", sell, "A1")], links: [link("changed_mind", round, "N1", "for", sell, "A1", "against")])
+        XCTAssertFalse(pages[0].said.contains { $0.moment.quote == round })
+        var c = connections
+        c.links[1].state = .shown
+        c.save(to: project)
+        XCTAssertTrue(pages[0].said.contains { $0.moment.quote == round })
+    }
+
+    func testWhereItStandsRestsOnTheMomentsShown() async throws {
+        try await fileTwo(subjects: [subject(round, "N1", sell, "A1")])
+        XCTAssertNil(pages[0].stands)
+        stand("Ben said two things about caps.")
+        try await project.writeStands(config: config)
+        XCTAssertEqual(pages[0].stands, ["Ben said two things about caps."], "a sentence that rests on nothing shown is dropped")
+        try await project.writeStands(config: config)
+        XCTAssertEqual(claude.count(.stands), 1, "nothing changed")
+
+        // Another session joins: the old text goes, and the new one is written without it.
+        look("A")
+        decide(subjects: [subject("Rent caps kept my street together", "N1", sell, "A1", theme: connections.themes[0].id)])
+        _ = try await fileNext()
+        XCTAssertNil(pages[0].stands)
+        stand("Ana is for caps.")
+        try await project.writeStands(config: config)
+        let sent = String(decoding: try JSONSerialization.data(withJSONObject: claude.bodies.last ?? [:]), as: UTF8.self)
+        XCTAssertFalse(sent.contains("two things"))
+        XCTAssertFalse(sent.contains("Both weigh rent caps"), "nor the reason of a connection")
+        XCTAssertEqual(pages[0].stands, ["Ana is for caps."])
+    }
+
+    func testWhatIsKeptOutIsNotShownAndComesBackForFree() async throws {
+        try await fileTwo(subjects: [subject(round, "N1", sell, "A1")])
+        let calls = claude.calls.count
+        for topic in [nil, "t-rent"] {
+            project.remember("one", topic: topic, false)
+            project.save()
+            XCTAssertTrue(pages.isEmpty)
+            project.remember("one", topic: topic, true)
+            project.save()
+            XCTAssertEqual(pages.count, 1)
+        }
+        XCTAssertNil(project.keptOut)
+        project.remember("three", false)
+        XCTAssertTrue(project.waiting(index, connections).isEmpty, "nor is it connected")
+        XCTAssertEqual(claude.calls.count, calls)
+    }
+
+    func testNamingASpeakerLaterShowsOnThePageAndFilesNothingAgain() async throws {
+        try await fileTwo(subjects: [subject(round, "N1", sell, "A1")])
+        let file = library.appendingPathComponent("one/meta.json")
+        var meta = try XCTUnwrap(Files.readJSON(file, as: SessionMeta.self))
+        meta.speakerNames = ["Ben": "Benedict"]
+        Files.writeJSON(meta, to: file)
+        XCTAssertEqual(pages[0].said.map(\.moment.speaker), ["Benedict", "Ben"])
+        XCTAssertEqual(project.waiting(index, connections).map(\.session), ["three"])
+    }
+
+    // MARK: In the background
+
+    private func wait(_ f: ProjectFiler, for saves: Int) async {
+        for _ in 0..<400 where f.saves < saves && f.problem.isEmpty { try? await Task.sleep(for: .milliseconds(5)) }
+    }
+
+    func testTheFilerDoesAllThatWaitAndCountsTheCostWithEachSession() async throws {
+        look("A")
+        decide(subjects: [subject(round, "N1", sell, "A1")])
+        stand("Ben said two things about caps.")
+        let filer = ProjectFiler()
+        filer.config = { self.config }
+        filer.unfinished = { ["three"] }
+        filer.file(project.id)
+        await wait(filer, for: 3)
+        XCTAssertEqual(project.waiting(index, connections).map(\.session), ["three"], "someone is still talking there")
+        XCTAssertEqual(pages.first?.stands?.count, 1)
+        XCTAssertEqual(project.cost, 0)
+        let two = SessionSummary.all(in: library).first { $0.id == "two" }
+        XCTAssertGreaterThan(two?.costUSD ?? 0, 0)
+    }
+
+    func testTheFilerStopsWithoutAConnectionAndWaitsWhileListening() async throws {
+        let filer = ProjectFiler()
+        filer.config = { self.config }
+        filer.mayRun = { false }
+        filer.file(project.id)
+        try await Task.sleep(for: .milliseconds(50))
+        XCTAssertEqual(project.waiting(index, connections).count, 3)
+        filer.mayRun = { true }
+        claude.reply[.fileLook] = { _ in throw StandInClaude.offline }
+        filer.file(project.id)
+        await wait(filer, for: 9)
+        XCTAssertNotNil(filer.problem[project.id])
+        XCTAssertEqual(project.waiting(index, connections).map(\.session), ["two", "three"])
     }
 }
