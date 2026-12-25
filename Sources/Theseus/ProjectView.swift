@@ -151,6 +151,7 @@ struct ProjectPage: View {
                                       topics: index.entries.first { $0.session == s.id }?.topics ?? [])
                 }
             }
+            .padding(.leading, -Space.medium)   // the text lines up with the heading; the highlight reaches past it
         }
     }
 
