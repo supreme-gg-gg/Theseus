@@ -206,7 +206,8 @@ struct RecapView: View {
             VStack(alignment: .leading, spacing: Space.small) {
                 Text(recap.title).font(.title2.weight(.semibold)).lineLimit(2)
                 HStack(spacing: Space.small) {
-                    Text(recap.date, format: language.dated(.dateTime.weekday(.wide).month().day().hour().minute()))
+                    // As a string: `Text(_:format:)` writes the date in the app's language, whatever locale the format has.
+                    Text(recap.date.formatted(language.dated(.dateTime.weekday(.wide).month().day().hour().minute())))
                     Text("· \(recap.stats)")
                     if let cost, cost > 0 { Text("· " + language.text(.aboutCost, cost)) }
                 }

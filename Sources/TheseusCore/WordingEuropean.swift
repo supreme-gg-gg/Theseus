@@ -157,7 +157,7 @@ extension SessionText {
         .minutes: "%d min", .topic: "%d tema", .topics: "%d temas", .checkedCount: "%d verif.", .aboutCost: "aprox. %.2f USD",
         .pointUnsettled: "%d punto sigue sin resolver", .pointsUnsettled: "%d puntos siguen sin resolver",
         .questionUnexplored: "%d pregunta que nadie exploró", .questionsUnexplored: "%d preguntas que nadie exploró",
-        .worthPickingUp: ": conviene retomarlo la próxima vez.",
+        .worthPickingUp: ": para retomar la próxima vez.",
         .plannedNotDiscussed: "Previsto pero no tratado", .checkedDuringTalk: "Verificado durante la conversación",
         .reasoningToRevisit: "Razonamientos para revisar", .notExploredItem: "Sin explorar: %@", .fromLine: "desde L%d",
         .nothingMapped: "No se registraron temas en esta sesión.",
