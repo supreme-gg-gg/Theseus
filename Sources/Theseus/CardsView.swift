@@ -12,6 +12,8 @@ struct CardsColumn: View {
     @EnvironmentObject private var app: AppModel
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @AppStorage("maxVisibleCards") private var maxVisible = 4
+    /// Claims whose card from an earlier session is shown.
+    @State private var openedClaims: Set<String> = []
     @State private var showHistory = false
 
     private static let maxVisibleNotes = 2
@@ -63,7 +65,13 @@ struct CardsColumn: View {
                         if visible.isEmpty && session.pendingQuestions.isEmpty && session.checkingClaim == nil && session.claims.isEmpty {
                             EmptyCardsHint(imported: session.meta.importedFrom != nil, wakePhrase: session.language.wakePhrase)
                         }
-                        ClaimList(session: session).disabled(app.importingOpenSession)
+                        ClaimList(session: session, opened: $openedClaims) { e in
+                            if let card = app.card(of: e, in: session.meta.project) { CardView(card: card, session: nil, startExpanded: true, inline: true) }
+                        }
+                        .disabled(app.importingOpenSession)
+                        .onReceive(app.tourStep) { s in
+                            if s.name == "claim", let c = session.claims.filter({ $0.earlier != nil }).reversed().dropFirst(s.n).first { openedClaims.formSymmetricDifference([c.id]) }
+                        }
                     }
                     .padding(Space.medium)
                     .animation(.unlessReduced(reduceMotion, .spring(duration: 0.35)), value: visible.map(\.id))

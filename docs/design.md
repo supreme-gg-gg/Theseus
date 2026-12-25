@@ -110,6 +110,9 @@ The recap is built from the map and cards with no model call: central question, 
 - **Reminders are held back.** Someone has to refer to a particular thing said before, the lines have to match clearly, and more than half of the moments have to be new. Nobody asked, so a wrong guess is worse than nothing.
 - **A button's name comes from the title** ("Episode 9…" gives "Ep 9"), otherwise the date, so adding an old recording renumbers nothing.
 - **While listening, a button previews.** Opening another session ends the current one, so that takes a second click.
+- **While people talk, a project adds no calls and nothing to the prompts.** What it adds is worked out in code (`EarlierChecks.swift`), so it is kept to what is certain:
+  - *An earlier card in place of a check.* Showing the wrong card is worse than checking twice. A claim counts as settled only in English, when it names a past year, has no word for now, and all its verbs are plainly in the past. The card must then hold every word and year of the claim. Over 69 saved test runs of public debates and made-up talks, 54 claims came up again in another run. This rule reuses 1 of them, correctly, and the other 53 are checked again. Asking Haiku whether two claims are the same would catch more, but costs a call and is not built.
+  - *"Also in" on the map.* Only a topic whose outline line is, word for word, a question an earlier session left open. Matching topics by their names was tried on public podcasts: it found 3 of 23 real pairs, and half of what it found was wrong.
 
 ### Podcast mode (Mac)
 

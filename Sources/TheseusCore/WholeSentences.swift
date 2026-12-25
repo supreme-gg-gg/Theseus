@@ -32,6 +32,14 @@ enum WholeSentences {
         return pick(range, in: run) ?? clipped(quote, range, in: run)
     }
 
+    /// The first sentences of a line, as many as fit.
+    static func opening(_ line: String) -> String {
+        let all = sentences(of: line)
+        guard var end = all.first?.upperBound else { return line }
+        for s in all.dropFirst() where line[..<s.upperBound].reduce(0, { $0 + ($1.isWide ? 2 : 1) }) <= most { end = s.upperBound }
+        return line[..<end].trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
     /// Part of a sentence that is too long to show, marked as part of one.
     private static func clipped(_ quote: String, _ range: Range<String.Index>, in s: String) -> String {
         let all = sentences(of: s)

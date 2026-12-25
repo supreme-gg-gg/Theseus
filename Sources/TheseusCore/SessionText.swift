@@ -34,7 +34,7 @@ enum SessionText: CaseIterable {
     case connectionsEpisodes, connectionsConversations, thisEpisode, thisConversation, inOneTheme, inThemes
     case sameSubject, samePoint, otherSide, picksUp, changeOfMind, changeOfMindAsk, lookingForConnections, notComparedYet
     // Claims worth checking, under the cards.
-    case worthChecking, notCheckedYet, checking, checkedNoAnswer, check, checkNamed, showAll, showFewer, toCheck
+    case worthChecking, notCheckedYet, checking, checkedNoAnswer, checkedIn, checkedOn, check, checkNamed, checkAgain, checkAgainNamed, showAll, showFewer, toCheck
     // Reasoning notes.
     case reasoning, doesntFollow, unstatedAssumption, conflictsWithEarlier, numbersDontAddUp, earlier, now, reasoningNote
     // Where a claim or topic stands: the map's tags, the topic list and the recap.
@@ -135,6 +135,10 @@ enum SessionText: CaseIterable {
         case .checkedNoAnswer: "Checked, no clear answer"
         case .check: "Check"
         case .checkNamed: "Check: %@"
+        case .checkedIn: "Checked in %@ · %@"
+        case .checkedOn: "Checked on %@"
+        case .checkAgain: "Check Again"
+        case .checkAgainNamed: "Check again: %@"
         case .showAll: "Show All %d"
         case .showFewer: "Show Fewer"
         case .toCheck: "%d to Check"
@@ -278,7 +282,8 @@ enum SessionText: CaseIterable {
 
         .worthChecking: "值得核查", .notCheckedYet: "尚未核查", .checking: "正在核查…",
         .checkedNoAnswer: "已核查，暂无明确结论",
-        .check: "核查", .checkNamed: "核查：%@", .showAll: "显示全部 %d 项", .showFewer: "收起", .toCheck: "%d 项待核查",
+        .check: "核查", .checkNamed: "核查：%@", .checkedIn: "已在%@核查 · %@", .checkedOn: "已于%@核查",
+        .checkAgain: "重新核查", .checkAgainNamed: "重新核查：%@", .showAll: "显示全部 %d 项", .showFewer: "收起", .toCheck: "%d 项待核查",
 
         .reasoning: "推理", .doesntFollow: "推论不成立", .unstatedAssumption: "隐含假设",
         .conflictsWithEarlier: "前后矛盾", .numbersDontAddUp: "数字对不上",
