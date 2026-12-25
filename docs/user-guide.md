@@ -8,6 +8,7 @@ Everything the Mac and iPhone apps do, and how to use it. For a quick look, star
 - [Language](#language)
 - [Using the Mac app](#using-the-mac-app)
 - [Projects](#projects)
+- [Import a recording](#import-a-recording)
 - [Podcast mode](#podcast-mode)
 - [Using the iPhone app](#using-the-iphone-app)
 - [Privacy](#privacy)
@@ -54,7 +55,7 @@ On the Mac, change it at any time in the menu beside **Cards**. On the iPhone, i
 
 A session is held in one language. English (US) is the one Theseus was built and tested in. Every other language is experimental: English of other regions, Chinese (Mandarin and Cantonese), Japanese, Korean, French, German, Italian, Portuguese, Spanish, Hindi, Urdu, Bengali, Gujarati, Kannada, Malayalam, Marathi, Nepali, Odia, Punjabi, Tamil and Telugu. The list shows the ones Apple's speech recognition has on your device, under **Experimental**. Chinese (Mandarin) has been tried on recordings. The others have only been tried on short made-up discussions, a few of them, and nobody who speaks them has read their labels or cards yet. Theseus transcribes in the session's language and writes its cards, map, notes and recap in it. Their labels are in that language too (a card's kind and verdict, where a point stands on the map, the headings of the recap), so a Chinese session reads in Chinese throughout, and an Urdu one runs from right to left (its map still grows from left to right). Odia is the exception: its cards and map are written in Odia, with labels in English. The app around it stays in English: menus, toolbars, Settings, the status line and the hints on how to use it.
 
-- **Choose it before you start.** Settings has the language of new sessions on both apps: a menu on the Mac, with a language's regions in a submenu, and a list you can search on the iPhone. On the Mac, **Session → Language** also sets it for the open session until someone speaks. After that the session keeps its language, also when you continue it later.
+- **Choose it before you start.** Settings has the language of new sessions on both apps. On the Mac, **Session → Language** also sets it for the open session until someone speaks. After that the session keeps its language, also when you continue it later. A [recording you import](#import-a-recording) has its language in the import sheet.
 - **One language at a time.** Theseus doesn't follow a conversation that switches between languages. English terms and names inside Chinese sentences are fine: the recognizer often misspells them, and Theseus works out the term from what is being said when that is clear, and leaves it alone when it isn't.
 - **The first session in a language downloads Apple's speech model for it.** The system keeps models for five languages per app. Starting a sixth gives one back, never English's, and that language downloads again the next time you use it.
 - **"Hey Theseus" is English only.** In other languages, ask by holding the key or button, or by typing.
@@ -98,6 +99,7 @@ Sessions are stored in `~/Documents/Theseus Sessions/`, and projects in `~/Docum
 - Press **Listen** or **Record** on the project's page: the new session is in the project.
 - Drag a session onto the project in the sidebar, or right-click it → **Add to Project**.
 - Choose the project in the session's outline sheet.
+- **Import Recordings…** on the project's page, or drop audio files on the page or on the project in the sidebar: see [Import a recording](#import-a-recording).
 
 To take one out, right-click it → **Remove from** the project. Deleting a project moves the project and its answers to the Trash; its sessions stay in your list.
 
@@ -114,6 +116,34 @@ Every quote on a card is checked against the transcript. When nothing is found t
 A project can hold sessions in different [languages](#language). During a session, answers are in that session's language; on the project's page, they are in the language you ask in. Quotes stay as they were said. On the page, a question too short to tell ("Priya?") is taken as English, and one in Nepali as Hindi. Projects in languages other than English are new and have only been checked without real conversations.
 
 When you name a speaker, the people of the project are offered.
+
+## Import a recording
+
+A discussion you recorded earlier, such as a voice memo or a podcast episode, becomes an ordinary session: the transcript with speakers, the argument map, the recap and a list of claims worth checking. It is Mac only; share the session to open it on your iPhone.
+
+1. **Add it.** Press **Import Recordings** (the waveform with a plus) above the sidebar, **Import Recordings…** in an empty session, or **⇧⌘I**, and choose one or several audio files (hold **⌘** to choose more than one). Or drag the files onto the Theseus window, or right-click a file in Finder and choose **Open With → Theseus**. Theseus never becomes the app that opens your audio files by itself.
+2. **Check the sheet.** It shows the title and when it was recorded, which you can change, the [language](#language) spoken in it, and about how long it will take and cost. The date matters: claims are checked as of that day. Everything in the sheet is in one language, so import recordings in another language separately.
+
+   With [projects](#projects), it also has the project the sessions go in. It starts on the project whose page you are on, or the one you dropped the files on in the sidebar.
+
+   <img src="images/import-sheet.png" alt="The import sheet: title, recorded date, length, language, project, and the likely time and cost" width="480">
+
+3. **Press Import.** The box at the bottom of the sidebar shows how far it is and how long it has left. Click it for the list of all imports, with the project each goes in, and **Pause**, **Cancel**, **Open**, **Try Again** and **Remove**.
+
+![An import on its way: the box at the bottom of the sidebar, and the list it opens](images/import-recording.png)
+
+What to expect:
+
+- **Keep working.** Imports run one at a time in the background. You can open other sessions, or open one that is being imported to read its transcript while the map fills in. It can't be recorded into, or asked anything, until it is ready.
+- **Listening comes first.** When you press Listen, imports pause, and they go on when you stop.
+- **Close the window** and imports go on; click Theseus in the Dock to bring the window back. **Quit** and they carry on where they were when you open Theseus again. The Mac doesn't fall asleep by itself while it imports, but closing the lid still pauses the work.
+- **One notification** tells you when everything is ready. A finished import opens on its recap.
+- **It goes in its project when it is ready,** in its place by the day it was recorded. Until then, right-click the unfinished session → **Add to Project** to send it to another one. **Add Sessions…** lists it only once it is ready.
+- **Claims aren't checked for you.** They are listed under **Worth Checking**, and each one you press **Check** on costs about 7 cents, as in a live session.
+- **If something goes wrong,** the list says what. A lost connection is waited out. A missing key, no credit, a file that was moved or one with no speech stops that import until you press **Try Again** or **Remove**.
+- **Your file is only read.** Theseus doesn't copy, change or upload it. Cancelling moves the unfinished session to the Trash and leaves the recording alone.
+
+It works best with clear speech and up to 4 voices. English is tried on real discussions; Chinese is experimental, and an import in it has only been checked with computer voices. Voices are told apart as Speaker 1, Speaker 2, …, and about one line in seven gets the wrong one. Click a name in the transcript to rename it.
 
 ## Podcast mode
 

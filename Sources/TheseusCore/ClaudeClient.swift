@@ -284,10 +284,12 @@ struct ClaudeClient: Sendable {
                 try await Task.sleep(nanoseconds: UInt64(min(retryAfter, 20) * 1_000_000_000))
                 continue
             }
-            switch http.statusCode {
-            case 401, 403: throw ClaudeError(kind: .auth, message: "Claude rejected the credentials: \(message)")
-            case 429: throw ClaudeError(kind: .rateLimit, message: "Rate limited: \(message)")
-            default: throw ClaudeError(kind: .api, message: "Claude API error \(http.statusCode): \(message)")
+            let status = http.statusCode
+            let code = ((json["error"] as? [String: Any])?["details"] as? [String: Any])?["error_code"] as? String
+            switch status {
+            case 401, 403: throw ClaudeError(kind: .auth, message: "Claude rejected the credentials: \(message)", status: status, code: code)
+            case 429: throw ClaudeError(kind: .rateLimit, message: "Rate limited: \(message)", status: status, code: code)
+            default: throw ClaudeError(kind: .api, message: "Claude API error \(status): \(message)", status: status, code: code)
             }
         }
     }

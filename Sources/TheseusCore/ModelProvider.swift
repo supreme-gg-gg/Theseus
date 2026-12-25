@@ -129,6 +129,9 @@ struct LLMError: LocalizedError {
     /// What a call that did answer (refused or cut off) still cost, so it can be counted.
     var usage: Usage? = nil
     var model: String? = nil
+    /// The HTTP status and the API's own code for the error, when it answered with one.
+    var status: Int? = nil
+    var code: String? = nil
     var errorDescription: String? { message }
 }
 

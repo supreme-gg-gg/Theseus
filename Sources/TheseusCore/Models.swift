@@ -208,6 +208,8 @@ struct SessionMeta: Codable, Identifiable, Hashable {
     var project: String? = nil
     /// The language it is held in (`SessionLanguage.id`). nil: English, as every session before languages was.
     var language: String? = nil
+    /// The name of the audio file it was made from (Import.swift). nil: it was held live.
+    var importedFrom: String? = nil
 }
 
 enum WorkState: Equatable { case idle, working, error }

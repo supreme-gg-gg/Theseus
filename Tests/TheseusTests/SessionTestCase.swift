@@ -15,7 +15,7 @@ final class StandInClaude {
     func install() {
         ClaudeClient.standIn = { [self] body in
             let call = Self.kind(body)
-            lock.withLock {   // two questions can be sent at the same moment
+            lock.withLock {   // an import, or two questions, can call at the same moment
                 calls.append(call)
                 bodies.append(body)
             }

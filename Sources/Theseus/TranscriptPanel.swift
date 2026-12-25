@@ -23,7 +23,8 @@ struct TranscriptPanel: View {
                         ForEach(session.lines) { line in
                             LineRow(line: line, start: session.meta.createdAt,
                                     speaker: line.speaker.map { session.shownName($0) }, speakerID: line.speaker,
-                                    rename: line.speaker.map { raw in { session.nameSpeaker(raw, as: $0) } }, people: people)
+                                    rename: line.speaker.map { raw in { session.nameSpeaker(raw, as: $0) } }, people: people,
+                                    imported: session.meta.importedFrom != nil && line.source == .replay)
                                 .frame(maxWidth: .infinity, alignment: .leading)
                                 .background {
                                     if line.n == marked { RoundedRectangle(cornerRadius: Corner.node).fill(Color.accentColor.opacity(0.18)).padding(-4) }
@@ -40,7 +41,8 @@ struct TranscriptPanel: View {
                     }
                     .padding(Space.medium)
                 }
-                .onChange(of: session.lines.count) { withAnimation(.unlessReduced(reduceMotion, .default)) { proxy.scrollTo("bottom") } }
+                .onChange(of: session.lines.count) { if session.meta.importedFrom != nil, session.linesAddedHere == 0 { return }   // an import is read from the start
+                    withAnimation(.unlessReduced(reduceMotion, .default)) { proxy.scrollTo("bottom") } }
                 .onChange(of: transcriber.partial) { proxy.scrollTo("bottom") }
                 .onChange(of: app.jump, initial: true) { go(proxy) }
             }
@@ -51,6 +53,7 @@ struct TranscriptPanel: View {
                 TextField("Type a line as if spoken…", text: $typed)
                     .textFieldStyle(.roundedBorder)
                     .padding(Space.medium)
+                    .disabled(app.importingOpenSession)
                     .onSubmit {
                         session.addUtterance(typed, source: .typed)
                         typed = ""
@@ -86,6 +89,8 @@ struct LineRow: View {
     var rename: ((String) -> Void)? = nil
     /// Names to offer.
     var people: [String] = []
+    /// From an imported recording: where the line came from needs no saying.
+    var imported = false
     @State private var renaming = false
     @State private var newName = ""
 
@@ -139,7 +144,7 @@ struct LineRow: View {
 
     private var meta: String {
         var s = line.elapsed(since: start)
-        if line.source != .mic { s += " · \(line.source.rawValue)" }
+        if line.source != .mic, !imported { s += " · \(line.source.rawValue)" }
         if line.ask { s += " · asked Theseus" }
         return s
     }
