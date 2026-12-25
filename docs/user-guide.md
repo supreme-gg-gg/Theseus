@@ -76,6 +76,9 @@ A discussion you recorded earlier, such as a voice memo or a podcast episode, be
 
 1. **Add it.** Drag one or more audio files onto the Theseus window, choose **File → Import Recording… (⇧⌘I)**, or right-click a file in Finder and choose **Open With → Theseus**. Theseus never becomes the app that opens your audio files by itself.
 2. **Check the sheet.** It shows the title and when it was recorded, which you can change, and about how long it will take and cost. The date matters: claims are checked as of that day.
+
+   <img src="images/import-sheet.png" alt="The import sheet: title, recorded date, length, and the likely time and cost" width="480">
+
 3. **Press Import.** The box at the bottom of the sidebar shows how far it is and how long it has left. Click it for the list of all imports, with **Pause**, **Cancel**, **Open**, **Try Again** and **Remove**.
 
 ![An import on its way: the box at the bottom of the sidebar, and the list it opens](images/import-recording.png)
