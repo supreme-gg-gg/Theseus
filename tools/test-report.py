@@ -29,11 +29,12 @@ TARGETS = {
     "wrong_cards": 2,             # cards the judge marks wrong in a long discussion of 30 to 40; never scaled to the run
     "min_cards_for_accuracy": 30, # with fewer cards, one or two wrong ones are left to the person reading the report
     "min_minutes_for_cost": 8,    # shorter talks are dominated by fixed costs; cost is not judged
-    # Performance of the Mac app in a live run (debug build, clip at 1.5x, speaker labels on). Measured on
-    # December 25 with 6 minutes of talk and no cards or map: 12.2% of a core (5 s windows from 10 to 14) and 453 MB
-    # at most; a 64-node map with 12 cards added 0.6 points and about 150 MB. Before the level meter stopped redrawing
-    # the whole window the same talk used 39 to 50%. The limits leave room for normal variation, not for that.
-    "live_cpu": 20,               # % of one core while the clip plays: median of 5 s windows, frame recorder taken out
+    # Performance of the Mac app in a live run (debug build, clip at 1.5x, speaker labels on), measured on
+    # December 25. Processor: 12% of a core with no cards or map arriving and 14.9% in a short live run with them
+    # (5 s windows up to 19%). Before the level meter stopped redrawing the whole window the same talk used 30 to
+    # 36% with no cards. The limit is about one and a half times the real run.
+    "live_cpu": 22,               # % of one core while the clip plays: median of 5 s windows, frame recorder taken out
+    # Memory: 450 MB while listening, 610 MB with a long session open.
     "live_memory": 700,           # MB, the app's highest memory footprint in the run
     "busy_mac": 50,               # % of all cores in use: above this, a processor result over the limit is YOUR CALL
 }
