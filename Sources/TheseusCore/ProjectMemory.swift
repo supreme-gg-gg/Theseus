@@ -23,6 +23,8 @@ struct Recall {
         /// Talk time up to each of them, by line number.
         var seconds: [Int: Double]
         var names: [String: String]
+        /// The language it was held in.
+        var language: SessionLanguage
     }
     var passages: [Passage]
     /// The question is about earlier sessions, so finding nothing is an answer too.
@@ -31,12 +33,14 @@ struct Recall {
     var searched: Int
     /// "Part of Ep 9 couldn't be read, so it could be there.": what keeps "it never came up" from being claimed.
     var unread: String?
+    /// What the answer is written in: the session's language, or the question's on a project's page.
+    var language: SessionLanguage = .english
 
     static let maxPicks = 6, maxWords = 3000, maxWordsPerPick = 900
     static let maxMoments = 4
 
     /// Reads the picked topics from the sessions on disk. A session that can't be read any more is left out.
-    static func open(_ picks: [RecallPick], aboutEarlier: Bool, from index: ProjectIndex, in library: URL) -> Recall {
+    static func open(_ picks: [RecallPick], aboutEarlier: Bool, from index: ProjectIndex, in library: URL, language: SessionLanguage = .english) -> Recall {
         let budget = min(maxWordsPerPick, maxWords / max(1, picks.count))
         var passages: [Passage] = []
         for entry in picks.map(\.entry).reduce(into: [ProjectIndex.Entry](), { if !$0.contains($1) { $0.append($1) } }) {
@@ -56,17 +60,18 @@ struct Recall {
                 if keep.contains(l.n) { seconds[l.n] = total }
             }
             passages.append(Passage(letter: letter(passages.count), entry: entry, topics: mine.map(\.topic),
-                                    given: file.lines.filter { keep.contains($0.n) }, seconds: seconds, names: file.meta.speakerNames ?? [:]))
+                                    given: file.lines.filter { keep.contains($0.n) }, seconds: seconds, names: file.meta.speakerNames ?? [:],
+                                    language: .saved(file.meta.language)))
         }
         return Recall(passages: passages.filter { !$0.given.isEmpty }, aboutEarlier: aboutEarlier,
-                      searched: index.entries.count, unread: unread(in: index))
+                      searched: index.entries.count, unread: unread(in: index, language: language), language: language)
     }
 
-    static func unread(in index: ProjectIndex) -> String? {
-        let names = index.entries.filter { $0.unread != nil }.map { Moment.name(title: $0.title, date: $0.date) }
+    static func unread(in index: ProjectIndex, language: SessionLanguage = .english) -> String? {
+        let names = index.entries.filter { $0.unread != nil }.map { Moment.name(title: $0.title, date: $0.date, in: language) }
         guard !names.isEmpty else { return nil }
-        let some = names.prefix(3).joined(separator: ", ") + (names.count > 3 ? " and \(names.count - 3) more" : "")
-        return "Part of \(some) couldn't be read, so it could be there."
+        let some = names.prefix(3).joined(separator: language[.comma])
+        return language.text(.partUnread, names.count > 3 ? language.text(.andMore, some, names.count - 3) : some)
     }
 
     /// The lines around each place, the first places first, until the words run out. What follows a point matters more
@@ -116,7 +121,7 @@ struct Recall {
               let line = p.given.first(where: { $0.n == n }) else { return nil }
         let name = line.speaker.map { p.names[$0] ?? $0 }.flatMap { Session.detectedSpeaker($0) == nil ? $0 : nil }
         return Moment(session: p.entry.session, line: n, seconds: p.seconds[n] ?? 0, speaker: name,
-                      quote: quote.trimmingCharacters(in: CharacterSet(charactersIn: "\"“”' ")), title: p.entry.title, date: p.entry.date)
+                      quote: quote.trimmingCharacters(in: CharacterSet(charactersIn: "\"“”'「」『』 ")), title: p.entry.title, date: p.entry.date)
     }
 
     /// The places that hold up, once each, at most `maxMoments`.
@@ -174,9 +179,9 @@ extension Project {
     }
 
     /// One call to the cheap model: which topics of `index` bear on the question.
-    func choose(_ question: String, now: String = "", index: ProjectIndex, client: ClaudeClient) async throws -> (RecallPicksDTO, Usage, String) {
+    func choose(_ question: String, now: String = "", index: ProjectIndex, language: SessionLanguage, client: ClaudeClient) async throws -> (RecallPicksDTO, Usage, String) {
         let (data, usage, model) = try await client.structured(
-            system: Prompts.recallSystem, input: .task(Prompts.recallTask(question: question, now: now, index: index)),
+            system: Prompts.inLanguage(Prompts.recallSystem, language), input: .task(Prompts.recallTask(question: question, now: now, index: index)),
             schema: Prompts.recallSchema, effort: .low, maxTokens: ReplyLimit.recall)
         guard let dto = try? JSONDecoder().decode(RecallPicksDTO.self, from: data) else {
             throw LLMError(kind: .format, message: "The lookup came back as invalid JSON.", usage: usage, model: model)
@@ -188,7 +193,7 @@ extension Project {
     /// `mention`: what was just said, when nobody asked but someone referred to an earlier session.
     func answer(_ question: String, mention: String? = nil, from recall: Recall, client: ClaudeClient) async throws -> (RecallAnswerDTO, Usage, String) {
         let (data, usage, model) = try await client.structured(
-            system: Prompts.memorySystem, input: .task(Prompts.memoryTask(question: question, mention: mention, recall: recall)),
+            system: Prompts.inLanguage(Prompts.memorySystem, recall.language), input: .task(Prompts.memoryTask(question: question, mention: mention, recall: recall)),
             schema: Prompts.memorySchema, effort: .low, maxTokens: ReplyLimit.memory, fallback: false)
         guard let dto = try? JSONDecoder().decode(RecallAnswerDTO.self, from: data) else {
             throw LLMError(kind: .format, message: "The answer came back as invalid JSON.", usage: usage, model: model)
@@ -207,18 +212,18 @@ extension Project {
         let detail = (dto.detail ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
         return Card(id: "card-" + UUID().uuidString.prefix(8).lowercased(), createdAt: now, origin: question == nil ? .proactive : .direct,
                     question: question, kind: .answer, about: about, headline: headline,
-                    detail: dto.found == true ? detail : [detail, recall.unread ?? ""].filter { !$0.isEmpty }.joined(separator: " "), verdict: .na,
+                    detail: dto.found == true ? detail : Words.join([detail, recall.unread ?? ""]), verdict: .na,
                     confidence: dto.found == true ? .high : .medium, sources: [], moments: moments)
     }
 
     /// The index has nothing on it. It holds topics and main points, so a passing remark can be missed, and the card says so.
     func notFound(question: String?, about: String, recall: Recall, at now: Date) -> Card {
-        let searched = recall.searched
-        let all = searched == 1 ? "the one \(podcast ? "episode" : "conversation")" : "the \(count(searched))"
+        let l = recall.language
+        let all = podcast ? l.count(recall.searched, .oneEpisode, .severalEpisodes) : l.count(recall.searched, .oneConversation, .severalConversations)
         return Card(id: "card-" + UUID().uuidString.prefix(8).lowercased(), createdAt: now, origin: question == nil ? .proactive : .direct,
                     question: question, kind: .answer, about: about,
-                    headline: recall.unread == nil ? "Not found in earlier \(podcast ? "episodes" : "conversations")" : "Not found, but not everything could be read",
-                    detail: "It isn't among the topics and main points of \(all) searched. " + (recall.unread ?? "A passing remark could be missed."),
+                    headline: l[recall.unread != nil ? .notFoundUnread : podcast ? .notInEpisodes : .notInConversations],
+                    detail: Words.join(l.text(.notAmongTopics, all), recall.unread ?? l[.couldBeMissed]),
                     verdict: .na, confidence: .medium, sources: [], moments: [])
     }
 }
@@ -254,16 +259,16 @@ final class ProjectAnswers: ObservableObject {
     func ask(_ question: String, library: [SessionSummary]? = nil) async -> Card {
         pending.append(question)
         defer { if let i = pending.firstIndex(of: question) { pending.remove(at: i) } }
-        let started = Date(), cfg = config ?? .fromDefaults()
+        let started = Date(), cfg = config ?? .fromDefaults(), language = SessionLanguage.of(question)
         var card: Card
         do {
             let index = project.searchable(project.sync(with: library ?? SessionSummary.all(in: Session.root)))
             var picks: [RecallPick] = []
             if !index.entries.isEmpty {
-                let dto = try await timed("lookup", cfg.map()) { try await self.project.choose(question, index: index, client: $0) }
+                let dto = try await timed("lookup", cfg.map()) { try await self.project.choose(question, index: index, language: language, client: $0) }
                 picks = Project.picks(dto, in: index)
             }
-            let recall = Recall.open(picks, aboutEarlier: true, from: index, in: Session.root)
+            let recall = Recall.open(picks, aboutEarlier: true, from: index, in: Session.root, language: language)
             if recall.passages.isEmpty {
                 card = project.notFound(question: question, about: question, recall: recall, at: Date())
             } else {
@@ -399,11 +404,17 @@ You answer from what was said in a group's earlier conversations. You get passag
 - moments: the 1 to 4 lines the answer rests on, the most important first. ref: the line's id. quote: words copied exactly from that line, 4 to 25 of them, "…" where you skip some. Every claim in the headline and the detail needs one. Empty when nothing near it came up.
 """
 
+    /// A project may hold sessions in different languages. Nothing to say when they are all in the answer's.
+    private static func otherLanguages(_ recall: Recall) -> String {
+        guard recall.passages.contains(where: { $0.language != recall.language }) else { return "" }
+        return "\nSome of these conversations were held in another language. Write the headline and the detail in \(recall.language.writtenAs ?? recall.language.name), and copy each quote exactly as the line has it."
+    }
+
     static func memoryTask(question: String, mention: String?, recall: Recall) -> String {
         """
         <earlier_conversations>
         \(recall.prompt)
-        </earlier_conversations>
+        </earlier_conversations>\(otherLanguages(recall))
 
         \(mention.map { """
         In the conversation going on now, someone just referred to an earlier one:
@@ -443,7 +454,7 @@ You answer from what was said in a group's earlier conversations. You get passag
         These are passages from earlier conversations of the same people. They were not said in the discussion above. Each line starts with its id, such as B14.
         <earlier_conversations>
         \(recall.prompt)
-        </earlier_conversations>
+        </earlier_conversations>\(otherLanguages(recall))
 
         When the question is about what was said then, answer from these lines, without web_search:
         \(memoryRules)

@@ -26,8 +26,8 @@ final class ProjectMemoryTests: SessionTestCase {
     }
 
     /// Ben and Ana, thirty seconds a line, with small talk before and after what they came to say.
-    private func earlier(_ id: String, title: String, _ said: [String], in project: Project? = nil) throws {
-        let start = Date(timeIntervalSince1970: 1_780_000_000 + (id == "one" ? 0 : 86_400))
+    private func earlier(_ id: String, title: String, _ said: [String], in project: Project? = nil, language: String? = nil) throws {
+        let start = Date(timeIntervalSince1970: 1_780_000_000 + (id == "one" ? 0 : id == "two" ? 86_400 : 172_800))
         let all = (1...5).map { "Small talk number \($0) before it" } + said + (1...20).map { "More talk number \($0) after it" }
         func node(_ id: String, _ parent: String, _ type: NodeType, _ label: String, _ line: Int) -> MapNode {
             MapNode(id: id, parent: parent, type: type, label: label, summary: "", drift: .onTrack, evidence: .none, cardId: "", branchedFrom: "", firstLine: line)
@@ -35,7 +35,7 @@ final class ProjectMemoryTests: SessionTestCase {
         var map = ArgumentMap()
         map.nodes = [node("root", "", .root, title, 0), node("t-main", "root", .thread, title, 6), node("c-main", "t-main", .claim, said[0], 6)]
         let file = SessionFile(meta: SessionMeta(id: id, title: title, createdAt: start, outline: "", proactivity: .balanced,
-                                                 speakerNames: ["Speaker 1": "Ben", "Speaker 2": "Ana"]),
+                                                 speakerNames: ["Speaker 1": "Ben", "Speaker 2": "Ana"], language: language),
                                lines: all.enumerated().map { TranscriptLine(n: $0 + 1, at: start.addingTimeInterval(Double($0) * 30), text: $1,
                                                                             source: .mic, speaker: $0 % 2 == 1 ? "Speaker 1" : "Speaker 2") },
                                cards: [], map: map, usage: [:], mapEdits: "")
@@ -113,8 +113,73 @@ final class ProjectMemoryTests: SessionTestCase {
         claude.reply[.triage] = { _ in self.triage(earlier: "What did Ben say about rent caps?") }
         let s = today(.quiet)
         await talk(s, after: 80, "Last time you argued caps backfire" + String(repeating: " and so on", count: 10))
-        XCTAssertEqual(claude.count(.lookup), 0)
+        XCTAssertEqual(claude.calls, [.triage])
+        XCTAssertFalse(text(claude.bodies[0]).contains(#""earlier""#), "it isn't even asked for")
         XCTAssertTrue(s.cards.isEmpty)
+    }
+
+    func testAskingWorksOnQuiet() async throws {
+        claude.reply[.lookup] = { _ in Self.picks(self.capsPick) }
+        claude.reply[.ask] = { _ in Self.answerCard([("A6", "Rent caps made owners sell")]) }
+        let s = today(.quiet)
+        s.ask("What did we say about rent caps?")
+        await settle(s)
+        s.addUtterance("Hey Theseus, what did Ben think of rent caps in episode one?", source: .mic)
+        await settle(s)
+        XCTAssertEqual(claude.count(.lookup), 2)
+        XCTAssertEqual(s.cards.map { $0.moments?.map(\.line) }, [[6], [6]])
+    }
+
+    // MARK: Other languages
+
+    private static let rentZh = "我认为房租管制会让房东把房子卖掉，结果适得其反。"
+
+    /// An answer in Chinese from a Chinese episode: the quote is found with no spaces between words.
+    func testAChineseSessionLooksThingsUpInChinese() async throws {
+        try earlier("three", title: "第3集：房租", [Self.rentZh, "我不同意，租客能留下来。"], language: "zh-Hans")
+        claude.reply[.lookup] = { _ in Self.picks(#"{"conversation": "C", "topic": "t-main", "lines": [6]}"#) }
+        claude.reply[.ask] = { _ in Self.answerCard([("A6", "「房租管制会让房东把房子卖掉」")]) }
+        let s = today()
+        s.setLanguage(.chinese)
+        s.ask("Ben 对房租管制怎么看？")
+        await settle(s)
+        let m = try XCTUnwrap(s.cards.first?.moments?.first)
+        XCTAssertEqual([m.quote, m.label(in: .chinese), m.label()], ["房租管制会让房东把房子卖掉", "第 3 集 · 2:30", "Ep 3 · 2:30"])
+        for b in claude.bodies { XCTAssertTrue(text(b).contains("this discussion is held in Simplified Chinese")) }
+        XCTAssertFalse(text(claude.bodies.last).contains("held in another language"), "both are in Chinese")
+    }
+
+    func testNothingFoundIsSaidInTheSessionsLanguage() async throws {
+        claude.reply[.lookup] = { _ in Self.picks("") }
+        let s = today()
+        s.setLanguage(.chinese)
+        s.ask("我们聊过核电吗？")
+        await settle(s)
+        XCTAssertEqual(s.cards.first?.headline, "往期节目中未找到")
+        XCTAssertEqual(s.cards.first?.detail, "已查看 2 期节目的话题和要点，没有找到。一带而过的内容可能会漏掉。")
+    }
+
+    /// A project can hold sessions in different languages: the answer on its page is in the question's.
+    func testAnAnswerOnThePageIsInTheQuestionsLanguage() async throws {
+        try earlier("three", title: "第3集：房租", [Self.rentZh, "我不同意，租客能留下来。"], language: "zh-Hans")
+        claude.reply[.lookup] = { _ in Self.picks(#"{"conversation": "C", "topic": "t-main", "lines": [6]}"#) }
+        claude.reply[.memory] = { _ in self.reminder("房租管制会让房东把房子卖掉") }
+        let page = ProjectAnswers(project, config: EngineConfig(profile: .mac))
+        await page.ask("What does Ben think of rent caps?")
+        XCTAssertFalse(claude.bodies.contains { text($0).contains("this discussion is held in") }, "an English question sends the English prompts")
+        XCTAssertTrue(text(claude.bodies.last).contains("Write the headline and the detail in English"))
+        await page.ask("Ben 对房租管制怎么看？")
+        XCTAssertTrue(text(claude.bodies.last).contains("this discussion is held in Simplified Chinese"))
+
+        claude.reply[.lookup] = { _ in Self.picks(self.capsPick) }
+        claude.reply[.memory] = { _ in self.reminder("Rent caps made owners sell") }
+        await page.ask("What does Ben think of rent caps?")
+        XCTAssertFalse(text(claude.bodies.last).contains("held in another language"), "nothing is added to English about English")
+    }
+
+    func testTheLanguageOfAQuestion() {
+        for q in ["What did we say about rent caps?", "rent caps?", "What did 小王 say?", "", "2 or 3?"] { XCTAssertEqual(SessionLanguage.of(q), .english, q) }
+        for q in ["房租管制我们聊过什么", "Priya 说了什么？", "Ben 对 rent cap 的看法？", "核电？"] { XCTAssertEqual(SessionLanguage.of(q), .chinese, q) }
     }
 
     func testAnswersThatCannotBeReadAreSetAside() throws {
@@ -194,6 +259,7 @@ final class ProjectMemoryTests: SessionTestCase {
         let found = ProjectIndex.Entry.names(in: ["Steve cites David Bellamy, who built viruses; Anthropic's filters blocked it.", "Nobody at Google Brain agreed."],
                                              besides: "Google Brain")
         XCTAssertEqual(found, ["David Bellamy", "Anthropic"])
+        XCTAssertEqual(ProjectIndex.Entry.names(in: ["小王提到Kubernetes，也谈到 David Bellamy 的看法"], besides: ""), ["Kubernetes", "David Bellamy"])
     }
 
     func testOtherQuestionsWorkAsBefore() async {
@@ -249,7 +315,7 @@ final class ProjectMemoryTests: SessionTestCase {
         await talk(s, "As Ben said last time about rent caps")
         XCTAssertEqual(claude.calls, [.triage, .lookup, .memory], "noticing it takes no call of its own")
         let card = try XCTUnwrap(s.cards.first)
-        XCTAssertEqual([card.originLabel, card.moments?.first?.label()], ["From earlier", "Ep 1 · 2:30"])
+        XCTAssertEqual([card.originLabel(in: .english), card.moments?.first?.label()], ["From earlier", "Ep 1 · 2:30"])
 
         // The same moment once is enough.
         await talk(s, "As I said, Ben was against rent caps")

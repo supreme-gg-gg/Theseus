@@ -198,15 +198,17 @@ struct RecapView: View {
     @Environment(\.dismiss) private var dismiss
     @State private var copied = false
     @State private var exporting: EpisodeTarget?
+    /// The session's language: the recap's own words are in it; the buttons under it stay in English.
+    private var language: SessionLanguage { recap.language }
 
     var body: some View {
         VStack(spacing: 0) {
             VStack(alignment: .leading, spacing: Space.small) {
                 Text(recap.title).font(.title2.weight(.semibold)).lineLimit(2)
                 HStack(spacing: Space.small) {
-                    Text(recap.date, format: .dateTime.weekday(.wide).month().day().hour().minute())
+                    Text(recap.date, format: language.dated(.dateTime.weekday(.wide).month().day().hour().minute()))
                     Text("· \(recap.stats)")
-                    if let cost, cost > 0 { Text(String(format: "· about $%.2f", cost)) }
+                    if let cost, cost > 0 { Text("· " + language.text(.aboutCost, cost)) }
                 }
                 .font(.callout).foregroundStyle(.secondary)
             }
@@ -220,12 +222,12 @@ struct RecapView: View {
                             .font(.headline)
                     }
                     if recap.topics.isEmpty {
-                        Text("Nothing was mapped in this session.").foregroundStyle(.secondary)
+                        Text(language[.nothingMapped]).foregroundStyle(.secondary)
                     }
                     ForEach(recap.topics) { t in topic(t) }
                     if !recap.notDiscussed.isEmpty {
                         VStack(alignment: .leading, spacing: Space.small) {
-                            Text("Planned but Not Discussed").font(.headline)
+                            Text(language[.plannedNotDiscussed]).font(.headline)
                             ForEach(recap.notDiscussed, id: \.self) { Text("• \($0)").foregroundStyle(.secondary) }
                         }
                     }
@@ -236,6 +238,7 @@ struct RecapView: View {
                 .padding(Space.large)
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
+            .environment(\.sessionLanguage, language)
             Divider()
             HStack {
                 Button(action: copy) { Label(copied ? "Copied" : "Copy as Markdown", systemImage: copied ? "checkmark" : "doc.on.doc") }
@@ -282,7 +285,7 @@ struct RecapView: View {
             Text(t.label).font(title.weight(.semibold))
             DriftLabel(drift: t.drift)
             Spacer()
-            Text("from L\(t.firstLine)").font(.caption).foregroundStyle(.secondary)
+            Text(language.text(.fromLine, t.firstLine)).font(.caption).foregroundStyle(.secondary)
                 .help("Where this topic started in the transcript")
         }
         if !t.summary.isEmpty { Text(t.summary).foregroundStyle(.secondary) }
@@ -304,7 +307,7 @@ struct RecapView: View {
 
     private var notesList: some View {
         VStack(alignment: .leading, spacing: Space.small) {
-            Text(Recap.notesTitle).font(.headline)
+            Text(language[.reasoningToRevisit]).font(.headline)
             ForEach(recap.notes) { n in
                 HStack(alignment: .firstTextBaseline, spacing: Space.small) {
                     Image(systemName: ReasoningNote.symbol).foregroundStyle(Color.reasoning)
@@ -319,7 +322,7 @@ struct RecapView: View {
 
     private var checkedList: some View {
         VStack(alignment: .leading, spacing: Space.small) {
-            Text("Checked During the Talk").font(.headline)
+            Text(language[.checkedDuringTalk]).font(.headline)
             ForEach(recap.checked) { c in
                 HStack(alignment: .firstTextBaseline, spacing: Space.small) {
                     Image(systemName: c.verdict.symbol ?? "info.circle.fill").foregroundStyle(c.verdict.color)

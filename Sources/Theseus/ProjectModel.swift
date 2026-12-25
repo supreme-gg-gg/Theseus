@@ -102,6 +102,7 @@ struct MomentButtons: View {
     @EnvironmentObject var app: AppModel
     let moments: [Moment]
     @State private var preview: Moment?
+    @Environment(\.sessionLanguage) private var language
 
     var body: some View {
         WrappingRow(spacing: Space.small) {
@@ -111,7 +112,7 @@ struct MomentButtons: View {
                     // Opening another session stops listening, so that is asked for on its own.
                     if app.isListening { preview = m } else { app.open(m) }
                 } label: {
-                    Label(m.label(title: s?.displayTitle), systemImage: "text.quote").labelStyle(.symbolAndText).lineLimit(1)
+                    Label(m.label(title: s?.displayTitle, in: language), systemImage: "text.quote").labelStyle(.symbolAndText).lineLimit(1)
                 }
                 .buttonStyle(.bordered)
                 .controlSize(.small)
@@ -161,11 +162,12 @@ private struct MomentPreview: View {
     let moment: Moment
     let title: String
     let open: () -> Void
+    @Environment(\.sessionLanguage) private var language
 
     var body: some View {
         VStack(alignment: .leading, spacing: Space.small) {
             Text(title).font(.headline).lineLimit(2)
-            Text("\(moment.date.formatted(date: .abbreviated, time: .omitted)) · \(Moment.time(moment.seconds))").font(.caption).foregroundStyle(.secondary)
+            Text("\(moment.date.formatted(language.dated(Date.FormatStyle(date: .abbreviated, time: .omitted)))) · \(Moment.time(moment.seconds))").font(.caption).foregroundStyle(.secondary)
             Text("\(moment.speaker.map { "\($0): " } ?? "")“\(moment.quote)”").font(.callout).fixedSize(horizontal: false, vertical: true)
             Button("Stop Listening and Open", action: open)
                 .controlSize(.small)

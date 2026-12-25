@@ -14,11 +14,12 @@ struct ReasoningNoteView: View {
     var name: (String) -> String = { $0 }
     /// nil where there is nothing to dismiss (a note that was already dismissed, in the history).
     var dismiss: (() -> Void)?
+    @Environment(\.sessionLanguage) private var language
 
     var body: some View {
         VStack(alignment: .leading, spacing: Space.small) {
             HStack(spacing: Space.small) {
-                Label { Text(note.kicker).foregroundStyle(.secondary) } icon: {
+                Label { Text(note.kicker(in: language)).foregroundStyle(.secondary) } icon: {
                     Image(systemName: ReasoningNote.symbol).foregroundStyle(Color.reasoning)
                 }
                 .labelStyle(.symbolAndText)
@@ -41,8 +42,8 @@ struct ReasoningNoteView: View {
 
             Text(note.headline).font(.headline).fixedSize(horizontal: false, vertical: true)
             Text(note.detail).font(.subheadline).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-            if let other = note.otherQuote { quote("Earlier", other) }
-            quote(note.otherQuote == nil ? nil : "Now", note.quote)
+            if let other = note.otherQuote { quote(language[.earlier], other) }
+            quote(note.otherQuote == nil ? nil : language[.now], note.quote)
         }
         .padding(Space.medium)
         .padding(.leading, 3)   // lines up with the cards' text, which sits past their edge
@@ -54,20 +55,21 @@ struct ReasoningNoteView: View {
     }
 
     private func quote(_ when: String?, _ text: String) -> some View {
-        let who = [note.speaker.map(name), when?.lowercased()].compactMap { $0 }.joined(separator: ", ")
-        let lead = who.isEmpty ? "" : who.prefix(1).uppercased() + who.dropFirst() + ": "
+        let who = [note.speaker.map(name), when?.lowercased()].compactMap { $0 }.joined(separator: language[.comma])
+        let lead = who.isEmpty ? "" : who.prefix(1).uppercased() + who.dropFirst() + language[.colon]
         return Text("\(lead)“\(text)”").font(.caption).foregroundStyle(.secondary).lineLimit(3)
     }
 }
 
 /// On a map node or a point: there is a reasoning note about this. A bubble, where evidence badges are circles.
 struct ReasoningBadge: View {
+    @Environment(\.sessionLanguage) private var language
     var body: some View {
         Image(systemName: ReasoningNote.symbol + ".fill")
             .font(.subheadline)
             .foregroundStyle(Color.reasoning)
-            .help("Reasoning note")
-            .accessibilityLabel("Reasoning note")
+            .help(language[.reasoningNote])
+            .accessibilityLabel(language[.reasoningNote])
     }
 }
 

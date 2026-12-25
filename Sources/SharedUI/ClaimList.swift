@@ -5,6 +5,7 @@ import SwiftUI
 struct ClaimList: View {
     @ObservedObject var session: Session
     @State private var showAll = false
+    @Environment(\.sessionLanguage) private var language
     private static let shown = 3
 
     var body: some View {
@@ -12,7 +13,7 @@ struct ClaimList: View {
         let claims = showAll ? all : Array(all.prefix(Self.shown))
         if !all.isEmpty {
             VStack(alignment: .leading, spacing: Space.medium) {
-                Text("Worth Checking").font(.headline).accessibilityAddTraits(.isHeader)
+                Text(language[.worthChecking]).font(.headline).accessibilityAddTraits(.isHeader)
                 VStack(spacing: 0) {
                     ForEach(claims) { claim in
                         ClaimRow(claim: claim, checking: session.checkingListed.contains(claim.id),
@@ -25,7 +26,7 @@ struct ClaimList: View {
                 .overlay { RoundedRectangle(cornerRadius: Corner.card, style: .continuous).strokeBorder(.separator) }
                 #endif
                 if all.count > Self.shown {
-                    Button(showAll ? "Show Fewer" : "Show All \(all.count)") { showAll.toggle() }
+                    Button(showAll ? language[.showFewer] : language.text(.showAll, all.count)) { showAll.toggle() }
                         .buttonStyle(.borderless)
                         .font(.footnote.weight(.medium))
                         .fingerSized()
@@ -45,13 +46,14 @@ struct ClaimCountButton: View {
     @ObservedObject var session: Session
     let scroll: ScrollViewProxy
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.sessionLanguage) private var language
 
     var body: some View {
         let count = session.claims.filter { !$0.noAnswer }.count
         if count > 0 {
             Button {
                 withAnimation(.unlessReduced(reduceMotion, .default)) { scroll.scrollTo(ClaimList.anchor, anchor: .top) }
-            } label: { Text("\(count) to Check") }
+            } label: { Text(language.text(.toCheck, count)) }
                 .buttonStyle(.borderless)
                 .help("Show the claims Theseus hasn't checked")
                 .fingerSized()
@@ -65,6 +67,7 @@ private struct ClaimRow: View {
     let checking: Bool
     let check: () -> Void
     let remove: () -> Void
+    @Environment(\.sessionLanguage) private var language
 
     var body: some View {
         HStack(alignment: .center, spacing: Space.medium) {
@@ -74,8 +77,8 @@ private struct ClaimRow: View {
             }
             Spacer(minLength: 0)
             ZStack(alignment: .trailing) {
-                Button(action: check) { Text("Check") }
-                    .accessibilityLabel("Check: \(claim.label)")
+                Button(action: check) { Text(language[.check]) }
+                    .accessibilityLabel(language.text(.checkNamed, claim.label))
                     .buttonStyle(.bordered)
                     #if os(iOS)
                     .controlSize(.small)
@@ -101,8 +104,8 @@ private struct ClaimRow: View {
     }
 
     private var state: String {
-        if checking { return "Checking…" }
-        return claim.noAnswer ? "Checked, no clear answer" : "Not checked yet"
+        if checking { return language[.checking] }
+        return language[claim.noAnswer ? .checkedNoAnswer : .notCheckedYet]
     }
 }
 

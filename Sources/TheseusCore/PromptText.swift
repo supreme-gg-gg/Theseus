@@ -3,6 +3,27 @@ import Foundation
 // All prompt text and schemas live here so they're easy to iterate on.
 enum Prompts {
 
+    // MARK: Language
+
+    /// The prompts are written once, in English. A session in another language gets them with this at the end: which
+    /// language to write in, what stays as it is, and how to read the limits and examples that are about English.
+    /// An English session gets the prompt unchanged. `notes`: the prompt asks for reasoning flags or notes.
+    static func inLanguage(_ system: String, _ language: SessionLanguage, notes: Bool = false) -> String {
+        guard let name = language.writtenAs else { return system }
+        var s = system + """
+
+
+Language: this discussion is held in \(name), and the transcript is in \(name). Write everything people will read in \(name): the headline, detail and about of a card, a claim and its label, the headline and detail of a note and the name of a fallacy, and the map's labels, summaries and central question. Names and terms that are normally written in another language stay as they are. Copy a quote exactly as the transcript has it. Ids and slugs stay short, lowercase and in English letters, and the fixed values (kind, verdict, confidence, route, op, type, status and the like) stay exactly as listed.
+A length given in words means that many words, or about the same reading length in \(name).
+Speech recognition mishears \(name) as well. Where an example of that is in English ("fifteen" for "fifty", a dropped "not"), watch for the same kind of mix-up in \(name): words, names and numbers that sound alike.
+People drop words of another language into \(name) speech, most often English technical terms and the names of products, companies and people. The recognizer listens for \(name) only, so such a word can arrive spelled by its sound ("Qbernete" for "Kubernetes", "ChatGPE" for "ChatGPT"), written in \(name) characters that sound like it, or not at all. Read such a word as the term it stands for only when the talk around it makes clear which term that is, and then write the term the way it is normally written. When you can't tell what a word is, don't guess: no card, claim, flag or map point rests on a word you can't identify, and a doubtful name is left out rather than filled in.
+"""
+        if notes && !language.sumNotes {
+            s += "Numbers that don't add up are not checked in this language yet: don't flag them, and never use kind \"arithmetic\".\n"
+        }
+        return s
+    }
+
     // MARK: Research cards
 
     /// The day of the conversation. It stays the same all session, so the system prompt stays cached.
