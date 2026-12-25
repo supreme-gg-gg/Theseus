@@ -29,12 +29,14 @@ struct Recall {
     var aboutEarlier: Bool
     /// How many sessions were looked through.
     var searched: Int
+    /// "Part of Ep 9 couldn't be read, so it could be there.": what keeps "it never came up" from being claimed.
+    var unread: String?
 
     static let maxPicks = 6, maxWords = 3000, maxWordsPerPick = 900
     static let maxMoments = 4
 
     /// Reads the picked topics from the sessions on disk. A session that can't be read any more is left out.
-    static func open(_ picks: [RecallPick], aboutEarlier: Bool, searched: Int, in library: URL) -> Recall {
+    static func open(_ picks: [RecallPick], aboutEarlier: Bool, from index: ProjectIndex, in library: URL) -> Recall {
         let budget = min(maxWordsPerPick, maxWords / max(1, picks.count))
         var passages: [Passage] = []
         for entry in picks.map(\.entry).reduce(into: [ProjectIndex.Entry](), { if !$0.contains($1) { $0.append($1) } }) {
@@ -56,7 +58,15 @@ struct Recall {
             passages.append(Passage(letter: letter(passages.count), entry: entry, topics: mine.map(\.topic),
                                     given: file.lines.filter { keep.contains($0.n) }, seconds: seconds, names: file.meta.speakerNames ?? [:]))
         }
-        return Recall(passages: passages.filter { !$0.given.isEmpty }, aboutEarlier: aboutEarlier, searched: searched)
+        return Recall(passages: passages.filter { !$0.given.isEmpty }, aboutEarlier: aboutEarlier,
+                      searched: index.entries.count, unread: unread(in: index))
+    }
+
+    static func unread(in index: ProjectIndex) -> String? {
+        let names = index.entries.filter { $0.unread != nil }.map { Moment.name(title: $0.title, date: $0.date) }
+        guard !names.isEmpty else { return nil }
+        let some = names.prefix(3).joined(separator: ", ") + (names.count > 3 ? " and \(names.count - 3) more" : "")
+        return "Part of \(some) couldn't be read, so it could be there."
     }
 
     /// The lines around each place, the first places first, until the words run out. What follows a point matters more
@@ -143,6 +153,7 @@ extension Project {
             var e = e
             let left = Set(out.filter { $0.session == e.session }.compactMap(\.topic))
             e.topics.removeAll { left.contains($0.id) }
+            e.topics = (e.topics + (e.unread ?? [])).sorted { $0.line < $1.line }
             return e
         }
         index.entries.removeAll(where: \.topics.isEmpty)
@@ -191,21 +202,23 @@ extension Project {
         let moments = recall.moments((dto.moments ?? []).map { ($0.ref ?? "", $0.quote ?? "") })
         let headline = (dto.headline ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
         guard !headline.isEmpty, dto.found != true || !moments.isEmpty else {
-            return notFound(question: question, about: about, searched: recall.searched, at: now)
+            return notFound(question: question, about: about, recall: recall, at: now)
         }
+        let detail = (dto.detail ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
         return Card(id: "card-" + UUID().uuidString.prefix(8).lowercased(), createdAt: now, origin: question == nil ? .proactive : .direct,
                     question: question, kind: .answer, about: about, headline: headline,
-                    detail: (dto.detail ?? "").trimmingCharacters(in: .whitespacesAndNewlines), verdict: .na,
+                    detail: dto.found == true ? detail : [detail, recall.unread ?? ""].filter { !$0.isEmpty }.joined(separator: " "), verdict: .na,
                     confidence: dto.found == true ? .high : .medium, sources: [], moments: moments)
     }
 
     /// The index has nothing on it. It holds topics and main points, so a passing remark can be missed, and the card says so.
-    func notFound(question: String?, about: String, searched: Int, at now: Date) -> Card {
+    func notFound(question: String?, about: String, recall: Recall, at now: Date) -> Card {
+        let searched = recall.searched
         let all = searched == 1 ? "the one \(podcast ? "episode" : "conversation")" : "the \(count(searched))"
         return Card(id: "card-" + UUID().uuidString.prefix(8).lowercased(), createdAt: now, origin: question == nil ? .proactive : .direct,
                     question: question, kind: .answer, about: about,
-                    headline: "Not found in earlier \(podcast ? "episodes" : "conversations")",
-                    detail: "It isn't among the topics and main points of \(all) searched. A passing remark could be missed.",
+                    headline: recall.unread == nil ? "Not found in earlier \(podcast ? "episodes" : "conversations")" : "Not found, but not everything could be read",
+                    detail: "It isn't among the topics and main points of \(all) searched. " + (recall.unread ?? "A passing remark could be missed."),
                     verdict: .na, confidence: .medium, sources: [], moments: [])
     }
 }
@@ -244,9 +257,9 @@ final class ProjectAnswers: ObservableObject {
                 let dto = try await timed("lookup", cfg.map()) { try await self.project.choose(question, index: index, client: $0) }
                 picks = Project.picks(dto, in: index)
             }
-            let recall = Recall.open(picks, aboutEarlier: true, searched: index.entries.count, in: Session.root)
+            let recall = Recall.open(picks, aboutEarlier: true, from: index, in: Session.root)
             if recall.passages.isEmpty {
-                card = project.notFound(question: question, about: question, searched: index.entries.count, at: Date())
+                card = project.notFound(question: question, about: question, recall: recall, at: Date())
             } else {
                 let dto = try await timed("ask", cfg.research()) { try await self.project.answer(question, from: recall, client: $0) }
                 card = project.card(dto, recall: recall, question: question, about: question, at: Date())
@@ -316,7 +329,7 @@ You find where a subject came up in a group's earlier conversations. You get an 
 
 - about_earlier: true when the question asks about what was said in earlier conversations: "what did we say about…", "did Ben ever…", "which episode was it…", "has this come up before", or what someone in the group thinks, when the conversation going on now doesn't already show it. false for a question about the world, about a term, or about what was just said in the conversation going on now.
 - picks: the topics to open, the most useful first, at most \(Recall.maxPicks). conversation: its letter. topic: the topic's id. lines: up to 4 line numbers from that topic's points, those closest to what is asked. When the question names an episode, a date or a person, that narrows it down. When it asks how something developed, or for every time it came up, pick from each conversation where it did.
-Pick a topic only when it is about what is asked, or its points show that it came up there. A topic that merely shares a word or a broad theme doesn't count. No picks when nothing fits, and none when about_earlier is false.
+Pick a topic only when it is about what is asked, or its points show that it came up there. A topic that merely shares a word or a broad theme doesn't count. The index is short and leaves out many names and details: when a topic is on the very subject asked about, pick it even though the person or the detail in the question isn't mentioned, and leave it to whoever reads the lines. A topic labelled "Not summarised" is a stretch nobody has summed up: pick it when how it starts, or the topic just before it, is on the subject. No picks when nothing fits, and none when about_earlier is false.
 
 The index was made from speech recognition, so a name may be spelled differently from the question.
 """
@@ -328,6 +341,7 @@ The index was made from speech recognition, so a name may be spelled differently
             for t in e.topics {
                 s += "- \(t.id), from line \(t.line): \(t.label)\(t.summary.isEmpty ? "" : ". \(t.summary)")\n"
                 for p in t.points { s += "  - \(p.line): \(p.label)\n" }
+                if let names = t.names { s += "  - also mentions \(names.joined(separator: ", "))\n" }
             }
         }
         return s
@@ -428,7 +442,7 @@ You answer from what was said in a group's earlier conversations. You get passag
         When the question is about what was said then, answer from these lines, without web_search:
         \(memoryRules)
         - sources: for each line the answer rests on (1 to 3), url is the line's id and title is words copied exactly from that line, 4 to 25 of them. Then confidence "high" and verdict "n/a". The rules about web_search results don't apply to these.
-        - When they don't answer it, say plainly that it didn't come up, with no sources and confidence "medium".
+        - When they don't answer it, say plainly that it didn't come up, with no sources and confidence "medium".\(recall.unread.map { " Also say: \"\($0)\"" } ?? "")
         """
     }
 

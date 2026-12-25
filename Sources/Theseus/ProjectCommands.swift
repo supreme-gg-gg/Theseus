@@ -29,7 +29,7 @@ extension CLI {
             }
             print("\(p.name): \(p.count(p.index.entries.count))")
         case "index":
-            let index = p.sync(with: SessionSummary.all(in: Session.root))
+            let index = p.searchable(p.sync(with: SessionSummary.all(in: Session.root)))
             print(Prompts.recallIndex(index))
             FileHandle.standardError.write(Data("\(index.entries.count) sessions, \(index.entries.flatMap(\.topics).count) topics, \(Prompts.recallIndex(index).wordCount) words\n".utf8))
         case "ask":

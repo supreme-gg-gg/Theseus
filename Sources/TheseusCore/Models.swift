@@ -173,6 +173,9 @@ struct ArgumentMap: Codable, Hashable {
     var activeTopic: String?
     /// Nodes folded into another by the merger. Kept, so nothing is lost and a merge can be undone.
     var archive: [MapNode]?
+    /// Lines that never got onto the map: Claude declined them, or couldn't be reached before the session ended.
+    /// nil in a session saved before this was kept.
+    var unread: [Int]?
 
     func node(_ id: String) -> MapNode? { nodes.first { $0.id == id } }
 }

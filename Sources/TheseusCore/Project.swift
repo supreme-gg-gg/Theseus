@@ -105,7 +105,10 @@ struct Project: Codable, Identifiable, Hashable {
     private var indexFile: URL { dir.appendingPathComponent("index.json") }
 
     /// As it was last written. `sync` first when it has to be right.
-    var index: ProjectIndex { Files.readJSON(indexFile, as: ProjectIndex.self) ?? ProjectIndex() }
+    var index: ProjectIndex {
+        let saved = Files.readJSON(indexFile, as: ProjectIndex.self)
+        return saved?.version == ProjectIndex.current ? saved! : ProjectIndex()
+    }
 
     private func write(_ index: ProjectIndex) {
         var index = index
@@ -145,6 +148,8 @@ struct ProjectIndex: Codable, Hashable {
         /// Where it was first taken up.
         var line: Int
         var points: [Point]
+        /// Names its points mention that nothing above has, so that asking about a person finds the topic.
+        var names: [String]? = nil
     }
     struct Entry: Codable, Hashable {
         var session: String
@@ -156,14 +161,19 @@ struct ProjectIndex: Codable, Hashable {
         /// Names of who spoke, those who said most first. Detected speakers nobody has named aren't in it.
         var people: [String]
         var topics: [Topic]
+        /// Stretches that never got onto the map, each with how it starts.
+        var unread: [Topic]? = nil
         /// When the session's files were last written, to see that an entry is out of date.
         var stamp: Double
     }
 
     /// Oldest first.
     var entries: [Entry] = []
+    /// Raised when entries hold something new: an older index is then built again.
+    var version: Int? = Self.current
 
-    static let maxPoints = 10
+    static let current = 2
+    static let maxPoints = 10, maxNames = 8, maxUnread = 12
 
     /// Everyone named in the project's sessions, those in most of them first.
     var people: [String] {
@@ -189,7 +199,62 @@ extension ProjectIndex.Entry {
         guard let f = try? SessionFile(dir: dir) else { return nil }
         self.init(session: f.meta.id, folder: dir.lastPathComponent,
                   title: SessionSummary.displayTitle(title: f.meta.title, centralQuestion: f.map.centralQuestion),
-                  date: f.meta.createdAt, people: Self.people(f), topics: Self.topics(f.map), stamp: stamp)
+                  date: f.meta.createdAt, people: Self.people(f), topics: Self.topics(f.map), unread: Self.unread(f, dir: dir), stamp: stamp)
+    }
+
+    /// The lines that aren't on the map, in stretches short enough to open whole. They are listed by how they start, or
+    /// "it never came up" would be claimed of something nobody read.
+    private static func unread(_ f: SessionFile, dir: URL) -> [ProjectIndex.Topic]? {
+        let missing: Set<Int>
+        if f.map.discussedTopics.isEmpty { missing = Set(f.lines.map(\.n)) }
+        else { missing = Set(f.map.unread ?? declinedLines(dir: dir, count: f.lines.count)) }
+        var runs: [[TranscriptLine]] = []
+        for l in f.lines where !l.ask && missing.contains(l.n) {
+            if let last = runs.last?.last, l.n - last.n <= 2 { runs[runs.count - 1].append(l) } else { runs.append([l]) }
+        }
+        runs.removeAll { $0.reduce(0) { $0 + $1.text.wordCount } < 12 }   // a goodbye
+        let size = max(8, (runs.reduce(0) { $0 + $1.count } + ProjectIndex.maxUnread - 1) / ProjectIndex.maxUnread)
+        let parts = runs.flatMap { run in stride(from: 0, to: run.count, by: size).map { Array(run[$0..<min($0 + size, run.count)]) } }
+        return parts.isEmpty ? nil : parts.map { part in
+            let start = part.prefix(4).map(\.text).joined(separator: " ").split(separator: " ").prefix(18).joined(separator: " ")
+            return ProjectIndex.Topic(id: "unread-\(part[0].n)", label: "Not summarised", summary: "Starts: “\(start)…”", line: part[0].n, points: [])
+        }
+    }
+
+    /// For a session saved before the map kept them: worked out from its call log.
+    private static func declinedLines(dir: URL, count: Int) -> [Int] {
+        struct Call: Decodable {
+            var step: String, line: Int, outcome: String
+            enum CodingKeys: String, CodingKey { case step = "theseus.step", line = "theseus.line", outcome = "theseus.outcome" }
+        }
+        let text = (try? String(contentsOf: dir.appendingPathComponent("calls.jsonl"), encoding: .utf8)) ?? ""
+        let calls = text.split(separator: "\n").compactMap { try? JSONDecoder().decode(Call.self, from: Data($0.utf8)) }
+        var out: [Int] = [], routed: Int?, read = 0
+        for c in calls {
+            switch c.step {
+            case "where", "map": if c.outcome != "failed" { routed = c.line } else { routed = routed ?? 0 }
+            case "points":
+                if c.outcome == "failed", c.line > read { out += (read + 1)...c.line }
+                read = max(read, c.line)
+            default: break
+            }
+        }
+        if let routed, routed < count { out += (routed + 1)...count }
+        return out
+    }
+
+    /// "David Bellamy" in "Steve cites David Bellamy, who built viruses". A sentence's first word is left out.
+    static func names(in summaries: [String], besides known: String) -> [String] {
+        var out: [String] = []
+        for s in summaries {
+            var from = s.startIndex
+            while let r = s.range(of: #"(?<=[\p{Ll}\p{N},;:] )\p{Lu}[\p{L}\p{N}'’-]*(?: \p{Lu}[\p{L}\p{N}'’-]*)*"#, options: .regularExpression, range: from..<s.endIndex) {
+                let name = String(s[r]).replacingOccurrences(of: #"['’]s$"#, with: "", options: .regularExpression)
+                if !out.contains(name), known.range(of: name, options: .caseInsensitive) == nil { out.append(name) }
+                from = r.upperBound
+            }
+        }
+        return Array(out.prefix(ProjectIndex.maxNames))
     }
 
     private static func people(_ f: SessionFile) -> [String] {
@@ -212,8 +277,10 @@ extension ProjectIndex.Entry {
             let points = (main + rest).prefix(ProjectIndex.maxPoints).sorted { $0.firstLine < $1.firstLine }
             // Only a heading over other topics.
             if points.isEmpty, t.summary.isEmpty, !map.nestedTopics(of: t.id).isEmpty { return nil }
+            let known = ([t.label, t.summary] + points.map(\.label)).joined(separator: "\n")
+            let names = names(in: own.map(\.summary), besides: known)
             return ProjectIndex.Topic(id: t.id, label: t.label, summary: t.summary, line: map.firstDiscussed(t.id) ?? 0,
-                                      points: points.map { .init(node: $0.id, line: $0.firstLine, label: $0.label) })
+                                      points: points.map { .init(node: $0.id, line: $0.firstLine, label: $0.label) }, names: names.isEmpty ? nil : names)
         }.sorted { $0.line < $1.line }
     }
 }

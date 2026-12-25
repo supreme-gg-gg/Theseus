@@ -110,6 +110,54 @@ final class ProjectMemoryTests: SessionTestCase {
         XCTAssertEqual(claude.count(.ask), 0, "nothing to answer from, nothing to pay for")
     }
 
+    /// "It never came up" isn't claimed of what nobody read: part of an earlier session isn't on its map.
+    func testAStretchThatIsNotOnTheMapIsListedAndOwnedUpTo() async throws {
+        let file = library.appendingPathComponent("two/map.json")
+        var map = try XCTUnwrap(Files.readJSON(file, as: ArgumentMap.self))
+        map.unread = Array(20...24)
+        Files.writeJSON(map, to: file)
+        Project.refresh(sessionAt: library.appendingPathComponent("two"))
+        claude.reply[.lookup] = { _ in Self.picks("") }
+        let s = today()
+        s.ask("What did we say about whales?")
+        await settle(s)
+        XCTAssertEqual(s.cards.map(\.headline), ["Not found, but not everything could be read"])
+        XCTAssertTrue(s.cards[0].detail.contains("Part of Ep 2 couldn't be read"))
+        XCTAssertTrue(text(claude.bodies[0]).contains("unread-20, from line 20: Not summarised. Starts: “More talk number 13"))
+
+        // The lookup can open it like any topic.
+        claude.reply[.lookup] = { _ in Self.picks(#"{"conversation": "B", "topic": "unread-20", "lines": []}"#) }
+        claude.reply[.ask] = { _ in Self.answerCard([("A22", "More talk number 15 after it")]) }
+        s.ask("What did we say after it?")
+        await settle(s)
+        XCTAssertEqual(s.cards.first { $0.question == "What did we say after it?" }?.moments?.map(\.line), [22])
+    }
+
+    func testASessionWithoutAMapIsNotClaimedToBeSearched() throws {
+        let two = library.appendingPathComponent("two")
+        Files.writeJSON(ArgumentMap(), to: two.appendingPathComponent("map.json"))
+        let entry = try XCTUnwrap(ProjectIndex.Entry(sessionAt: two))
+        XCTAssertTrue(entry.topics.isEmpty)
+        XCTAssertLessThanOrEqual(try XCTUnwrap(entry.unread).count, ProjectIndex.maxUnread)
+        XCTAssertEqual(entry.unread?.first?.line, 1)
+    }
+
+    /// A session saved before the map kept them: what its call log says was declined.
+    func testDeclinedLinesOfAnOlderSessionComeFromItsCallLog() throws {
+        let two = library.appendingPathComponent("two")
+        let calls = [("where", 10, "continue"), ("points", 10, "1 added"), ("where", 14, "continue"), ("points", 14, "failed"),
+                     ("where", 20, "continue"), ("points", 20, "0 added"), ("where", 27, "failed")]
+        try calls.map { #"{"theseus.step": "\#($0.0)", "theseus.line": \#($0.1), "theseus.outcome": "\#($0.2)"}"# + "\n" }.joined()
+            .write(to: two.appendingPathComponent("calls.jsonl"), atomically: true, encoding: .utf8)
+        XCTAssertEqual(ProjectIndex.Entry(sessionAt: two)?.unread?.map(\.line), [11, 21])
+    }
+
+    func testNamesOnlyAPointsSummaryHas() {
+        let found = ProjectIndex.Entry.names(in: ["Steve cites David Bellamy, who built viruses; Anthropic's filters blocked it.", "Nobody at Google Brain agreed."],
+                                             besides: "Google Brain")
+        XCTAssertEqual(found, ["David Bellamy", "Anthropic"])
+    }
+
     func testOtherQuestionsWorkAsBefore() async {
         claude.reply[.lookup] = { _ in Self.picks(self.capsPick, earlier: false) }
         claude.reply[.ask] = { _ in StandInClaude.card("Rents rose 8%") }
@@ -203,7 +251,7 @@ final class ProjectMemoryTests: SessionTestCase {
                                cards: [], map: map, usage: [:], mapEdits: "")
         let dir = try file.install().dir
         let entry = try XCTUnwrap(ProjectIndex.Entry(sessionAt: dir))
-        let recall = Recall.open([RecallPick(entry: entry, topic: entry.topics[0], lines: [])], aboutEarlier: true, searched: 1, in: folder.deletingLastPathComponent())
+        let recall = Recall.open([RecallPick(entry: entry, topic: entry.topics[0], lines: [])], aboutEarlier: true, from: ProjectIndex(entries: [entry]), in: folder.deletingLastPathComponent())
         XCTAssertEqual([1, 2, 3, 4].map { recall.passages[0].seconds[$0] }, [20, 50, 50, 80])
     }
 

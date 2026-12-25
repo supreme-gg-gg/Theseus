@@ -211,6 +211,7 @@ final class Session: ObservableObject {
         s.lastResearchLine = s.lines.count
         s.lastMapLine = s.lines.count
         s.pointsRead = Set(s.lines.map(\.n))
+        s.declined = Set(s.map.unread ?? [])
         s.cardsInPoints = Set(s.cards.map(\.id))
         return s
     }
@@ -500,6 +501,12 @@ final class Session: ObservableObject {
         let held = Task { await self.checkHeldFlags() }
         await finalTidy()
         await held.value
+        // What isn't on the map can't be found from another session, and has to be said there.
+        var unread = declined
+        if lastMapLine < lines.count { unread.formUnion((lastMapLine + 1)...lines.count) }
+        if config.twoCallMap { unread.formUnion(lines.map(\.n).filter { !pointsRead.contains($0) }) }
+        map.unread = unread.sorted()
+        saveMap()
     }
 
     /// Without a periodic merge (short chats) a topic is only tidied when the talk leaves it, so the one it ended on
@@ -896,7 +903,7 @@ final class Session: ObservableObject {
             do {
                 let recall = await lookUp(item.question)
                 if let recall, recall.passages.isEmpty, recall.aboutEarlier, let project = Project.find(meta.project) {
-                    var card = project.notFound(question: item.question, about: item.question, searched: recall.searched, at: clock.now())
+                    var card = project.notFound(question: item.question, about: item.question, recall: recall, at: clock.now())
                     card.latency = clock.now().timeIntervalSince(item.askedAt)
                     card.line = item.line
                     add(card)
@@ -961,7 +968,7 @@ final class Session: ObservableObject {
             let about = dto.about_earlier == true
             let picks = about ? Project.picks(dto, in: index) : []
             log(call, !picks.isEmpty ? "opened \(picks.count)" : about ? "nothing on it" : "not about earlier")
-            return Recall.open(picks, aboutEarlier: about, searched: index.entries.count, in: Self.root)
+            return Recall.open(picks, aboutEarlier: about, from: index, in: Self.root)
         } catch {
             NSLog("[Theseus] Looking through earlier sessions failed: %@", error.localizedDescription)
             return nil
@@ -1131,6 +1138,7 @@ final class Session: ObservableObject {
             }
         } catch let e as LLMError where e.kind == .refusal {
             pointsRead.formUnion(unread.map(\.n))   // it would decline them again
+            declined.formUnion(unread.map(\.n))
             throw e
         }
         guard let dto = try? JSONDecoder().decode(MapEditDTO.self, from: data) else {
@@ -1147,6 +1155,8 @@ final class Session: ObservableObject {
     private var topicLines: [String: [Int]] = [:]
     /// Lines whose points are on the map (split step), and the cards a read of their topic has been shown.
     private var pointsRead: Set<Int> = []
+    /// Lines Claude declined to read for the map.
+    private var declined: Set<Int> = []
     private var cardsInPoints: Set<String> = []
     /// The first line of this visit to the active topic.
     private var visitFrom = 0
