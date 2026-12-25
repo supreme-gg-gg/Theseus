@@ -95,9 +95,12 @@ struct Card: Codable, Identifiable, Hashable {
     var unsearched: Bool? = nil
     /// What it checked is the claim of its map node, so its verdict is the node's badge. nil or false: it is only about the node.
     var checksNode: Bool? = nil
+    /// The places in earlier sessions of the project that it rests on; empty when it says they have nothing on it. nil on
+    /// every other card. Nothing in it was said in this session, so it stays off the map and out of the checks.
+    var moments: [Moment]? = nil
 
     /// The card's header word on both apps: "You asked" for an answer, otherwise its kind.
-    var originLabel: String { origin == .direct ? "You asked" : kind.title }
+    var originLabel: String { origin == .direct ? "You asked" : moments != nil ? "From earlier" : kind.title }
     /// Shown on low-confidence cards (only answers to questions can be low confidence).
     static let unverifiedNote = "Couldn't verify: treat with care"
     /// Shown instead when it was general knowledge and nothing was looked up.
@@ -316,6 +319,7 @@ struct TriageDTO: Decodable {
     var claim: String?
     var label: String?      // the claim in a few words, for the list
     var priority: String?   // high | normal
+    var earlier: String?    // what someone referred to from an earlier session of the project
 }
 
 /// A claim worth checking that Theseus didn't check on its own (Quiet, Balanced). A tap checks it.

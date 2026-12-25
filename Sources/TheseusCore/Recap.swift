@@ -197,7 +197,7 @@ struct Recap {
             topics.append(topic)
         }
         topics.sort { $0.firstLine < $1.firstLine }
-        let checked = cards.filter { $0.origin == .proactive || $0.kind == .factCheck }
+        let checked = cards.filter { ($0.origin == .proactive || $0.kind == .factCheck) && $0.moments == nil }
             .sorted { $0.createdAt < $1.createdAt }
             .map { Checked(id: $0.id, about: $0.about, headline: $0.headline, verdict: $0.verdict,
                            line: $0.line ?? lineOfCard[$0.id], url: $0.sources.first?.url) }

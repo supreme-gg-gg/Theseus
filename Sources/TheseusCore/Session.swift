@@ -59,6 +59,7 @@ final class Session: ObservableObject {
     var checkedNoCard: [String] { checks.noCard }
     private var cardCache = CacheKeepAlive()
     private var cacheRefreshInFlight = false
+    private var recallInFlight = false
 
     // Tunables (the rest live in EngineProfile)
     var profile: EngineProfile { config.profile }
@@ -392,7 +393,7 @@ final class Session: ObservableObject {
     // MARK: Scheduler
 
     /// True while any model call is running or queued.
-    var isBusy: Bool { researchInFlight || mapInFlight || reasoningInFlight || cacheRefreshInFlight
+    var isBusy: Bool { researchInFlight || mapInFlight || reasoningInFlight || cacheRefreshInFlight || recallInFlight
         || !pendingQuestions.isEmpty || !checkingListed.isEmpty }
 
     /// Run the scheduler once: expire cards, then start a proactive check or a map refresh if due.
@@ -700,27 +701,32 @@ final class Session: ObservableObject {
 
         let newLines = lines.count > from ? lines[from...].map { format($0) }.joined(separator: "\n") : "(nothing new)"
         let cfg = config
+        let memory = earlierSessions
         /// The claim being checked and how it was picked, until the check has an answer.
         var picked: (claim: String, label: String?, important: Bool)?
         do {
             // 1. Triage on the cheap model: is anything here worth a web search?
             let (data, call) = try await timed("triage", cfg.map()) {
                 try await $0.structured(
-                    system: Prompts.triageSystem(outline: meta.outline, listing: level.listsClaims, date: talkDate),
+                    system: Prompts.triageSystem(outline: meta.outline, listing: level.listsClaims, earlier: memory != nil, date: talkDate),
                     input: promptInput(Self.transcriptIntro,
-                                       task: Prompts.triageTask(newLines: newLines, cards: cards, checkedNoCard: checkedNoCard,
+                                       task: Prompts.triageTask(newLines: newLines, cards: ownCards, checkedNoCard: checkedNoCard,
                                                                 listed: level.listsClaims ? claims.suffix(Self.maxListedInPrompt).map(\.text) : [],
                                                                 map: map, hedge: hedge)),
-                    schema: Prompts.triageSchema(listing: level.listsClaims), effort: .low, maxTokens: ReplyLimit.triage)
+                    schema: Prompts.triageSchema(listing: level.listsClaims, earlier: memory != nil), effort: .low, maxTokens: ReplyLimit.triage)
             }
-            guard let t = try? JSONDecoder().decode(TriageDTO.self, from: data), t.check == true,
+            let triage = try? JSONDecoder().decode(TriageDTO.self, from: data)
+            checks.own.removeAll { now.timeIntervalSince($0) >= 600 }
+            if let memory, let meant = triage?.earlier?.trimmingCharacters(in: .whitespacesAndNewlines), !meant.isEmpty {
+                remind(of: meant, said: newLines, from: memory, heardAt: heardAt, heardLine: heardLine)
+            }
+            guard let t = triage, t.check == true,
                   let claim = t.claim?.trimmingCharacters(in: .whitespacesAndNewlines), !claim.isEmpty else {
                 log(call, "nothing to check")
                 succeeded { researchState = .idle }
                 return
             }
             // 2. Check it now, or list it for a tap: that's where the levels differ.
-            checks.own.removeAll { now.timeIntervalSince($0) >= 600 }
             guard level.checksNow(important: t.priority == "high", recentChecks: checks.own.count) else {
                 let added = list(claim, label: t.label, important: t.priority == "high", atLine: heardLine)
                 log(call, added ? "listed" : "listed before")
@@ -770,7 +776,7 @@ final class Session: ObservableObject {
                 let r = try await $0.research(
                     system: Prompts.researchSystem(outline: meta.outline, date: talkDate),
                     input: promptInput(Self.transcriptIntro,
-                                       task: Prompts.proactiveTask(claim: claim, fromLine: listed ? heardLine : nil, cards: cards, map: map,
+                                       task: Prompts.proactiveTask(claim: claim, fromLine: listed ? heardLine : nil, cards: ownCards, map: map,
                                                                    evidence: found.passages)),
                     maxSearches: cfg.profile.proactiveSearches, effort: Self.cardEffort,
                     maxTokens: ClaudeClient.checkMaxTokens,   // capped: each search adds a round of results to the input; keeps Balanced under $2/hour
@@ -887,7 +893,18 @@ final class Session: ObservableObject {
                 if !askQueue.isEmpty { answer(askQueue.removeFirst()) }
             }
             do {
-                let task = Prompts.directTask(question: item.question, cards: cards, map: map)
+                let recall = await lookUp(item.question)
+                if let recall, recall.passages.isEmpty, recall.aboutEarlier, let project = Project.find(meta.project) {
+                    var card = project.notFound(question: item.question, about: item.question, searched: recall.searched, at: clock.now())
+                    card.latency = clock.now().timeIntervalSince(item.askedAt)
+                    card.line = item.line
+                    add(card)
+                    succeeded { answerState = pendingQuestions.count > 1 ? .working : .idle }
+                    return
+                }
+                let opened = recall.flatMap { $0.passages.isEmpty ? nil : $0 }
+                let task = Prompts.directTask(question: item.question, cards: cards, map: map,
+                                              earlier: opened.map(Prompts.earlierForQuestion) ?? "")
                 let (res, call) = try await timed("ask", config.research()) {
                     let r = try await $0.research(
                         system: Prompts.researchSystem(outline: meta.outline, date: talkDate),
@@ -895,7 +912,7 @@ final class Session: ObservableObject {
                         maxSearches: config.profile.askSearches, effort: .medium, fallback: true)
                     return (r, r.usage, r.model)
                 }
-                var made = Self.cards(from: res, origin: .direct, question: item.question, at: clock.now()).cards.prefix(2).map { $0 }
+                var made = Self.cards(from: res, origin: .direct, question: item.question, recall: opened, at: clock.now()).cards.prefix(2).map { $0 }
                 log(call, !made.isEmpty ? "card" : res.finished ? "no answer" : "unfinished")
                 if made.isEmpty {
                     made = [Self.noAnswerCard(question: item.question, finished: res.finished, searched: res.usage.searches > 0,
@@ -914,6 +931,66 @@ final class Session: ObservableObject {
                 card.line = item.line
                 add(card)
                 failed(error) { answerState = .error }
+            }
+        }
+    }
+
+    // MARK: Earlier sessions of the project
+
+    /// The project this session is in and what can be looked through; nil without one, or before it has other sessions.
+    private var earlierSessions: (project: Project, index: ProjectIndex)? {
+        guard let project = Project.find(meta.project) else { return nil }
+        let index = project.searchable(project.index, except: meta.id)
+        return index.entries.isEmpty ? nil : (project, index)
+    }
+
+    /// The cards that rest on this session and the web. What was said in earlier sessions stays out of the map and the
+    /// checks, or it could show up as said today.
+    private var ownCards: [Card] { cards.filter { $0.moments == nil } }
+
+    /// What earlier sessions have on a question, opened where the cheap model says to look. nil when there are none, or
+    /// when looking failed: the question is then answered as in any other session.
+    private func lookUp(_ question: String) async -> Recall? {
+        guard let project = earlierSessions?.project else { return nil }
+        let index = project.searchable(project.sync(with: SessionSummary.all(in: Self.root)), except: meta.id)
+        guard !index.entries.isEmpty else { return nil }
+        let now = lines.filter { !$0.ask }.suffix(12).map { format($0) }.joined(separator: "\n")
+        do {
+            let (dto, call) = try await timed("lookup", config.map()) { try await project.choose(question, now: now, index: index, client: $0) }
+            let about = dto.about_earlier == true
+            let picks = about ? Project.picks(dto, in: index) : []
+            log(call, !picks.isEmpty ? "opened \(picks.count)" : about ? "nothing on it" : "not about earlier")
+            return Recall.open(picks, aboutEarlier: about, searched: index.entries.count, in: Self.root)
+        } catch {
+            NSLog("[Theseus] Looking through earlier sessions failed: %@", error.localizedDescription)
+            return nil
+        }
+    }
+
+    /// Someone referred to an earlier session: find the moment and show it. Nobody asked, so when it isn't clearly
+    /// there, nothing shows. It counts as one of Theseus's own checks.
+    private func remind(of meant: String, said: String, from memory: (project: Project, index: ProjectIndex), heardAt: Date, heardLine: Int) {
+        guard !recallInFlight, meta.proactivity == .eager || checks.own.count < Proactivity.balancedChecksPer10Min else { return }
+        recallInFlight = true
+        checks.own.append(clock.now())
+        saveChecks()
+        Task {
+            defer { recallInFlight = false }
+            guard let recall = await lookUp(meant), !recall.passages.isEmpty else { return }
+            do {
+                let (dto, call) = try await timed("earlier", config.cards()) {
+                    try await memory.project.answer(meant, mention: said, from: recall, client: $0)
+                }
+                var card = memory.project.card(dto, recall: recall, question: nil, about: meant, at: clock.now())
+                let shown = Set(cards.flatMap { $0.moments ?? [] }.map(\.id))
+                let new = (card.moments ?? []).filter { !shown.contains($0.id) }
+                guard dto.found == true, !new.isEmpty else { log(call, dto.found == true ? "shown before" : "not found"); return }
+                log(call, "card")
+                card.latency = clock.now().timeIntervalSince(heardAt)
+                card.line = heardLine
+                add(card)
+            } catch {
+                failed(error) {}
             }
         }
     }
@@ -979,7 +1056,7 @@ final class Session: ObservableObject {
         let (data, call) = try await timed("map", config.map()) {
             try await $0.structured(
                 system: Prompts.mapSystem(outline: meta.outline, reasoning: reasoning),
-                input: windowInput("Latest part of the discussion:", task: Prompts.mapTask(previous: map, cards: cards, lastLine: upTo),
+                input: windowInput("Latest part of the discussion:", task: Prompts.mapTask(previous: map, cards: ownCards, lastLine: upTo),
                                    words: 400, markFrom: from),
                 schema: Prompts.mapEditSchema(reasoning: reasoning), effort: .low, maxTokens: ReplyLimit.mapStep)
         }
@@ -1083,7 +1160,7 @@ final class Session: ObservableObject {
     private func cardsOn(_ topic: String) -> [Card] {
         let onMap = cards.byNode(map), said = Set(linesOn(topic).map(\.n))
         let linked = Set(map.subtree(topic).flatMap { onMap[$0] ?? [] }.map(\.id))
-        return cards.filter { c in linked.contains(c.id) || c.line.map { said.contains($0) } ?? false }.suffix(12)
+        return ownCards.filter { c in linked.contains(c.id) || c.line.map { said.contains($0) } ?? false }.suffix(12)
     }
 
     private func unreadWords(_ topic: String) -> Int {
@@ -1370,7 +1447,9 @@ final class Session: ObservableObject {
 
     /// The model's show_cards input as cards, with the accuracy rules applied. Returns the cards and why
     /// others were dropped. Pure (no session state), so the rules can be unit tested.
-    nonisolated static func cards(from res: ResearchResult, origin: CardOrigin, question: String?,
+    /// `recall`: what was opened from earlier sessions of the project, for a question. A source that is one of its lines
+    /// becomes a moment, if the words are really there.
+    nonisolated static func cards(from res: ResearchResult, origin: CardOrigin, question: String?, recall: Recall? = nil,
                                   at now: Date) -> (cards: [Card], dropped: [CardDrop]) {
         guard let data = res.cardsJSON, let dto = try? JSONDecoder().decode(CardsDTO.self, from: data) else { return ([], []) }
         var dropped: [CardDrop] = []
@@ -1382,11 +1461,15 @@ final class Session: ObservableObject {
                 let title = (s.title ?? "").isEmpty ? hostName(url) : s.title!
                 return CardSource(title: title, url: url, fromSearch: true)
             }.prefix(3).map { $0 }
+            let moments = recall?.moments((c.sources ?? []).filter { !($0.url ?? "").hasPrefix("http") }.map { ($0.url ?? "", $0.title ?? "") }) ?? []
+            // With nothing from the web either, it is about the earlier sessions: what they say, or that they don't.
+            let fromEarlier = recall != nil && (!moments.isEmpty || sources.isEmpty && res.usage.searches == 0)
             var confidence = Confidence(rawValue: c.confidence ?? "") ?? .low
             // A question Claude was sure of and didn't look up: the card says so, instead of "couldn't verify".
-            let unsearched = origin == .direct && confidence == .high && sources.isEmpty && res.usage.searches == 0
+            let unsearched = origin == .direct && confidence == .high && sources.isEmpty && res.usage.searches == 0 && !fromEarlier
             // A card with no source from a real search this turn can't be shown as confident.
-            if sources.isEmpty { confidence = .low }
+            // Neither can one that claims to know what was said earlier when none of its quotes are there.
+            if sources.isEmpty, moments.isEmpty, !fromEarlier || confidence == .high { confidence = .low }
             let verdict = Verdict(rawValue: c.verdict ?? "") ?? .unclear
             // No wrong cards: an unprompted card must be backed by a real search and not be a guess, and telling
             // people they are wrong takes strong evidence. (Answers to direct questions still show, marked
@@ -1405,7 +1488,8 @@ final class Session: ObservableObject {
                         verdict: verdict, confidence: confidence, sources: sources,
                         // The map's badges mean a point was researched.
                         mapNodeId: nodeId.isEmpty || unsearched ? nil : nodeId, unsearched: unsearched ? true : nil,
-                        checksNode: c.checks_node == true && !nodeId.isEmpty && !unsearched ? true : nil)
+                        checksNode: c.checks_node == true && !nodeId.isEmpty && !unsearched ? true : nil,
+                        moments: fromEarlier ? moments : nil)
         }
         return (cards, dropped)
     }
@@ -1414,9 +1498,11 @@ final class Session: ObservableObject {
         var card = card
         // The research model may name a node the map has since folded into another: badge that one.
         if let raw = card.mapNodeId { card.mapNodeId = map.aliases?[raw] ?? raw }
+        if card.moments != nil { card.mapNodeId = nil; card.checksNode = nil }
         cards.append(card)
         saveCards()
         onEvent?(.card(card, atLine: lines.count))
+        guard card.moments == nil else { return }   // nothing in it was said here, so it isn't the map's
         // Link the evidence into the map right away; the next map refresh keeps it.
         if map.link(card) { saveMap() }
         mapDirty = true

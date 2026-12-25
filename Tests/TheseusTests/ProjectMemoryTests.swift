@@ -1,0 +1,258 @@
+import Foundation
+import XCTest
+@testable import Theseus
+
+/// Asking about earlier sessions of a project, without paid calls: what the models get, and what code lets through.
+@MainActor
+final class ProjectMemoryTests: SessionTestCase {
+    private var library: URL!
+    private var project: Project!
+
+    override func setUp() async throws {
+        try await super.setUp()
+        library = FileManager.default.temporaryDirectory.appendingPathComponent("memory-tests-" + UUID().uuidString)
+        try FileManager.default.createDirectory(at: library, withIntermediateDirectories: true)
+        Session.libraryOverride = library
+        dir = library.appendingPathComponent("today")
+        project = try XCTUnwrap(Project.create(name: "Night Shift", podcast: true))
+        try earlier("one", title: "Episode 1: Homes", ["Rent caps made owners sell, and I think they backfire.", "I don't see it, people got to stay."])
+        try earlier("two", title: "Episode 2: Trams", ["The tram should be free for everyone.", "Free trams would be packed by eight."])
+    }
+
+    override func tearDown() async throws {
+        Session.libraryOverride = nil
+        try? FileManager.default.removeItem(at: library)
+        try await super.tearDown()
+    }
+
+    /// Ben and Ana, thirty seconds a line, with small talk before and after what they came to say.
+    private func earlier(_ id: String, title: String, _ said: [String], in project: Project? = nil) throws {
+        let start = Date(timeIntervalSince1970: 1_780_000_000 + (id == "one" ? 0 : 86_400))
+        let all = (1...5).map { "Small talk number \($0) before it" } + said + (1...20).map { "More talk number \($0) after it" }
+        func node(_ id: String, _ parent: String, _ type: NodeType, _ label: String, _ line: Int) -> MapNode {
+            MapNode(id: id, parent: parent, type: type, label: label, summary: "", drift: .onTrack, evidence: .none, cardId: "", branchedFrom: "", firstLine: line)
+        }
+        var map = ArgumentMap()
+        map.nodes = [node("root", "", .root, title, 0), node("t-main", "root", .thread, title, 6), node("c-main", "t-main", .claim, said[0], 6)]
+        let file = SessionFile(meta: SessionMeta(id: id, title: title, createdAt: start, outline: "", proactivity: .balanced,
+                                                 speakerNames: ["Speaker 1": "Ben", "Speaker 2": "Ana"]),
+                               lines: all.enumerated().map { TranscriptLine(n: $0 + 1, at: start.addingTimeInterval(Double($0) * 30), text: $1,
+                                                                            source: .mic, speaker: $0 % 2 == 1 ? "Speaker 1" : "Speaker 2") },
+                               cards: [], map: map, usage: [:], mapEdits: "")
+        Project.put(sessionAt: try file.install().dir, in: self.project.id)
+    }
+
+    private func today(_ level: Proactivity = .balanced, inProject: Bool = true) -> Session {
+        let s = session(level)
+        if inProject { Project.put(sessionAt: s.dir, in: project.id) }
+        return s
+    }
+
+    private static func picks(_ json: String, earlier: Bool = true) -> [String: Any] {
+        StandInClaude.json(#"{"about_earlier": \#(earlier), "picks": [\#(json)]}"#)
+    }
+    private let capsPick = #"{"conversation": "A", "topic": "t-main", "lines": [6]}"#
+
+    /// A card that rests on lines of earlier sessions: no web search.
+    private static func answerCard(_ sources: [(String, String)], confidence: String = "high") -> [String: Any] {
+        let card: [String: Any] = ["kind": "answer", "about": "rent caps", "headline": "Ben thought they backfire", "detail": "In Episode 1.",
+                                   "verdict": "n/a", "confidence": confidence, "map_node_id": "c-main", "checks_node": false,
+                                   "sources": sources.map { ["title": $0.1, "url": $0.0] }]
+        return ["model": "claude-opus-5-5", "stop_reason": "tool_use",
+                "content": [["type": "tool_use", "name": "show_cards", "input": ["cards": [card]]]], "usage": ["input_tokens": 1, "output_tokens": 1]]
+    }
+
+    private func text(_ body: [String: Any]?) -> String {
+        guard let body, let d = try? JSONSerialization.data(withJSONObject: body, options: .withoutEscapingSlashes) else { return "" }
+        return String(decoding: d, as: UTF8.self)
+    }
+
+    // MARK: Asking during a session
+
+    func testAQuestionIsAnsweredFromAnEarlierEpisode() async throws {
+        claude.reply[.lookup] = { _ in Self.picks(self.capsPick) }
+        claude.reply[.ask] = { _ in Self.answerCard([("A6", "Rent caps made owners sell")]) }
+        let s = today()
+        s.ask("What did we say about rent caps?")
+        await settle(s)
+        let card = try XCTUnwrap(s.cards.first)
+        let m = try XCTUnwrap(card.moments?.first)
+        XCTAssertEqual([m.session, m.speaker, m.label()], ["one", "Ben", "Ep 1 · 2:30"])
+        XCTAssertEqual(m.line, 6)
+        XCTAssertEqual(card.confidence, .high)
+        XCTAssertNil(card.unsearched, "it isn't general knowledge")
+        XCTAssertNil(card.mapNodeId, "an id from another session's map means nothing here")
+
+        let lookup = text(claude.bodies[0]), ask = text(claude.bodies[1])
+        XCTAssertTrue(lookup.contains("Episode 1: Homes") && lookup.contains("Episode 2: Trams"), "it reads the whole index")
+        XCTAssertFalse(lookup.contains("people got to stay"), "but no transcript")
+        XCTAssertTrue(ask.contains("A6 Ben: Rent caps made owners sell"))
+        XCTAssertFalse(ask.contains("Free trams"), "only what was picked is opened")
+    }
+
+    func testAQuoteNobodySaidIsNotShownAsSure() async throws {
+        claude.reply[.lookup] = { _ in Self.picks(self.capsPick) }
+        claude.reply[.ask] = { _ in Self.answerCard([("A6", "Rent caps are the best idea"), ("Z9", "Rent caps made owners sell")]) }
+        let s = today()
+        s.ask("What did we say about rent caps?")
+        await settle(s)
+        XCTAssertEqual(s.cards.first?.moments, [])
+        XCTAssertEqual(s.cards.first?.confidence, .low)
+    }
+
+    func testASubjectThatNeverCameUpSaysSo() async {
+        claude.reply[.lookup] = { _ in Self.picks("") }
+        let s = today()
+        s.ask("What did we say about whales?")
+        await settle(s)
+        XCTAssertEqual(s.cards.map(\.headline), ["Not found in earlier episodes"])
+        XCTAssertTrue(s.cards[0].detail.contains("the 2 episodes"))
+        XCTAssertEqual(claude.count(.ask), 0, "nothing to answer from, nothing to pay for")
+    }
+
+    func testOtherQuestionsWorkAsBefore() async {
+        claude.reply[.lookup] = { _ in Self.picks(self.capsPick, earlier: false) }
+        claude.reply[.ask] = { _ in StandInClaude.card("Rents rose 8%") }
+        let s = today()
+        s.ask("How much did rents rise?")
+        await settle(s)
+        XCTAssertEqual(s.cards.map(\.headline), ["Rents rose 8%"])
+        XCTAssertNil(s.cards[0].moments)
+        XCTAssertFalse(text(claude.bodies.last).contains("earlier_conversations"))
+    }
+
+    func testNoLookupWithoutAProjectOrWhenItFails() async {
+        claude.reply[.ask] = { _ in StandInClaude.card("Rents rose 8%") }
+        let s = today(inProject: false)
+        s.ask("What did we say about rent caps?")
+        await settle(s)
+        XCTAssertEqual(claude.calls, [.ask])
+        Project.put(sessionAt: s.dir, in: project.id)
+        claude.reply[.lookup] = { _ in throw StandInClaude.offline }
+        s.ask("What did we say about rent caps?")
+        await settle(s)
+        XCTAssertEqual(claude.calls, [.ask, .lookup, .ask])
+        XCTAssertEqual(s.cards.count, 2)
+    }
+
+    func testWhatIsKeptOutIsNotLookedThrough() async {
+        project.keptOut = [.init(session: "one"), .init(session: "two", topic: "t-main")]
+        project.save()
+        let s = today()
+        claude.reply[.ask] = { _ in StandInClaude.card("Rents rose 8%") }
+        s.ask("What did we say about rent caps?")
+        await settle(s)
+        XCTAssertEqual(claude.calls, [.ask], "nothing is left to look through")
+    }
+
+    // MARK: "Earlier we mentioned…"
+
+    private func triage(earlier: String) -> [String: Any] {
+        StandInClaude.json(#"{"check": false, "claim": "", "priority": "normal", "map_node_id": "", "label": "", "earlier": "\#(earlier)"}"#)
+    }
+    private func reminder(_ quote: String, found: Bool = true) -> [String: Any] {
+        StandInClaude.json(#"{"found": \#(found), "headline": "Ben: caps backfire", "detail": "In Episode 1.", "moments": [{"ref": "A6", "quote": "\#(quote)"}]}"#,
+                           model: "claude-opus-5-5")
+    }
+
+    func testAReferenceToAnEarlierEpisodeShowsTheMoment() async throws {
+        claude.reply[.triage] = { _ in self.triage(earlier: "What did Ben say about rent caps?") }
+        claude.reply[.lookup] = { _ in Self.picks(self.capsPick) }
+        claude.reply[.memory] = { _ in self.reminder("Rent caps made owners sell") }
+        let s = today()
+        await talk(s, "As Ben said last time about rent caps")
+        XCTAssertEqual(claude.calls, [.triage, .lookup, .memory], "noticing it takes no call of its own")
+        let card = try XCTUnwrap(s.cards.first)
+        XCTAssertEqual([card.originLabel, card.moments?.first?.label()], ["From earlier", "Ep 1 · 2:30"])
+
+        // The same moment once is enough.
+        await talk(s, "As I said, Ben was against rent caps")
+        XCTAssertEqual(s.cards.count, 1)
+        // And it is nobody's claim in this session: the checks never see it.
+        XCTAssertFalse(text(claude.bodies.last { StandInClaude.kind($0) == .triage }).contains("caps backfire"))
+        XCTAssertTrue(s.recap.checked.isEmpty)
+    }
+
+    func testAnUnsureReminderShowsNothing() async {
+        claude.reply[.triage] = { _ in self.triage(earlier: "What did Ben say about rent caps?") }
+        claude.reply[.lookup] = { _ in Self.picks(self.capsPick) }
+        let s = today(.eager)
+        for reply in [reminder("Rent caps made owners sell", found: false), reminder("Nobody ever said these words")] {
+            claude.reply[.memory] = { _ in reply }
+            await talk(s, "As Ben said last time about rent caps")
+        }
+        XCTAssertEqual(claude.count(.memory), 2)
+        XCTAssertTrue(s.cards.isEmpty)
+    }
+
+    func testRemindersShareTheLimitOnItsOwnChecks() async {
+        claude.reply[.triage] = { _ in self.triage(earlier: "What did Ben say about rent caps?") }
+        claude.reply[.lookup] = { _ in Self.picks("") }
+        let s = today()
+        for _ in 0..<5 { await talk(s, "As Ben said last time about rent caps") }
+        XCTAssertEqual(claude.count(.lookup), Proactivity.balancedChecksPer10Min)
+    }
+
+    func testTriageAsksAboutEarlierOnlyInAProjectThatHasSome() async throws {
+        claude.reply[.triage] = { _ in self.triage(earlier: "") }
+        let alone = today(inProject: false)
+        await talk(alone)
+        XCTAssertFalse(text(claude.bodies.last).contains(#""earlier""#))
+        Project.put(sessionAt: alone.dir, in: project.id)
+        await talk(alone)
+        XCTAssertTrue(text(claude.bodies.last).contains(#""earlier""#))
+        for id in ["one", "two"] { Project.put(sessionAt: library.appendingPathComponent(id), in: nil) }
+        await talk(alone)
+        XCTAssertFalse(text(claude.bodies.last).contains(#""earlier""#))
+    }
+
+    // MARK: Asking on the project page
+
+    func testAnswersOnThePageAreSavedWithTheProject() async throws {
+        claude.reply[.lookup] = { _ in Self.picks(self.capsPick) }
+        claude.reply[.memory] = { _ in self.reminder("Rent caps made owners sell") }
+        let page = ProjectAnswers(project, config: EngineConfig(profile: .mac))
+        let card = await page.ask("What does Ben think of rent caps?")
+        XCTAssertEqual(card.moments?.map(\.line), [6])
+        XCTAssertEqual(card.origin, .direct)
+        claude.reply[.memory] = { _ in self.reminder("Nobody ever said these words") }
+        let wrong = await page.ask("And Ana?")
+        XCTAssertEqual(wrong.headline, "Not found in earlier episodes", "no quote holds up, so there is no answer")
+        claude.reply[.lookup] = { _ in throw StandInClaude.offline }
+        await page.ask("Anyone else?")
+
+        let again = ProjectAnswers(project)
+        XCTAssertEqual(again.answers.map(\.headline), ["Ben: caps backfire", "Not found in earlier episodes", "Couldn't finish this one"])
+        XCTAssertGreaterThan(again.cost, 0)
+        again.remove(card.id)
+        XCTAssertEqual(ProjectAnswers(project).answers.count, 2)
+    }
+
+    // MARK: What is opened
+
+    func testAWindowFollowsAPointAndStaysInItsBudget() {
+        let lines = (1...100).map { TranscriptLine(n: $0, at: .now, text: "ten words " + String(repeating: "x ", count: 8), source: .mic) }
+        XCTAssertEqual(Recall.window(around: [50], in: lines, words: 1000), Set(48...57))
+        let small = Recall.window(around: [50, 80], in: lines, words: 40)
+        XCTAssertEqual(small, [49, 50, 51, 52], "the first place comes first")
+        XCTAssertEqual(Recall.window(around: [0, 1, 500], in: lines, words: 1000), Set(1...8))
+    }
+
+    func testPicksThatAreNotInTheIndexAreDropped() throws {
+        let index = project.index
+        let dto = RecallPicksDTO(about_earlier: true, picks: [.init(conversation: "a", topic: "t-main", lines: [6, 900, -1]),
+                                                              .init(conversation: "A", topic: "t-main", lines: []),
+                                                              .init(conversation: "C", topic: "t-main", lines: []),
+                                                              .init(conversation: "B", topic: "t-made-up", lines: [])])
+        let picks = Project.picks(dto, in: index)
+        XCTAssertEqual(picks.map(\.entry.session), ["one"])
+        XCTAssertEqual(picks[0].lines, [6])
+        XCTAssertEqual([0, 25, 26, 27].map(Recall.letter), ["A", "Z", "AA", "AB"])
+    }
+
+    func testAnOlderSessionsCardsStillOpen() throws {
+        let old = #"[{"id":"card-1","createdAt":"2026-12-01T10:00:00Z","origin":"direct","kind":"answer","about":"a","headline":"h","detail":"d","verdict":"n/a","confidence":"high","sources":[],"pinned":false,"dismissed":false}]"#
+        let d = JSONDecoder(); d.dateDecodingStrategy = .iso8601
+        XCTAssertNil(try d.decode([Card].self, from: Data(old.utf8))[0].moments)
+    }
+}
