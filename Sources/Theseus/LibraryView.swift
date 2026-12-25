@@ -64,6 +64,10 @@ struct SessionSidebar: View {
         }
         .toolbar {
             ToolbarItem {
+                Button { app.pickRecordings() } label: { Label("Import Recordings", systemImage: "waveform.badge.plus") }
+                    .help("Import recordings: choose one or several audio files (⇧⌘I)")
+            }
+            ToolbarItem {
                 Button { app.newSession() } label: { Label("New Session", systemImage: "square.and.pencil") }
                     .help("New session (⇧⌘N)")
             }
@@ -104,11 +108,7 @@ struct SessionSidebar: View {
                     .badge(items(in: p))
                     .tag(Self.tag(p))
                     .contextMenu { ProjectCommands(project: p) }
-                    .dropDestination(for: String.self) { paths, _ in
-                        let dropped = app.library.filter { paths.contains($0.path) }
-                        app.put(dropped, in: p)
-                        return !dropped.isEmpty
-                    }
+                    .dropDestination(for: ProjectDrop.self) { items, _ in app.drop(items, on: p) }
             }
         }
     }

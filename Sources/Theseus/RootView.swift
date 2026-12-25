@@ -13,7 +13,8 @@ struct RootView: View {
     var body: some View {
         NavigationSplitView(columnVisibility: $columns) {
             SessionSidebar(session: app.session)
-                .navigationSplitViewColumnWidth(min: 220, ideal: 260, max: 360)
+                .safeAreaBar(edge: .bottom) { ImportsBox(app: app, queue: app.imports) }
+                .navigationSplitViewColumnWidth(min: 240, ideal: 260, max: 360)
         } detail: {
             if let p = app.shownProject {
                 ProjectPage(project: p, answers: app.answers(of: p), filer: app.filer).id(p.id)
@@ -23,6 +24,8 @@ struct RootView: View {
             }
         }
         .sheet(item: $app.exporting) { EpisodeExportView(target: $0) }
+        .importsRecordings(app)
+        .onChange(of: app.showsImports) { _, shown in if shown, columns == .detailOnly { columns = .all } }
         .sheet(item: $app.projectSheet) { sheet in
             switch sheet {
             case .edit(let p, let adding): ProjectEditSheet(project: p, adding: adding)
@@ -88,9 +91,9 @@ struct SessionView: View {
     var body: some View {
         HSplitView {
             CardsColumn(session: session, transcriber: transcriber)
-                .frame(minWidth: 330, idealWidth: 370, maxWidth: 520)
+                .frame(minWidth: 300, idealWidth: 370, maxWidth: 520)
             ArgumentMapPanel(session: session)
-                .frame(minWidth: 420, maxWidth: .infinity)
+                .frame(minWidth: 340, maxWidth: .infinity)
                 .layoutPriority(1)
             // A plain pane, not `.inspector`: in this window (macOS 27.0) an inspector's layout never settles and
             // AppKit stops the app ("more Update Constraints in Window passes than there are views").
@@ -99,20 +102,24 @@ struct SessionView: View {
                     .frame(minWidth: 240, idealWidth: 300, maxWidth: 420)
             }
         }
+        // Keeps the panes from starting under the sidebar. There its width was counted twice, and in a small window the
+        // sidebar and its buttons were pushed off the left edge.
+        .padding(.leading, 1)
         .sheet(isPresented: $showOutline) { OutlineSheet(session: session) }
         .sheet(isPresented: $showRecap) {
             RecapView(recap: session.recap, cost: session.estimatedCost,
                       episode: app.isListening ? nil : app.openEpisode,
                       shareTitle: app.needsEndToShare ? "End and Share…" : "Share Session…",
-                      share: session.lines.isEmpty || app.ending ? nil : {
+                      share: session.lines.isEmpty || app.ending || app.importingOpenSession ? nil : {
                           if app.canEnd { showRecap = false }   // End shows the finished recap, with Share in it
                           app.shareOpenSession()
                       })
         }
         .onChange(of: app.showRecapRequest) { showRecap = true }
+        .onAppear { if app.recapOnOpen { app.recapOnOpen = false; showRecap = true } }
         .onChange(of: app.showOutlineRequest) { showOutline = true }
         .navigationTitle(windowTitle)
-        .navigationSubtitle(app.project(id: session.meta.project)?.name ?? "")
+        .navigationSubtitle(app.project(of: session.summary)?.name ?? "")
         .toolbar { toolbar }
         .onChange(of: app.isListening) { _, listening in
             if listening, showTranscript {
@@ -141,8 +148,8 @@ struct SessionView: View {
             }
             .labelStyle(.titleAndIcon)
             .buttonStyle(.glassProminent)
-            .disabled(app.ending)
-            .help(app.listenCommand + " (⌘L)")
+            .disabled(app.ending || app.importingOpenSession)
+            .help(app.importingOpenSession ? "You can listen once this recording is imported" : app.listenCommand + " (⌘L)")
         }
         ToolbarSpacer(.fixed, placement: .navigation)
         ToolbarItem(placement: .navigation) {
@@ -322,7 +329,7 @@ struct OutlineSheet: View {
                 Button("Save") {
                     if !title.isEmpty { session.rename(title) }
                     session.setOutline(text)
-                    if project != app.project(id: session.meta.project)?.id { app.put(session.summary, in: app.project(id: project)) }
+                    if project != app.project(of: session.summary)?.id { app.put(session.summary, in: app.project(id: project)) }
                     dismiss()
                 }
             }
@@ -330,7 +337,7 @@ struct OutlineSheet: View {
         .onAppear {
             text = session.meta.outline
             title = session.meta.title
-            project = app.project(id: session.meta.project)?.id
+            project = app.project(of: session.summary)?.id
         }
     }
 

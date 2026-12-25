@@ -69,6 +69,10 @@ App launch flags (after `open "$(tools/build-label.sh path)" --args`):
   - Chapters: `chapters` (opens the sheet and waits for the list), `chapter-title:N=TITLE`, `chapter-remove:N`, `chapters-reset`, `chapters-save:<path>`, `chapters-cancel` and `chapters-close` (Done). Each writes the list to `steps.txt`. Steps are separated by commas, so a title can't have one.
   - The rest: `loudness:on|off`, `save:<path>` (exports), `save-start:<path>` and `suggest-start` (without waiting), `shot:<name>` (copies the sheet to `shot-<name>.png`, and a sheet over it to `shot-<name>-2.png`), `wait:<seconds>`, `sheet` (its size, and whether it can be resized), `close` and `state` (what the buttons show, the playhead, the trimmed ends, the episode length). `steps.txt` ends with the longest the main thread made anything wait; the twice-a-second screenshots themselves hold it for 0.2 to 0.4 s.
   - **Run this after changing playback or loudness**, on a recording of 20 minutes or more with saved suggestions: `--export-steps "mute,original:1,sound,ended,with-cut:1,sound,ended,cut:1,press:play,sound,press:play,loudness:off,press:play,sound"`. Every `sound` line should be under a second in a debug build and about 0.15 s in a release build. The unit tests use a few seconds of audio and can't show a press that waits for a whole episode to be worked out: that is how a play button that took 5 s to answer got through.
+- `--import-steps "<steps>"` (with `--record-frames`) imports recordings without clicks: it drops files, presses the buttons of the sheet and the list, listens, closes the window, loses the connection and quits. Every step and its result go to `import-steps.txt`; the steps are listed in `ImportSteps.swift`. `offline:on` first makes it free, since no call reaches Claude, and `replies:FILE` lets a whole import run for free with made-up replies. **Run this after changing the queue:** three short clips through a live session, a lost connection, a closed window and a quit, then a second launch on the same `--library` to see them finish:
+  ```bash
+  "$(tools/build-label.sh path)/Contents/MacOS/Theseus" --env-file "$PWD/.env" --library /tmp/import-lib --record-frames /tmp/frames --input-file talk.wav --import-steps "drop:a.m4a|b.mp3|c.m4a,until:read,import,until:lines,listen:on,until:paused,wait:5,listen:off,until:working,offline:on,until:waiting,offline:off,until:working,close-window,wait:5,dock,until:map,quit"
+  ```
 - `--playback <run folder>` shows a saved run as if it were happening: its lines, cards and map edits arrive at their recorded times, and the "Discussing now" outline follows the talk (`--playback-speed N`, default 2). There are no API calls and no microphone. Use it with `--record-frames` for the README GIF, which is ten minutes of talk at 24 times its speed. Frames are saved opaque and the GIF uses no transparency, so it shows the same in every viewer; 64 colours and no dithering keep it under 5 MB:
 
   ```bash
@@ -163,7 +167,9 @@ make replay FILE=samples/external/shapiro-destiny-35min.txt OUT=runs/my-test ARG
 .build/debug/Theseus help
 ```
 
-`transcribe --speakers` runs the same diarizer the app uses on a shared mic and writes `Speaker n: text` lines. Replay reads such labels back (when most lines start with a short `Name:`), so a labelled transcript tests speaker-aware prompts without audio. The speaker model downloads from Hugging Face on first use.
+`transcribe --speakers` tells the voices apart as `import` does (below) and writes `Speaker n: text` lines. Replay reads such labels back (when most lines start with a short `Name:`), so a labelled transcript tests speaker-aware prompts without audio. The speaker model downloads from Hugging Face on first use.
+
+`.build/debug/Theseus import <recording> --out runs/<name> --date YYYY-MM-DD` makes a session from a finished recording: the transcript with speakers, the argument map and a list of claims to check, with no cards and no web searches. It writes the same files as `replay`, and `summary.md` also has the time of each step. If it is stopped, the same command carries on where it was, in a new process too; `--force` starts over. It exits with 0 when the session is finished and 3 when it stopped, with the reason. How it works: [docs/architecture.md](docs/architecture.md#importing-a-recording).
 
 `.build/debug/Theseus episode <session folder> -o out.m4a` exports a podcast-mode recording as the app does, with `--start S`, `--end S` and `--as-recorded` (no levelling). It makes no API calls. To test recording without a microphone, launch the app with `-podcastMode YES --input-file <audio> --listen`.
 
@@ -288,6 +294,10 @@ The map and card design is in [docs/design.md](docs/design.md).
 | `ModelProvider.swift` | Model choice, engine settings, the Mac and short-chat profiles (`EngineProfile`), pricing, `.env` loading. |
 | `ClaudeClient.swift` | Claude HTTP client: search, cards, JSON output, caching, retries, credentials. |
 | `Transcriber.swift` | Mic and audio files through SpeechAnalyzer, one recognizer per mic channel, utterance and sentence splitting, audio replay. |
+| `Recording.swift` | A finished audio file to lines: words and voices side by side, a new line wherever the voice changes. |
+| `Import.swift` | `ImportRunner`: a recording to a finished session, with stop, resume and retries. Its tunables are at the top. |
+| `ImportQueue.swift` (Mac) | The recordings to import, one at a time, saved as `imports.json` in the library. Only one copy of Theseus imports (`.imports.lock`). |
+| `ImportModel.swift`, `ImportViews.swift`, `ImportSteps.swift` (Mac) | How files come in and sessions open, with the notification; the sheet, the box in the sidebar and its list; the steps for test launches. |
 | `Language.swift` | The languages a session can be held in (`SessionLanguage`), and the rules that count, cut and join text in any script. |
 | `SessionText.swift` | The fixed wording on a session's content (card kinds, verdicts, map tags, recap headings), in English and in each other language. |
 | `Speakers.swift` | On-device speaker labels for a shared mic (FluidAudio Sortformer). |
@@ -299,6 +309,7 @@ The map and card design is in [docs/design.md](docs/design.md).
 | `Project.swift` | Projects, the index of their sessions, and moments (a line in an earlier session). No model calls. |
 | `ProjectMemory.swift` | Asking about earlier sessions: the lookup, the answer, its rules and prompts. |
 | `ProjectFiling.swift` | Connecting a finished session to the earlier ones: links, themes, and the checks on each. |
+| `WholeSentences.swift` | A saved quote as it is shown: the whole sentences it is part of. |
 | `ProjectThemes.swift` | A theme's page, put together from the links; where it stands, which Opus writes; and when filing runs (`ProjectFiler`). |
 | `AlsoIn.swift` | Which topics of a session's map other sessions of its project discuss too. |
 | `ProjectModel.swift`, `ProjectView.swift`, `ProjectThemesView.swift` | Mac: projects in the app's state, the project page, its themes, its sheets and menus, and the moment buttons. |
