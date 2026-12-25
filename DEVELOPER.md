@@ -54,7 +54,7 @@ App launch flags (after `open "$(tools/build-label.sh path)" --args`):
 
 - `--open <session dir>` opens a session or run folder. `--library <dir>` uses another folder as the session library.
 - `--env-file <path>` takes the API key from a `.env` file and never reads the Keychain. The make targets pass it when `.env` exists, so rebuilt apps don't trigger Keychain prompts.
-- `--input-device "<name>"` listens to another input (a USB interface, or the BlackHole loopback for test audio). `--listen` starts listening on launch. `--input-file <audio>` feeds a recording into the live speech path instead of the mic (`--input-speed N`).
+- `--input-device "<name>"` listens to another input (a USB interface, or the BlackHole loopback for test audio). `--listen` starts listening on launch, and must be the last argument: macOS reads launch arguments in pairs, so a flag that takes no value anywhere else swallows the next one, and the app starts with no window. `--input-file <audio>` feeds a recording into the live speech path instead of the mic (`--input-speed N`).
 - `--record-frames <dir>` saves a PNG of the window as it looks on screen twice a second (no Screen Recording permission needed; the window is in the background, so its toolbar is greyed out), for scripted demo videos, tests and screenshots (an open sheet or Settings goes to `panel-1.png`). `-showTranscript YES` opens the transcript panel, and `-podcastMode YES` turns podcast mode on for that launch only.
 - `--film-sheet <pictures a second>` (with `--record-frames`) also saves every picture of the open sheet to `<dir>/sheet/`, named with its time in milliseconds and drawn as it looks in front, though the app stays in the background. `tools/film-gif.py` makes a GIF from them.
 - With `--record-frames` the app counts as a **test launch** (`TestLaunch.swift`): it stays in the background without taking focus, doesn't offer to reopen windows, quits cleanly on `kill <pid>` (forced after 5 s if it is stuck), and writes a crash to `<dir>/crash.txt` and exits instead of showing "Theseus quit unexpectedly". Use it for every scripted launch, and check for `crash.txt` afterwards.
@@ -86,7 +86,7 @@ App launch flags (after `open "$(tools/build-label.sh path)" --args`):
 
 ```bash
 ffmpeg -i clip.mp3 -ac 1 -filter:a atempo=1.5 clip-1.5x.wav
-open "$(tools/build-label.sh path)" --args --env-file "$PWD/.env" --input-device "BlackHole 2ch" --listen --record-frames /tmp/frames -showTranscript YES
+open "$(tools/build-label.sh path)" --args --env-file "$PWD/.env" --input-device "BlackHole 2ch" --record-frames /tmp/frames -showTranscript YES --listen
 sox clip-1.5x.wav -t coreaudio "BlackHole 2ch"
 ffmpeg -framerate 2 -i /tmp/frames/f%05d.png -i clip-1.5x.wav -c:v libx264 -pix_fmt yuv420p -shortest demo.mp4
 ```
@@ -145,7 +145,7 @@ Testing has a free tier 0 and four paid tiers, plus iPhone checks that reuse the
 - For tier 1: the replay transcripts in `samples/external/` (gitignored; make them with `tools/make-replay.py`, below).
 - For tiers 2–3: `brew install ffmpeg sox blackhole-2ch` (BlackHole is a loopback audio device, and installing it asks for your password). Then run `make test-live` once while watching: macOS asks to allow microphone access for Theseus. The clips download on first use with `tools/fetch-clip.sh` into `samples/external/audio/` (gitignored).
 
-**How the live tiers work** (`tools/live-test.sh`): the clip is sped up to 1.5x (recognition holds up at 1.5x and garbles at 2x) and played into BlackHole with `sox`. The app is launched with `--input-device "BlackHole 2ch" --listen --record-frames`, so it hears the clip exactly as it would hear a mic, with no room noise, and saves its window twice a second. After the clip the app keeps running for a minute so the last cards land, then it is quit, and the frames and audio become `video.mp4`. Nothing else may use the app while it runs: the script refuses to start if Theseus is already open.
+**How the live tiers work** (`tools/live-test.sh`): the clip is sped up to 1.5x (recognition holds up at 1.5x and garbles at 2x) and played into BlackHole with `sox`. The app is launched with `--input-device "BlackHole 2ch" --record-frames <dir> --listen`, so it hears the clip exactly as it would hear a mic, with no room noise, and saves its window twice a second. After the clip the app keeps running for a minute so the last cards land, then it is quit, and the frames and audio become `video.mp4`. Nothing else may use the app while it runs: the script refuses to start if Theseus is already open.
 
 **Reading a report:** start with the PASS / FAIL line. For live runs, watch `video.mp4` and check that the map stays readable and follows the talk, the cards are right, and speakers land on the right people. More wrong cards than the accuracy target allows (one or two in a long discussion of 30 to 40) block a release even when every check passes. Keep each version's `REPORT.md`, so the next version has numbers to compare with.
 
@@ -164,7 +164,7 @@ make replay FILE=samples/external/shapiro-destiny-35min.txt OUT=runs/my-test ARG
 
 `transcribe --speakers` runs the same diarizer the app uses on a shared mic and writes `Speaker n: text` lines. Replay reads such labels back (when most lines start with a short `Name:`), so a labelled transcript tests speaker-aware prompts without audio. The speaker model downloads from Hugging Face on first use.
 
-`.build/debug/Theseus episode <session folder> -o out.m4a` exports a podcast-mode recording as the app does, with `--start S`, `--end S` and `--as-recorded` (no levelling). It makes no API calls. To test recording without a microphone, launch the app with `-podcastMode YES --listen --input-file <audio>`.
+`.build/debug/Theseus episode <session folder> -o out.m4a` exports a podcast-mode recording as the app does, with `--start S`, `--end S` and `--as-recorded` (no levelling). It makes no API calls. To test recording without a microphone, launch the app with `-podcastMode YES --input-file <audio> --listen`.
 
 `.build/debug/Theseus suggest-edits <session folder or audio file>` runs Suggest Edits as the Export Episode sheet does: it transcribes on-device, sends the transcript to Claude, checks the answers and prints each suggestion (time, length, the words to cut, the words after) with the ones the rules dropped and the cost, about $0.20 for 25 minutes. `-o out.m4a` writes the episode with every suggestion cut, to listen to or to transcribe again. `--save-words FILE` and `--words FILE` save and reuse the timed transcript, `--no-call --transcript FILE` stops before the call and writes the text Claude would see (free), and `--json FILE` saves the suggestions. Nothing in a session folder is changed.
 
