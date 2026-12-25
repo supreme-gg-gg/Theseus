@@ -19,7 +19,9 @@ enum CLI {
     static let usage = """
     Usage:
       theseus replay <file> [options]
-          <file>                .txt/.md (one utterance per line) or an audio file
+          <file>                .txt/.md (one utterance per line; a line that starts with [ask] is a question
+                                asked with the Ask button) or an audio file
+          --language L          the language of the talk: en (default) | zh (Chinese, Mandarin)
           --out DIR             where to write the run (default: runs/<name>-<timestamp>); replaces a previous run there
           --force               replace --out even if it isn't a previous run
           --model M             research model (default: claude-opus-5-5)
@@ -46,8 +48,9 @@ enum CLI {
       theseus score <run-dir> --reference samples/reference/<clip>.md [--judge model]
           Judges the run's argument map against a coarse reference tree. Writes score.md and score.json.
 
-      theseus transcribe <audio> [-o out.txt]
+      theseus transcribe <audio> [-o out.txt] [--speakers] [--language L]
           Transcribes on-device (SpeechAnalyzer), faster than real time. Also writes <out>.timed.jsonl.
+          --speakers adds "Speaker n:" labels; --language as for replay.
 
       theseus episode <session-dir> [-o episode.m4a] [--start S] [--end S] [--as-recorded]
           Exports a podcast-mode recording as the app does: takes joined, trimmed to S seconds, loudness evened out
@@ -144,6 +147,16 @@ enum CLI {
     static func loadEnv(_ o: Options) {
         if let f = o.value("env-file") { APIKeys.loadDotEnv(URL(fileURLWithPath: f)) }
         APIKeys.loadDotEnv(URL(fileURLWithPath: FileManager.default.currentDirectoryPath).appendingPathComponent(".env"))
+    }
+
+    /// `--language`: English when it isn't given. Throws for one that isn't offered.
+    static func language(_ o: Options) throws -> SessionLanguage {
+        guard let name = o.value("language") else { return .english }
+        guard let l = SessionLanguage.matching(name) else {
+            let known = SessionLanguage.tested.map { "\($0.id) (\($0.name))" }.joined(separator: ", ")
+            throw LLMError(kind: .api, message: "Unknown --language \(name). Use one of: \(known).")
+        }
+        return l
     }
 
     static func isAudio(_ url: URL) -> Bool {
@@ -285,7 +298,7 @@ enum CLI {
         let url = URL(fileURLWithPath: path)
         let out = URL(fileURLWithPath: o.value("o") ?? o.value("out") ?? url.deletingPathExtension().path + ".txt")
         let started = Date()
-        let utterances = try await Transcriber.transcribeFile(url)
+        let utterances = try await Transcriber.transcribeFile(url, language: try language(o))
         var labels: [String?] = utterances.map { _ in nil }
         if o.switches.contains("speakers") {
             // The same streaming diarizer the app uses on a shared mic, fed the file in mic-sized chunks.
@@ -339,19 +352,20 @@ enum CLI {
                                   splitMap: o.value("map-step").map { $0 == "two" })
         let proactivity = Proactivity(rawValue: o.value("proactivity") ?? "balanced") ?? .balanced
         let speed = o.value("speed").flatMap(Double.init)
+        let language = try language(o)
 
         // Utterances with their time offsets (seconds from the start).
-        var items: [(text: String, at: Double, speaker: String?)] = []
+        var items: [(text: String, at: Double, speaker: String?, ask: Bool)] = []
         if isAudio(input) {
             if !quiet { print("Transcribing \(input.lastPathComponent) on-device…") }
-            for u in try await Transcriber.transcribeFile(input) { items.append((u.text, u.end, nil)) }
+            for u in try await Transcriber.transcribeFile(input, language: language) { items.append((u.text, u.end, nil, false)) }
         } else {
             // "Name: text" lines (a speaker-labelled transcript) keep their speaker.
             let text = try String(contentsOf: input, encoding: .utf8)
             var t = 0.0
             for u in ReplayText.utterances(text) {
                 t += max(1.0, Double(u.text.wordCount) / 2.5)   // ~150 words a minute
-                items.append((u.text, t, u.speaker))
+                items.append((u.text, t, u.speaker, u.ask))
             }
         }
         if let r = o.value("lines") {
@@ -390,7 +404,7 @@ enum CLI {
         let manual = ManualClock(start: began)
         let clock: SessionClock = speed.map { ScaledClock(speed: $0, from: began) } ?? manual
         let session = Session.create(title: o.value("title") ?? input.lastPathComponent, dir: outDir, clock: clock, config: config,
-                                     tickInterval: speed.map { 2 / $0 })
+                                     tickInterval: speed.map { 2 / $0 }, language: language)
         session.setProactivity(proactivity)
         if let project { Project.put(sessionAt: outDir, in: project.id) }
         if let f = o.value("outline") { session.setOutline(try String(contentsOfFile: f, encoding: .utf8)) }
@@ -410,10 +424,10 @@ enum CLI {
                 let due = wallStart.addingTimeInterval((item.at - base) / speed)
                 let wait = due.timeIntervalSinceNow
                 if wait > 0 { try? await Task.sleep(nanoseconds: UInt64(wait * 1_000_000_000)) }
-                session.addUtterance(item.text, source: .replay, speaker: item.speaker)
+                session.addUtterance(item.text, source: .replay, speaker: item.speaker, forceAsk: item.ask)
             } else {
                 manual.set(session.meta.createdAt.addingTimeInterval(item.at - base))
-                session.addUtterance(item.text, source: .replay, speaker: item.speaker)
+                session.addUtterance(item.text, source: .replay, speaker: item.speaker, forceAsk: item.ask)
                 session.tick()
                 while session.isBusy { try? await Task.sleep(nanoseconds: 50_000_000) }
             }
@@ -515,6 +529,7 @@ final class RunRecorder {
         try? events?.close()
         var md = "# Theseus run: \(session.meta.title)\n\n"
         md += "- Models: research `\(config.researchModel)`, cards `\(config.cardModel ?? config.researchModel)`, map and triage `\(config.mapModel)`; card search on the \(config.cheapSearch ? "map" : "card") model; map step in \(config.twoCallMap ? "two calls" : "one call"); proactivity \(session.meta.proactivity.rawValue), profile \(config.profile.name), mode \(mode)\n"
+        if session.language != .english { md += "- Language: \(session.language.name)\n" }
         md += "- Talk replayed: \(CLI.fmtTime(talk)) in \(session.lines.count) lines; wall time \(CLI.fmtTime(wall))\n"
         let cost = session.estimatedCost
         md += String(format: "- **Estimated cost: $%.2f, about $%.2f per hour of talk**\n", cost, talk > 0 ? cost * 3600 / talk : 0)

@@ -127,7 +127,7 @@ extension ArgumentMap {
         case "new", "tangent":
             let label = Self.readable(dto.new_topic_label)
             var id = clean(dto.new_topic_id)
-            if label.count >= 3 {
+            if label.isLabel {
                 if let dup = m.duplicate(of: label, type: .thread), let t = m.takeUp(dup, from: firstNew) {
                     m.activeTopic = t   // a "new" topic that already exists is a return to it
                 } else {
@@ -290,14 +290,14 @@ extension ArgumentMap {
                 guard scope.contains(id) else { continue }
                 m.setSide(of: id, clean(op.side))
             case "relabel":
-                guard scope.contains(id), Self.readable(op.label).count >= 3, let i = m.nodes.firstIndex(where: { $0.id == id }) else { continue }
+                guard scope.contains(id), Self.readable(op.label).isLabel, let i = m.nodes.firstIndex(where: { $0.id == id }) else { continue }
                 m.nodes[i].label = Self.readable(op.label)
             case "correct":
                 guard id != topic, scope.contains(id), let i = m.nodes.firstIndex(where: { $0.id == id }) else { continue }
                 // A card's verdict is on the point as it stood, and a point from before the lines shown can't be checked.
                 guard !m.nodes[i].evidence.isVerdict, saidFrom == 0 || m.nodes[i].firstLine >= saidFrom else { continue }
                 let label = Self.readable(op.label), summary = Self.readable(op.summary)
-                if label.count >= 3 { m.nodes[i].label = label }
+                if label.isLabel { m.nodes[i].label = label }
                 if !summary.isEmpty { m.nodes[i].summary = summary }
             case "status":
                 guard scope.contains(id), ["agreed", "contested", "open"].contains(clean(op.status)),
@@ -306,7 +306,7 @@ extension ArgumentMap {
             case "split":
                 let members = clean(op.target).split(separator: ",").map { resolve(clean(String($0))) }
                     .filter { m.node($0)?.parent == topic }
-                guard members.count >= 2, !id.isEmpty, m.node(id) == nil, Self.readable(op.label).count >= 3,
+                guard members.count >= 2, !id.isEmpty, m.node(id) == nil, Self.readable(op.label).isLabel,
                       let home = m.node(topic) else { continue }
                 let first = members.compactMap { m.node($0)?.firstLine }.filter { $0 > 0 }.min() ?? 0
                 m.nodes.append(MapNode(id: id, parent: home.parent, type: .thread, label: Self.readable(op.label), summary: "",
@@ -314,7 +314,7 @@ extension ArgumentMap {
                 for j in m.nodes.indices where members.contains(m.nodes[j].id) { m.nodes[j].parent = id }
                 if m.activeTopic == topic, m.subtree(id).contains(m.currentNodeId) { m.activeTopic = id }
             case "gap":
-                guard gaps < maxGaps, Self.readable(op.label).count >= 3, !id.isEmpty, m.node(id) == nil else { continue }
+                guard gaps < maxGaps, Self.readable(op.label).isLabel, !id.isEmpty, m.node(id) == nil else { continue }
                 let parent = scope.contains(target) ? target : topic
                 m.nodes.append(MapNode(id: id, parent: parent, type: .gap, label: Self.readable(op.label), summary: "",
                                        drift: .onTrack, evidence: .none, cardId: "", branchedFrom: "", firstLine: 0))
@@ -334,9 +334,8 @@ extension ArgumentMap {
             if let sub { sentences.append(sub.trimmingCharacters(in: .whitespaces)) }
             if sentences.count == 2 { stop = true }
         }
-        var out = sentences.isEmpty ? s : sentences.joined(separator: " ")
-        let words = out.split(separator: " ")
-        if words.count > 45 { out = words.prefix(45).joined(separator: " ") + "…" }
+        var out = sentences.isEmpty ? s : Words.join(sentences)
+        if let cut = Words.firstWords(out, 45) { out = cut + "…" }
         return out
     }
 

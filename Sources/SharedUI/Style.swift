@@ -19,6 +19,12 @@ enum Corner {
     static let card: CGFloat = 12
 }
 
+extension EnvironmentValues {
+    /// The language of the session being shown: its cards, map, topic list and recap put their fixed wording in it
+    /// (`SessionText`). Set where a session's content begins; everything outside it stays in English.
+    @Entry var sessionLanguage: SessionLanguage = .english
+}
+
 extension Animation {
     /// `animation`, or none when the user asked for less motion.
     static func unlessReduced(_ reduceMotion: Bool, _ animation: Animation) -> Animation? { reduceMotion ? nil : animation }
@@ -48,14 +54,9 @@ extension Verdict {
 }
 
 extension Card {
-    /// The header line: "Fact check · Supported", or just "You asked" / the kind when there is no verdict.
-    var kicker: String { verdict.label.isEmpty ? originLabel : "\(originLabel) · \(verdict.label)" }
     var symbol: String { verdict.symbol ?? kind.symbol }
     /// Answers to your questions are tinted, so they stand apart from unprompted cards.
     var isAnswer: Bool { origin == .direct }
-    /// What an unprompted card checked, in the speakers' words: "Re: “…”". Answers show the question instead.
-    /// A reminder of an earlier session has none: its `about` is what was looked up, not something anyone said.
-    var reLine: String? { origin == .proactive && !about.isEmpty && moments == nil ? "Re: “\(about)”" : nil }
 }
 
 /// Where a claim stands, in the recap, the phone's topic list and the map's tags.
@@ -71,12 +72,12 @@ enum ClaimStatus: CaseIterable {
         }
     }
 
-    var title: String {
+    func title(in l: SessionLanguage) -> String {
         switch self {
-        case .agreed: return "Agreed"
-        case .contested: return "Contested"
-        case .unresolved: return "Unresolved"
-        case .notExplored: return "Not explored"
+        case .agreed: return l[.agreed]
+        case .contested: return l[.contested]
+        case .unresolved: return l[.unresolved]
+        case .notExplored: return l[.notExplored]
         }
     }
 

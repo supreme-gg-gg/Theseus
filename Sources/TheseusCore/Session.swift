@@ -157,12 +157,14 @@ final class Session: ObservableObject {
         }
     }
 
+    /// - language: what it will be held in; nil is English. It can still be changed until the first line (`setLanguage`).
     static func create(title: String = "", dir: URL? = nil, clock: SessionClock = SystemClock(), config: EngineConfig? = nil,
-                       tickInterval: TimeInterval? = 2) -> Session {
+                       tickInterval: TimeInterval? = 2, language: SessionLanguage? = nil) -> Session {
         let id = newSessionId()
         let stamp = id.dropLast(5)
         let s = Session(meta: SessionMeta(id: id, title: title.isEmpty ? "Discussion \(stamp)" : title,
-                                          createdAt: clock.now(), outline: "", proactivity: .balanced),
+                                          createdAt: clock.now(), outline: "", proactivity: .balanced,
+                                          language: language.flatMap { $0 == .english ? nil : $0.id }),
                         dir: dir, clock: clock, config: config, tickInterval: tickInterval)
         s.createdHere = true
         s.saveMeta()
@@ -296,6 +298,16 @@ final class Session: ObservableObject {
         saveMeta()
     }
 
+    /// The language the session is held in: it sets the recognizer and what the models write in.
+    var language: SessionLanguage { SessionLanguage.saved(meta.language) }
+
+    /// One language per session, chosen before it starts: once something was said, it stays.
+    func setLanguage(_ l: SessionLanguage) {
+        guard lines.isEmpty, l != language else { return }
+        meta.language = l == .english ? nil : l.id   // English sessions are saved as they always were
+        saveMeta()
+    }
+
     /// "Hey Theseus" on its own: the next line is the question, if it is begun within `askWindow`.
     private func armQuestion() {
         askArmedUntil = clock.now().addingTimeInterval(askWindow)
@@ -331,7 +343,7 @@ final class Session: ObservableObject {
         askReleasing = false
         let parts = heldLines
         heldLines = []
-        let question = parts.map(\.text).joined(separator: " ").trimmingCharacters(in: .whitespacesAndNewlines)
+        let question = Words.join(parts.map(\.text)).trimmingCharacters(in: .whitespacesAndNewlines)
         guard !question.isEmpty else { return false }
         ask(question, line: parts.first?.line)
         return true
@@ -348,7 +360,9 @@ final class Session: ObservableObject {
         var isAsk = false
         var heldPart: String?
         let range = NSRange(text.startIndex..., in: text)
-        let wakeRest = Self.wake.firstMatch(in: text, range: range).flatMap { Range($0.range(at: 1), in: text) }
+        // The wake phrase and the phrases of doubt are English lists: other languages do without (`SessionLanguage`).
+        let language = language
+        let wakeRest = !language.wakePhrase ? nil : Self.wake.firstMatch(in: text, range: range).flatMap { Range($0.range(at: 1), in: text) }
             .map { String(text[$0]).trimmingCharacters(in: .whitespacesAndNewlines) }
         if forceAsk {
             question = text
@@ -387,7 +401,7 @@ final class Session: ObservableObject {
             heldLines.append((heldPart, line.n))
         } else if let question {
             ask(question, line: line.n)
-        } else if !isAsk, Self.hedge.firstMatch(in: text, range: range) != nil {
+        } else if !isAsk, language.doubtPhrases, Self.hedge.firstMatch(in: text, range: range) != nil {
             pendingHedge = text
         }
     }
@@ -620,8 +634,11 @@ final class Session: ObservableObject {
         return "L\(l.n) [\(ts)]\(l.ask ? " (asked Theseus)" : "")\(who) \(l.text)"
     }
 
-    /// The name shown and sent to the model for a detected speaker.
+    /// The name sent to the model for a detected speaker, and written in run reports.
     func displayName(_ speaker: String) -> String { meta.speakerNames?[speaker] ?? speaker }
+
+    /// The name the apps show: the same, with an unnamed "Speaker 2" in the session's language.
+    func shownName(_ speaker: String) -> String { language.speakerName(speaker, names: meta.speakerNames) }
 
     /// Names a detected speaker everywhere: past lines, prompts from now on, the transcript panel.
     func nameSpeaker(_ speaker: String, as name: String) {
@@ -636,6 +653,10 @@ final class Session: ObservableObject {
     /// The day this is being said, for the prompts: a session continued on another day is about that day.
     private var talkDate: Date { continued?.at ?? meta.createdAt }
 
+    /// A system prompt, with the line that names the session's language when it isn't the prompts' own.
+    /// `notes`: the prompt asks for reasoning flags or notes.
+    private func inLanguage(_ system: String, notes: Bool = false) -> String { Prompts.inLanguage(system, language, notes: notes) }
+
     private static let transcriptIntro = "Full transcript of the discussion so far:"
     /// Unprompted cards use this effort. The cache refresh has to match it.
     private static let cardEffort = Effort.low
@@ -647,7 +668,7 @@ final class Session: ObservableObject {
         let cfg = config, at = clock.now()
         do {
             let (_, call) = try await timed("refresh", cfg.cards()) {
-                let (u, model) = try await $0.refreshCache(system: Prompts.researchSystem(outline: meta.outline, date: talkDate),
+                let (u, model) = try await $0.refreshCache(system: inLanguage(Prompts.researchSystem(outline: meta.outline, date: talkDate)),
                                                            input: promptInput(Self.transcriptIntro, task: "(no task)"),
                                                            maxSearches: cfg.profile.proactiveSearches, effort: Self.cardEffort)
                 return ((), u, model)
@@ -709,14 +730,14 @@ final class Session: ObservableObject {
 
         let newLines = lines.count > from ? lines[from...].map { format($0) }.joined(separator: "\n") : "(nothing new)"
         let cfg = config
-        let memory = earlierSessions
+        let memory = level == .quiet ? nil : earlierSessions   // on Quiet nothing of an earlier session shows unasked
         /// The claim being checked and how it was picked, until the check has an answer.
         var picked: (claim: String, label: String?, important: Bool)?
         do {
             // 1. Triage on the cheap model: is anything here worth a web search?
             let (data, call) = try await timed("triage", cfg.map()) {
                 try await $0.structured(
-                    system: Prompts.triageSystem(outline: meta.outline, listing: level.listsClaims, earlier: memory != nil, date: talkDate),
+                    system: inLanguage(Prompts.triageSystem(outline: meta.outline, listing: level.listsClaims, earlier: memory != nil, date: talkDate)),
                     input: promptInput(Self.transcriptIntro,
                                        task: Prompts.triageTask(newLines: newLines, cards: ownCards, checkedNoCard: checkedNoCard,
                                                                 listed: level.listsClaims ? claims.suffix(Self.maxListedInPrompt).map(\.text) : [],
@@ -782,7 +803,7 @@ final class Session: ObservableObject {
         do {
             (res, call) = try await timed("proactive", cfg.cards()) {
                 let r = try await $0.research(
-                    system: Prompts.researchSystem(outline: meta.outline, date: talkDate),
+                    system: inLanguage(Prompts.researchSystem(outline: meta.outline, date: talkDate)),
                     input: promptInput(Self.transcriptIntro,
                                        task: Prompts.proactiveTask(claim: claim, fromLine: listed ? heardLine : nil, cards: ownCards, map: map,
                                                                    evidence: found.passages)),
@@ -915,7 +936,7 @@ final class Session: ObservableObject {
                                               earlier: opened.map(Prompts.earlierForQuestion) ?? "")
                 let (res, call) = try await timed("ask", config.research()) {
                     let r = try await $0.research(
-                        system: Prompts.researchSystem(outline: meta.outline, date: talkDate),
+                        system: inLanguage(Prompts.researchSystem(outline: meta.outline, date: talkDate)),
                         input: promptInput("Full transcript of the discussion so far:", task: task),
                         maxSearches: config.profile.askSearches, effort: .medium, fallback: true)
                     return (r, r.usage, r.model)
@@ -971,11 +992,11 @@ final class Session: ObservableObject {
         guard !index.entries.isEmpty else { return nil }
         let now = lines.filter { !$0.ask }.suffix(12).map { format($0) }.joined(separator: "\n")
         do {
-            let (dto, call) = try await timed("lookup", config.map()) { try await project.choose(question, now: now, index: index, client: $0) }
+            let (dto, call) = try await timed("lookup", config.map()) { try await project.choose(question, now: now, index: index, language: language, client: $0) }
             let about = dto.about_earlier == true
             let picks = about ? Project.picks(dto, in: index) : []
             log(call, !picks.isEmpty ? "opened \(picks.count)" : about ? "nothing on it" : "not about earlier")
-            return Recall.open(picks, aboutEarlier: about, from: index, in: Self.root)
+            return Recall.open(picks, aboutEarlier: about, from: index, in: Self.root, language: language)
         } catch {
             NSLog("[Theseus] Looking through earlier sessions failed: %@", error.localizedDescription)
             return nil
@@ -985,7 +1006,7 @@ final class Session: ObservableObject {
     /// Someone referred to an earlier session: find the moment and show it. Nobody asked, so when it isn't clearly
     /// there, nothing shows. It counts as one of Theseus's own checks.
     private func remind(of meant: String, said: String, from memory: (project: Project, index: ProjectIndex), heardAt: Date, heardLine: Int) {
-        guard !recallInFlight, meta.proactivity != .quiet, meta.proactivity == .eager || checks.own.count < Proactivity.balancedChecksPer10Min else { return }
+        guard !recallInFlight, meta.proactivity == .eager || checks.own.count < Proactivity.balancedChecksPer10Min else { return }
         recallInFlight = true
         checks.own.append(clock.now())
         saveChecks()
@@ -1071,7 +1092,7 @@ final class Session: ObservableObject {
         let before = map
         let (data, call) = try await timed("map", config.map()) {
             try await $0.structured(
-                system: Prompts.mapSystem(outline: meta.outline, reasoning: reasoning),
+                system: inLanguage(Prompts.mapSystem(outline: meta.outline, reasoning: reasoning), notes: reasoning),
                 input: windowInput("Latest part of the discussion:", task: Prompts.mapTask(previous: map, cards: ownCards, lastLine: upTo),
                                    words: 400, markFrom: from),
                 schema: Prompts.mapEditSchema(reasoning: reasoning), effort: .low, maxTokens: ReplyLimit.mapStep)
@@ -1094,7 +1115,7 @@ final class Session: ObservableObject {
         let before = map
         let (data, call) = try await timed("where", config.map()) {
             try await $0.structured(
-                system: Prompts.mapWhereSystem(outline: meta.outline, reasoning: reasoning),
+                system: inLanguage(Prompts.mapWhereSystem(outline: meta.outline, reasoning: reasoning), notes: reasoning),
                 input: windowInput("Latest part of the discussion:", task: Prompts.mapWhereTask(previous: map, lastLine: upTo),
                                    words: 400, markFrom: from),
                 schema: Prompts.mapWhereSchema(reasoning: reasoning), effort: .low, maxTokens: ReplyLimit.mapStep)
@@ -1138,7 +1159,7 @@ final class Session: ObservableObject {
         do {
             (data, call) = try await timed("points", config.map()) {
                 try await $0.structured(
-                    system: Prompts.mapPointsSystem(outline: meta.outline),
+                    system: inLanguage(Prompts.mapPointsSystem(outline: meta.outline)),
                     input: .task(Prompts.mapPointsTask(map: map, topic: topic, lines: text.isEmpty ? "(nothing new)" : text, cards: shown,
                                                        newWords: words, maxNew: maxNew)),
                     schema: Prompts.mapPointsSchema, effort: .low, maxTokens: ReplyLimit.points)
@@ -1248,7 +1269,7 @@ final class Session: ObservableObject {
                 + picked.map { format($0) }.joined(separator: "\n")
         let (data, call) = try await timed("merge", config.map()) {
             try await $0.structured(
-                system: Prompts.mapMergeSystem(outline: meta.outline),
+                system: inLanguage(Prompts.mapMergeSystem(outline: meta.outline)),
                 input: .task(Prompts.mapMergeTask(map: map, topic: topic, lines: said, cards: cardsOn(topic))),
                 schema: Prompts.mapMergeSchema, effort: .medium, maxTokens: ReplyLimit.merge)
         }
@@ -1344,7 +1365,7 @@ final class Session: ObservableObject {
         let before = map
         let (data, call) = try await timed("tidy", config.map()) {
             try await $0.structured(
-                system: Prompts.mapTidySystem(outline: meta.outline),
+                system: inLanguage(Prompts.mapTidySystem(outline: meta.outline)),
                 input: .task(Prompts.mapTidyTask(map: map)),
                 schema: Prompts.mapTidySchema, effort: .medium, maxTokens: ReplyLimit.tidy)
         }
@@ -1423,14 +1444,15 @@ final class Session: ObservableObject {
         do {
             let (data, call) = try await timed("reasoning", config.cards()) {
                 try await $0.structured(
-                    system: Prompts.reasoningSystem(outline: meta.outline),
+                    system: inLanguage(Prompts.reasoningSystem(outline: meta.outline), notes: true),
                     input: windowInput("The discussion so far:", task: Prompts.reasoningTask(flag: flag, notes: notes, map: map), words: 1200),
                     schema: Prompts.reasoningSchema, effort: .medium, fallback: false)   // as for cards: only this model's judgement is shown
             }
             guard let dto = try? JSONDecoder().decode(ReasoningNoteDTO.self, from: data) else {
                 throw invalid(call, "The reasoning note came back as invalid JSON.")
             }
-            switch ReasoningRules.note(from: dto, lines: lines, names: meta.speakerNames ?? [:], existing: notes, at: clock.now()) {
+            switch ReasoningRules.note(from: dto, lines: lines, names: meta.speakerNames ?? [:], existing: notes,
+                                       sums: language.sumNotes, at: clock.now()) {
             case .note(var note):
                 log(call, "note")
                 let node = note.mapNodeId.map { map.aliases?[$0] ?? $0 }

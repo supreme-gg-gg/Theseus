@@ -9,6 +9,7 @@
 #                                            screenshot the recap and the Map, Cards and Transcript tabs
 #
 # The API key comes from .env and is passed to the app's environment for this launch only (never saved).
+# IOS_ARGS adds launch arguments, e.g. a session language: IOS_ARGS="-sessionLanguage zh-Hans".
 set -euo pipefail
 cd "$(dirname "$0")/.."
 DEVICE="${IOS_DEVICE:-iPhone 18 Pro}"
@@ -41,7 +42,7 @@ rm -f "$DATA/Documents/test/ended"
 KEY=$(grep -E '^(export )?ANTHROPIC_API_KEY=' .env 2>/dev/null | head -1 | sed -E 's/^(export )?ANTHROPIC_API_KEY=//; s/^"//; s/"$//' || true)
 [ -n "$KEY" ] || { echo "No ANTHROPIC_API_KEY in .env"; exit 2; }
 SIMCTL_CHILD_ANTHROPIC_API_KEY="$KEY" xcrun simctl launch "$UDID" "$BUNDLE" \
-  -replay "$DATA/Documents/test/replay.txt" -replaySpeed "$SPEED" -endAfterReplay >/dev/null
+  -replay "$DATA/Documents/test/replay.txt" -replaySpeed "$SPEED" -endAfterReplay ${IOS_ARGS:-} >/dev/null
 unset KEY
 SESSIONS="$DATA/Documents/Theseus Sessions"
 n=0
@@ -52,7 +53,7 @@ done
 sleep 2; shot recap
 for tab in recap map cards transcript; do
   xcrun simctl terminate "$UDID" "$BUNDLE" 2>/dev/null || true
-  xcrun simctl launch "$UDID" "$BUNDLE" -openLatest "$tab" >/dev/null; sleep 3; shot "detail-$tab"
+  xcrun simctl launch "$UDID" "$BUNDLE" -openLatest "$tab" ${IOS_ARGS:-} >/dev/null; sleep 3; shot "detail-$tab"
 done
 latest=$(ls -t "$SESSIONS" | head -1)
 cp -R "$SESSIONS/$latest" "$OUT/session"

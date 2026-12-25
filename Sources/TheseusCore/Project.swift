@@ -216,17 +216,18 @@ extension ProjectIndex.Entry {
         let size = max(8, (runs.reduce(0) { $0 + $1.count } + ProjectIndex.maxUnread - 1) / ProjectIndex.maxUnread)
         let parts = runs.flatMap { run in stride(from: 0, to: run.count, by: size).map { Array(run[$0..<min($0 + size, run.count)]) } }
         return parts.isEmpty ? nil : parts.map { part in
-            let start = part.prefix(4).map(\.text).joined(separator: " ").split(separator: " ").prefix(18).joined(separator: " ")
+            let text = Words.join(part.prefix(4).map(\.text)), start = Words.firstWords(text, 18) ?? text
             return ProjectIndex.Topic(id: "unread-\(part[0].n)", label: "Not summarised", summary: "Starts: “\(start)…”", line: part[0].n, points: [])
         }
     }
 
-    /// "David Bellamy" in "Steve cites David Bellamy, who built viruses". A sentence's first word is left out.
+    /// "David Bellamy" in "Steve cites David Bellamy, who built viruses". A sentence's first word is left out. In writing
+    /// without spaces, names in capitals are found ("小王提到Kubernetes"); names in its own characters are not.
     static func names(in summaries: [String], besides known: String) -> [String] {
         var out: [String] = []
         for s in summaries {
             var from = s.startIndex
-            while let r = s.range(of: #"(?<=[\p{Ll}\p{N},;:] )\p{Lu}[\p{L}\p{N}'’-]*(?: \p{Lu}[\p{L}\p{N}'’-]*)*"#, options: .regularExpression, range: from..<s.endIndex) {
+            while let r = s.range(of: #"(?<=[\p{Ll}\p{N},;:\p{Lo}] |[\p{Lo}，、；：（])\p{Lu}[\p{L}\p{N}'’-]*(?: \p{Lu}[\p{L}\p{N}'’-]*)*"#, options: .regularExpression, range: from..<s.endIndex) {
                 let name = String(s[r]).replacingOccurrences(of: #"['’]s$"#, with: "", options: .regularExpression)
                 if !out.contains(name), known.range(of: name, options: .caseInsensitive) == nil { out.append(name) }
                 from = r.upperBound
@@ -287,16 +288,16 @@ struct Moment: Codable, Hashable, Identifiable {
     var id: String { "\(session)#\(line)" }
 
     /// "Ep 9 · 14:20", or "Dec 12 · 14:20" when the title has no episode number. `title`: the session's title now.
-    func label(title now: String? = nil) -> String { "\(Self.name(title: now ?? title, date: date)) · \(Self.time(seconds))" }
+    func label(title now: String? = nil, in l: SessionLanguage = .english) -> String { "\(Self.name(title: now ?? title, date: date, in: l)) · \(Self.time(seconds))" }
 
-    /// "Ep 9" when the title starts with "Episode 9", otherwise the date, so adding an older session renumbers nothing.
-    static func name(title: String, date: Date, now: Date = Date()) -> String {
-        if let r = title.range(of: #"^\s*(?:episode|ep\.?)\s*#?\s*\d+"#, options: [.regularExpression, .caseInsensitive]),
-           title[r.upperBound...].first.map({ !$0.isLetter && !$0.isNumber }) ?? true {
-            return "Ep " + title[r].filter(\.isNumber)
+    /// "Ep 9" when the title starts with "Episode 9" or "第9集", otherwise the date, so adding an older session renumbers nothing.
+    static func name(title: String, date: Date, now: Date = Date(), in l: SessionLanguage = .english) -> String {
+        if let r = title.range(of: #"^\s*(?:episode|ep\.?)\s*#?\s*\d+|^\s*第\s*\d+\s*[集期回]"#, options: [.regularExpression, .caseInsensitive]),
+           title[r].last?.isNumber == false || title[r.upperBound...].first.map({ !$0.isLetter && !$0.isNumber }) ?? true {
+            return l.text(.episodeNumber, String(title[r].filter(\.isNumber)))
         }
         let sameYear = Calendar.current.isDate(date, equalTo: now, toGranularity: .year)
-        return date.formatted(sameYear ? .dateTime.month(.abbreviated).day() : .dateTime.month(.abbreviated).day().year())
+        return date.formatted(l.dated(sameYear ? .dateTime.month(.abbreviated).day() : .dateTime.month(.abbreviated).day().year()))
     }
 
     static func time(_ seconds: Double) -> String {
