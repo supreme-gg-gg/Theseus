@@ -4,7 +4,7 @@ import SwiftUI
 
 /// Where someone is on a project's page. Kept while the app runs, so opening a moment and coming back loses nothing.
 struct ProjectPlace: Equatable {
-    enum Tab: String, CaseIterable { case themes, sessions }
+    enum Tab: String, CaseIterable { case themes, sessions, evidence }
     enum Shown: Hashable { case theme(String), answers }
     /// nil until one is chosen: the page then opens on Themes, or on the sessions while there are no themes.
     var tab: Tab?
@@ -125,15 +125,7 @@ private struct ThemeDetail: View {
             }
             if !page.evidence.isEmpty {
                 section("Evidence") {
-                    ForEach(page.evidence) { e in
-                        HStack(alignment: .firstTextBaseline, spacing: Space.medium) {
-                            Label { Text(e.card.headline) } icon: { Image(systemName: e.card.symbol).foregroundStyle(e.card.verdict.color) }
-                                .help(e.card.detail)
-                            Spacer(minLength: 0)
-                            Text("\(e.session) · checked \(Moment.day(e.card.createdAt))")
-                                .font(.callout).foregroundStyle(.secondary).fixedSize()
-                        }
-                    }
+                    ForEach(page.evidence) { CheckedRow(checked: $0) }
                 }
             }
         }
@@ -151,6 +143,67 @@ private struct ThemeDetail: View {
         VStack(alignment: .leading, spacing: Space.small) {
             Text(title).font(.headline)
             content()
+        }
+    }
+}
+
+/// A checked card on one line. A click shows all of it, with its sources, underneath.
+struct CheckedRow: View {
+    let checked: ThemePage.Checked
+    @State private var open = false
+    @State private var hovering = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: Space.small) {
+            Button {
+                withAnimation(.unlessReduced(reduceMotion, .easeInOut(duration: 0.18))) { open.toggle() }
+            } label: {
+                HStack(alignment: .firstTextBaseline, spacing: Space.medium) {
+                    Label { Text(checked.card.headline).multilineTextAlignment(.leading) } icon: {
+                        Image(systemName: checked.card.symbol).foregroundStyle(checked.card.verdict.color)
+                    }
+                    Spacer(minLength: 0)
+                    Text("\(checked.session) · checked \(Moment.day(checked.card.createdAt))")
+                        .font(.callout).foregroundStyle(.secondary).fixedSize()
+                    Image(systemName: open ? "chevron.down" : "chevron.right")
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(hovering || open ? .secondary : .tertiary)
+                        .frame(width: 12)
+                }
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .onHover { hovering = $0 }
+            .accessibilityHint(open ? "Hides the card" : "Shows the card and its sources")
+            if open { CardView(card: checked.card, session: nil, startExpanded: true, inline: true) }
+        }
+    }
+}
+
+/// The Evidence tab.
+struct EvidenceList: View {
+    let evidence: ProjectEvidence
+    let project: Project
+
+    var body: some View {
+        if evidence.groups.isEmpty {
+            Text("Cards with sources from this project’s \(project.sessionsTitle.lowercased()) appear here.")
+                .foregroundStyle(.secondary)
+                .frame(maxWidth: .infinity, alignment: .leading)
+        } else {
+            VStack(alignment: .leading, spacing: Space.large * 1.5) {
+                ForEach(evidence.groups) { g in
+                    VStack(alignment: .leading, spacing: Space.small) {
+                        Text(g.name).font(.headline)
+                        ForEach(g.cards) { c in
+                            CheckedRow(checked: c)
+                            if c.id != g.cards.last?.id { Divider() }
+                        }
+                    }
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
         }
     }
 }

@@ -5,7 +5,7 @@ import Foundation
 /// `project:theme1*6,moment1.2*5,sessions*4`. When each began is written to `steps.txt` beside the frames.
 ///
 /// - `theme1`: the first theme in the list. `moment1.2`: opens the second thing said under it.
-/// - `sessions`, `answers`: the project's sessions; the questions asked.
+/// - `sessions`, `evidence`, `answers`: the project's sessions; its checked cards; the questions asked.
 /// - `forget1`, `remember1`: whether the project remembers its newest session.
 /// - `add`, `close`: the Add Sessions sheet, with two ticked; closes it.
 /// - `session1`: opens its newest session. `answer`: opens the first place that session's newest answer points to.
@@ -33,6 +33,7 @@ extension AppModel {
         case "theme": if let t = pages().dropFirst(n).first { page(ProjectPlace(tab: .themes, shown: .theme(t.id))) }
         case "moment": if let s = pages().dropFirst(n).first?.said.dropFirst(m).first { open(s.moment) }
         case "sessions": page(ProjectPlace(tab: .sessions))
+        case "evidence": page(ProjectPlace(tab: .evidence))
         case "answers": page(ProjectPlace(tab: .themes, shown: .answers))
         case "forget", "remember": if let s = sessions.dropFirst(n).first { remember(s, in: p, step == "remember") }
         case "add": projectSheet = .addSessions(p, ticked: Set(library.filter { project(of: $0) == nil }.prefix(2).map(\.path)))
