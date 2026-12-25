@@ -318,7 +318,7 @@ struct OutlineSheet: View {
                     ForEach(allOpen ? leftOpen : Array(leftOpen.prefix(Self.shownOpen))) { q in
                         LabeledContent {
                             let added = Outline.lines(text).contains(q.question)
-                            Button(added ? "Added" : "Add") { text = text.trimmingCharacters(in: .newlines) + (text.isEmpty ? "" : "\n") + "- \(q.question)\n" }
+                            Button(added ? "Added" : "Add") { add(q) }
                                 .disabled(added)
                                 .help("Add this question to the outline")
                                 .accessibilityLabel("\(added ? "Added" : "Add"): \(q.question)")
@@ -350,12 +350,7 @@ struct OutlineSheet: View {
         .toolbar {
             ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
             ToolbarItem(placement: .confirmationAction) {
-                Button("Save") {
-                    if !title.isEmpty { session.rename(title) }
-                    session.setOutline(text)
-                    if project != app.project(of: session.summary)?.id { app.put(session.summary, in: app.project(id: project)) }
-                    dismiss()
-                }
+                Button("Save", action: save)
             }
         }
         .onAppear {
@@ -364,6 +359,20 @@ struct OutlineSheet: View {
             project = app.project(of: session.summary)?.id
         }
         .task(id: project) { leftOpen = session.lines.isEmpty ? await LeftOpen.all(in: project, before: session.meta.id) : [] }
+        .onReceive(app.tourStep) { s in
+            if s.name == "open", let q = leftOpen.dropFirst(s.n).first { add(q) } else if s.name == "save" { save() }
+        }
+    }
+
+    private func add(_ q: LeftOpen) {
+        text = text.trimmingCharacters(in: .newlines) + (text.isEmpty ? "" : "\n") + "- \(q.question)\n"
+    }
+
+    private func save() {
+        if !title.isEmpty { session.rename(title) }
+        session.setOutline(text)
+        if project != app.project(of: session.summary)?.id { app.put(session.summary, in: app.project(id: project)) }
+        dismiss()
     }
 
     private func loadFile() {

@@ -5,6 +5,8 @@ import SwiftUI
 struct ClaimList<Earlier: View>: View {
     @ObservedObject var session: Session
     /// All of the card an earlier session of the project has on a claim, shown when its line is clicked.
+    /// The claims whose earlier card is shown.
+    @Binding var opened: Set<String>
     @ViewBuilder let earlier: (EarlierCheck) -> Earlier
     @State private var showAll = false
     @Environment(\.sessionLanguage) private var language
@@ -19,7 +21,8 @@ struct ClaimList<Earlier: View>: View {
                 VStack(spacing: 0) {
                     ForEach(claims) { claim in
                         ClaimRow(claim: claim, checking: session.checkingListed.contains(claim.id),
-                                 check: { session.checkListed(claim.id) }, remove: { session.removeListed(claim.id) }, earlier: earlier)
+                                 check: { session.checkListed(claim.id) }, remove: { session.removeListed(claim.id) },
+                                 open: Binding { opened.contains(claim.id) } set: { if $0 { opened.insert(claim.id) } else { opened.remove(claim.id) } }, earlier: earlier)
                         if claim.id != claims.last?.id { Divider().padding(.leading, Space.medium) }
                     }
                 }
@@ -42,7 +45,7 @@ struct ClaimList<Earlier: View>: View {
 
 extension ClaimList where Earlier == EmptyView {
     /// The iPhone has no projects.
-    init(session: Session) { self.init(session: session) { _ in EmptyView() } }
+    init(session: Session) { self.init(session: session, opened: .constant([])) { _ in EmptyView() } }
 }
 
 /// Where `ClaimCountButton` scrolls to.
@@ -74,8 +77,8 @@ private struct ClaimRow<Earlier: View>: View {
     let checking: Bool
     let check: () -> Void
     let remove: () -> Void
+    @Binding var open: Bool
     @ViewBuilder let earlier: (EarlierCheck) -> Earlier
-    @State private var open = false
     @Environment(\.sessionLanguage) private var language
 
     var body: some View {

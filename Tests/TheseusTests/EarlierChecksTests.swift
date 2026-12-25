@@ -56,6 +56,7 @@ final class EarlierChecksTests: SessionTestCase {
         func settled(_ label: String, _ claim: String = "", _ l: SessionLanguage = .english) -> Bool { EarlierCheck.isSettled(label, claim, in: l, now: now) }
         XCTAssertTrue(settled(claim))
         XCTAssertTrue(settled("The council closed Mill Road", "Did the council close Mill Road to cars in 2019?"))
+        XCTAssertTrue(settled("The city dropped its tram plan in 2009", "Did the city drop its tram plan in 2009?"))
         XCTAssertFalse(settled("The council closed Mill Road"), "no year, so it can't be told")
         XCTAssertFalse(settled("The war cabinet includes opposition politicians", "A war cabinet formed in 2023 includes opposition politicians"))
         XCTAssertFalse(settled("Rents doubled since 2015"))
@@ -68,6 +69,8 @@ final class EarlierChecksTests: SessionTestCase {
     func testACardAnswersOnlyTheSameClaim() {
         func answers(_ c: Card, _ label: String, _ full: String = "") -> Bool { EarlierCheck.answers(c, label, full) }
         XCTAssertTrue(answers(card(claim), claim, "Did Lisbon remove half its tram lines in the 1990s?"))
+        XCTAssertTrue(answers(card("The city dropped its tram plan in 2009", detail: "The city dropped the plan after spending sixty million dollars on it."),
+                              "The city dropped its tram plan in 2009", "Did the city drop its tram plan in 2009?"))
         XCTAssertFalse(answers(card(claim), "Lisbon opened half its tram lines in the 1990s"), "one word is enough to say something else")
         XCTAssertFalse(answers(card(claim), "Porto removed half its tram lines in the 1990s"))
         XCTAssertFalse(answers(card(claim), "Lisbon never removed half its tram lines in the 1990s"))
