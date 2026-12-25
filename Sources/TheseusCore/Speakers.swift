@@ -1,3 +1,4 @@
+import CoreML
 import Foundation
 import FluidAudio
 
@@ -30,7 +31,8 @@ final class SpeakerTracker: @unchecked Sendable {
     /// feeds it runs only while listening.
     func prepare() async {
         do {
-            let models = try await SortformerModels.loadFromHuggingFace(config: .default)
+            // Neural Engine only: with Core ML's default the app holds a GPU copy of the model as well (about 110 MB more).
+            let models = try await SortformerModels.loadFromHuggingFace(config: .default, computeUnits: .cpuAndNeuralEngine)
             let d = SortformerDiarizer()
             d.initialize(models: models)
             lock.withLock { diarizer = d }

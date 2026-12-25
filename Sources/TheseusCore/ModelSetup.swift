@@ -1,3 +1,4 @@
+import CoreML
 import Foundation
 import Speech
 import FluidAudio
@@ -33,7 +34,7 @@ enum ModelSetup {
         }
         if speakers && !speakerModelReady {
             progress(speechShare, "the speaker-label model")
-            _ = try await SortformerModels.loadFromHuggingFace(config: .default, progressHandler: { d in
+            _ = try await SortformerModels.loadFromHuggingFace(config: .default, computeUnits: .cpuAndNeuralEngine, progressHandler: { d in
                 progress(speechShare + (1 - speechShare) * d.fractionCompleted, "the speaker-label model")
             })
             UserDefaults.standard.set(true, forKey: speakerKey)

@@ -34,8 +34,9 @@ TARGETS = {
     # (5 s windows up to 19%). Before the level meter stopped redrawing the whole window the same talk used 30 to
     # 36% with no cards. The limit is about one and a half times the real run.
     "live_cpu": 22,               # % of one core while the clip plays: median of 5 s windows, frame recorder taken out
-    # Memory: 450 MB while listening, 610 MB with a long session open.
-    "live_memory": 700,           # MB, the app's highest memory footprint in the run
+    # Memory: 350 MB while listening, and up to 490 MB for some seconds each time the map redraws (graphics
+    # memory). Before the speaker model was loaded for the Neural Engine only: 450 MB, and 610 with a long session.
+    "live_memory": 600,           # MB, the app's highest memory footprint in the run
     "busy_mac": 50,               # % of all cores in use: above this, a processor result over the limit is YOUR CALL
 }
 
