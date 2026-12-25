@@ -15,11 +15,27 @@ struct RootView: View {
             SessionSidebar(session: app.session)
                 .navigationSplitViewColumnWidth(min: 220, ideal: 260, max: 360)
         } detail: {
-            SessionView(session: app.session, transcriber: app.transcriber)
-                .id(app.session.dir.path)
+            if let p = app.shownProject {
+                ProjectPage(project: p, answers: app.answers(of: p)).id(p.id)
+            } else {
+                SessionView(session: app.session, transcriber: app.transcriber)
+                    .id(app.session.dir.path)
+            }
         }
         .sheet(item: $app.exporting) { EpisodeExportView(target: $0) }
-        // `--show recap|outline|export|settings|ask|researching` opens that on launch, for screenshots with `--record-frames`.
+        .sheet(item: $app.projectSheet) { sheet in
+            switch sheet {
+            case .edit(let p, let adding): ProjectEditSheet(project: p, adding: adding)
+            case .addSessions(let p, let ticked): AddSessionsSheet(project: p, chosen: ticked)
+            }
+        }
+        .confirmationDialog("Delete “\(app.deletingProject?.name ?? "")”?",
+                            isPresented: Binding(get: { app.deletingProject != nil }, set: { if !$0 { app.deletingProject = nil } })) {
+            Button("Delete Project", role: .destructive) { if let p = app.deletingProject { app.trash(p) }; app.deletingProject = nil }
+        } message: {
+            Text("The project and its answers go to the Trash. Its sessions stay in your list.")
+        }
+        // `--show recap|outline|export|settings|ask|researching|project|add-sessions|new-project|moment` opens that on launch, for screenshots with `--record-frames`.
         .task {
             guard let i = CommandLine.arguments.firstIndex(of: "--show"), i + 1 < CommandLine.arguments.count else { return }
             try? await Task.sleep(for: .seconds(1))
@@ -29,6 +45,13 @@ struct RootView: View {
             case "export": app.exportEpisode()
             case "settings": openSettings()
             case "ask": app.session.beginAsk(flush: {})
+            case "project": app.openProject = app.projects.first?.id
+            case "add-sessions":
+                app.openProject = app.projects.first?.id
+                app.projectSheet = app.projects.first.map { .addSessions($0, ticked: Set(app.library.filter { app.project(of: $0) == nil }.prefix(2).map(\.path))) }
+            case "new-project": app.projectSheet = .edit(nil)
+            case "moment":   // the first place an answer on the first project's page points to
+                if let m = app.projects.first.flatMap({ app.answers(of: $0).answers.last { $0.moments?.isEmpty == false }?.moments?.first }) { app.open(m) }
             case "researching": app.session.playbackResearching("Co-op graduates earn more than other graduates")
             default: break
             }
@@ -85,6 +108,7 @@ struct SessionView: View {
         .onChange(of: app.showRecapRequest) { showRecap = true }
         .onChange(of: app.showOutlineRequest) { showOutline = true }
         .navigationTitle(windowTitle)
+        .navigationSubtitle(app.project(id: session.meta.project)?.name ?? "")
         .toolbar { toolbar }
         .onChange(of: app.isListening) { _, listening in
             if listening, showTranscript {
@@ -255,7 +279,9 @@ struct PanelHeader<Title: View, Controls: View>: View {
 }
 
 struct OutlineSheet: View {
+    @EnvironmentObject var app: AppModel
     @ObservedObject var session: Session
+    @State private var project: String?
     @Environment(\.dismiss) private var dismiss
     @State private var text = ""
     @State private var title = ""
@@ -264,6 +290,12 @@ struct OutlineSheet: View {
         Form {
             Section("Session") {
                 TextField("Title", text: $title)
+                if !app.projects.isEmpty {
+                    Picker("Project", selection: $project) {
+                        Text("None").tag(String?.none)
+                        ForEach(app.projects) { Text($0.name).tag(String?.some($0.id)) }
+                    }
+                }
             }
             Section {
                 TextEditor(text: $text)
@@ -286,6 +318,7 @@ struct OutlineSheet: View {
                 Button("Save") {
                     if !title.isEmpty { session.rename(title) }
                     session.setOutline(text)
+                    if project != app.project(id: session.meta.project)?.id { app.put(session.summary, in: app.project(id: project)) }
                     dismiss()
                 }
             }
@@ -293,6 +326,7 @@ struct OutlineSheet: View {
         .onAppear {
             text = session.meta.outline
             title = session.meta.title
+            project = app.project(id: session.meta.project)?.id
         }
     }
 

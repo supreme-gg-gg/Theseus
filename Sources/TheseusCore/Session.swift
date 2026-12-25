@@ -265,9 +265,10 @@ final class Session: ObservableObject {
     nonisolated static func talkTime(_ lines: [TranscriptLine]) -> TimeInterval {
         zip(lines, lines.dropFirst()).reduce(0) { total, pair in
             let gap = pair.1.at.timeIntervalSince(pair.0.at)
-            return gap > 0 && gap <= 300 ? total + gap : total
+            return gap > 0 && gap <= longestPause ? total + gap : total
         }
     }
+    nonisolated static let longestPause: TimeInterval = 300
 
     /// 2 for "Speaker 2", the label speaker detection gives; nil for a name.
     nonisolated static func detectedSpeaker(_ label: String) -> Int? {
@@ -984,7 +985,8 @@ final class Session: ObservableObject {
                 var card = memory.project.card(dto, recall: recall, question: nil, about: meant, at: clock.now())
                 let shown = Set(cards.flatMap { $0.moments ?? [] }.map(\.id))
                 let new = (card.moments ?? []).filter { !shown.contains($0.id) }
-                guard dto.found == true, !new.isEmpty else { log(call, dto.found == true ? "shown before" : "not found"); return }
+                // Mostly what another card shows already, such as the answer to a question asked a moment ago.
+                guard dto.found == true, new.count * 2 > card.moments?.count ?? 0 else { log(call, dto.found == true ? "shown before" : "not found"); return }
                 log(call, "card")
                 card.latency = clock.now().timeIntervalSince(heardAt)
                 card.line = heardLine

@@ -46,7 +46,9 @@ struct Recall {
                 let points = p.topic.points.map { file.map.nodeEver($0.node)?.firstLine ?? $0.line }
                 keep.formUnion(window(around: p.lines + [p.topic.line] + points, in: file.lines, words: budget))
             }
-            var seconds: [Int: Double] = [:], total = 0.0
+            // From the start of the session, as the transcript shows it, but without the breaks.
+            let lead = file.lines.first.map { $0.at.timeIntervalSince(file.meta.createdAt) } ?? 0
+            var seconds: [Int: Double] = [:], total = (0...Session.longestPause).contains(lead) ? lead : 0
             for (i, l) in file.lines.enumerated() {
                 if i > 0 { total += Session.talkTime([file.lines[i - 1], l]) }
                 if keep.contains(l.n) { seconds[l.n] = total }
@@ -211,7 +213,8 @@ extension Project {
 /// The questions asked on a project's page and their answers, kept in the project's folder.
 @MainActor
 final class ProjectAnswers: ObservableObject {
-    let project: Project
+    /// Its name and kind can be edited while a question is running; its id stays.
+    var project: Project
     @Published private(set) var answers: [Card]
     @Published private(set) var pending: [String] = []
     private var usage: [String: Usage]
@@ -318,8 +321,8 @@ Pick a topic only when it is about what is asked, or its points show that it cam
 The index was made from speech recognition, so a name may be spelled differently from the question.
 """
 
-    static func recallTask(question: String, now: String, index: ProjectIndex) -> String {
-        var s = "<index>\n"
+    static func recallIndex(_ index: ProjectIndex) -> String {
+        var s = ""
         for (i, e) in index.entries.enumerated() {
             s += "\(Recall.letter(i)): \(e.title) (\(day(e.date)))\(e.people.isEmpty ? "" : ", with \(e.people.prefix(6).joined(separator: ", "))")\n"
             for t in e.topics {
@@ -327,7 +330,11 @@ The index was made from speech recognition, so a name may be spelled differently
                 for p in t.points { s += "  - \(p.line): \(p.label)\n" }
             }
         }
-        s += "</index>\n\n"
+        return s
+    }
+
+    static func recallTask(question: String, now: String, index: ProjectIndex) -> String {
+        var s = "<index>\n\(recallIndex(index))</index>\n\n"
         if !now.isEmpty { s += "<conversation_going_on_now>\n\(now)\n</conversation_going_on_now>\n\n" }
         return s + "Question: \"\(question)\""
     }
@@ -428,6 +435,6 @@ You answer from what was said in a group's earlier conversations. You get passag
     /// Added to the check on new lines when the session is in a project that has earlier ones.
     static let triageEarlier = """
 
-earlier: separately from the check, did someone in the new lines refer to something from an earlier conversation, not this one ("last time we talked about…", "as Ana said in episode 3", "we went over this a few weeks ago")? Then say what they mean, as one short question that can be looked up in notes of those conversations: "What did Ana say about rent caps in episode 3?". Otherwise "". Something said earlier in this same discussion doesn't count, and neither does a book, a show or a talk elsewhere. It can be filled in when check is false.
+earlier: separately from the check, did someone in the new lines refer to something from an earlier conversation, not this one ("last time we talked about…", "as Ana said in episode 3", "we went over this a few weeks ago")? Then say what they mean, as one short question that can be looked up in notes of those conversations: "What did Ana say about rent caps in episode 3?". Otherwise "". A question put to Theseus doesn't count: it is answered separately. Something said earlier in this same discussion doesn't count either, and neither does a book, a show or a talk elsewhere. It can be filled in when check is false.
 """
 }

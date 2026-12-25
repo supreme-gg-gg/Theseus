@@ -54,7 +54,8 @@ extension Card {
     /// Answers to your questions are tinted, so they stand apart from unprompted cards.
     var isAnswer: Bool { origin == .direct }
     /// What an unprompted card checked, in the speakers' words: "Re: “…”". Answers show the question instead.
-    var reLine: String? { origin == .proactive && !about.isEmpty ? "Re: “\(about)”" : nil }
+    /// A reminder of an earlier session has none: its `about` is what was looked up, not something anyone said.
+    var reLine: String? { origin == .proactive && !about.isEmpty && moments == nil ? "Re: “\(about)”" : nil }
 }
 
 /// Where a claim stands, in the recap, the phone's topic list and the map's tags.

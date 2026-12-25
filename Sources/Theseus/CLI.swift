@@ -9,6 +9,7 @@ import Foundation
 ///   theseus episode <session folder> [-o episode.m4a]             a podcast-mode recording -> the episode, as Export Episode saves it
 ///   theseus suggest-edits <session folder | recording>           the false starts Suggest Edits would offer to cut
 ///   theseus chapters <session folder>                            the episode's chapters, made from the map's topics
+///   theseus project <new|add|list|index|ask> --library DIR        sessions grouped in a project, and questions about them
 ///
 /// Replay writes to --out (default: ./runs/<name>-<time>/):
 ///   events.jsonl   one JSON object per line, call, card and map update, in order
@@ -38,6 +39,9 @@ enum CLI {
           --reasoning on|off    reasoning notes (default: on; they need --proactivity eager and the map)
           --card-search WHO     cheap (the map model searches, the card model writes) | card (the card model does both)
           --env-file FILE       read API keys from FILE (default: ./.env if present)
+          --title TEXT          the session's title (default: the file's name)
+          --library DIR         a session library: the run goes in there, and --project looks there
+          --project NAME        put the session in this project, so it can look things up in the project's earlier sessions
           --quiet               don't print progress
       theseus score <run-dir> --reference samples/reference/<clip>.md [--judge model]
           Judges the run's argument map against a coarse reference tree. Writes score.md and score.json.
@@ -68,13 +72,20 @@ enum CLI {
           --no-cuts             for an episode with nothing cut out, as `theseus episode` exports it
           --words FILE          use a timed transcript saved earlier; --save-words FILE saves it
           --explain             also print where each topic starts in the recording and the words said there
+
+      theseus project new <name> [--podcast] --library DIR       makes a project and prints its id
+      theseus project add <project> <session-dir>… --library DIR puts saved sessions in it
+      theseus project list | index <project> --library DIR       the projects; what one remembers of its sessions
+      theseus project ask <project> "<question>"… --library DIR  answers from its sessions, as the project page does
+          <project>             its name or its id
+          --model M, --map-model M, --env-file FILE   as for replay
     """
 
     /// Returns true if the arguments asked for a CLI command (and it ran); false to start the app.
     static func runIfRequested() -> Bool {
         let args = Array(CommandLine.arguments.dropFirst())
-        guard let cmd = args.first, ["replay", "transcribe", "score", "episode", "suggest-edits", "chapters", "help", "--help", "-h"].contains(cmd) else { return false }
-        if !["replay", "transcribe", "score", "episode", "suggest-edits", "chapters"].contains(cmd) { print(usage); exit(0) }
+        guard let cmd = args.first, ["replay", "transcribe", "score", "episode", "suggest-edits", "chapters", "project", "help", "--help", "-h"].contains(cmd) else { return false }
+        if !["replay", "transcribe", "score", "episode", "suggest-edits", "chapters", "project"].contains(cmd) { print(usage); exit(0) }
 
         NSApplication.shared.setActivationPolicy(.prohibited)
         Credentials.useKeychain = false   // key comes from .env / the environment; never prompt for Keychain access
@@ -87,6 +98,7 @@ enum CLI {
                 case "episode": code = try await episode(Array(args.dropFirst()))
                 case "suggest-edits": code = try await suggestEdits(Array(args.dropFirst()))
                 case "chapters": code = try await chapters(Array(args.dropFirst()))
+                case "project": code = try await project(Array(args.dropFirst()))
                 default: code = try await transcribe(Array(args.dropFirst()))
                 }
             } catch {
@@ -353,7 +365,12 @@ enum CLI {
             f.dateFormat = "yyyyMMdd-HHmmss"
             return f.string(from: Date())
         }()
-        let outDir = URL(fileURLWithPath: o.value("out") ?? "runs/\(input.deletingPathExtension().lastPathComponent)-\(stamp)")
+        let runName = "\(input.deletingPathExtension().lastPathComponent)-\(stamp)"
+        let inLibrary = useLibrary(o)
+        let outDir = o.value("out").map { URL(fileURLWithPath: $0) }
+            ?? (inLibrary ? Session.root.appendingPathComponent(runName) : URL(fileURLWithPath: "runs/\(runName)"))
+        let project = o.value("project").flatMap { inLibrary ? findProject($0) : nil }
+        if o.value("project") != nil, project == nil { print("No such project; --project needs --library too."); return 2 }
         // Replace a previous run, but never some other folder given by mistake.
         if let contents = try? FileManager.default.contentsOfDirectory(atPath: outDir.path), !contents.isEmpty {
             guard contents.contains("meta.json") || o.switches.contains("force") else {
@@ -371,9 +388,10 @@ enum CLI {
         }
         let manual = ManualClock(start: began)
         let clock: SessionClock = speed.map { ScaledClock(speed: $0, from: began) } ?? manual
-        let session = Session.create(title: input.lastPathComponent, dir: outDir, clock: clock, config: config,
+        let session = Session.create(title: o.value("title") ?? input.lastPathComponent, dir: outDir, clock: clock, config: config,
                                      tickInterval: speed.map { 2 / $0 })
         session.setProactivity(proactivity)
+        if let project { Project.put(sessionAt: outDir, in: project.id) }
         if let f = o.value("outline") { session.setOutline(try String(contentsOfFile: f, encoding: .utf8)) }
         let noMap = o.switches.contains("no-map")
         if noMap { session.disableMap = true }
@@ -406,6 +424,7 @@ enum CLI {
         recorder.finish(session: session, config: config, wall: Date().timeIntervalSince(wallStart),
                         talk: items.last!.at - base, mode: speed.map { "\($0)× real time" } ?? "step")
         session.close()
+        Project.refresh(sessionAt: outDir)
         if !quiet { print("\nSummary: \(outDir.appendingPathComponent("summary.md").path)") }
         return recorder.errors.isEmpty ? 0 : 3
     }

@@ -173,6 +173,40 @@ final class ProjectMemoryTests: SessionTestCase {
         XCTAssertTrue(s.recap.checked.isEmpty)
     }
 
+    /// Asked for a moment ago, then noticed as well: mostly the same lines, so one card is enough.
+    func testAReminderThatRepeatsAnAnswerShowsNothing() async {
+        claude.reply[.triage] = { _ in self.triage(earlier: "What did Ben say about rent caps?") }
+        claude.reply[.lookup] = { _ in Self.picks(self.capsPick) }
+        claude.reply[.memory] = { _ in self.reminder("Rent caps made owners sell") }
+        let s = today()
+        await talk(s, "As Ben said last time about rent caps")
+        XCTAssertEqual(s.cards.count, 1)
+        // The same line again and one more: half of it is new, not most.
+        claude.reply[.memory] = { _ in
+            StandInClaude.json(#"{"found": true, "headline": "Ben: caps backfire", "detail": "", "moments": [{"ref": "A6", "quote": "Rent caps made owners sell"}, {"ref": "A7", "quote": "people got to stay"}]}"#, model: "claude-opus-5-5")
+        }
+        await talk(s, "And as Ben said before, caps")
+        XCTAssertEqual(claude.count(.memory), 2)
+        XCTAssertEqual(s.cards.count, 1)
+    }
+
+    /// The button says the same time as the transcript it opens, which counts from the start of the session.
+    func testAMomentsTimeCountsFromTheStartOfTheSessionWithoutBreaks() throws {
+        let start = Date(timeIntervalSince1970: 1_780_000_000), s = "three"
+        let at: [Double] = [20, 50, 4000, 4030]   // twenty seconds before the first line, then over an hour's break
+        let folder = library.appendingPathComponent(s)
+        var map = ArgumentMap()
+        map.nodes = [MapNode(id: "root", parent: "", type: .root, label: "Q", summary: "", drift: .onTrack, evidence: .none, cardId: "", branchedFrom: "", firstLine: 0),
+                     MapNode(id: "t", parent: "root", type: .thread, label: "T", summary: "", drift: .onTrack, evidence: .none, cardId: "", branchedFrom: "", firstLine: 1)]
+        let file = SessionFile(meta: SessionMeta(id: s, title: s, createdAt: start, outline: "", proactivity: .balanced),
+                               lines: at.enumerated().map { TranscriptLine(n: $0 + 1, at: start.addingTimeInterval($1), text: "Line \($0 + 1)", source: .mic) },
+                               cards: [], map: map, usage: [:], mapEdits: "")
+        let dir = try file.install().dir
+        let entry = try XCTUnwrap(ProjectIndex.Entry(sessionAt: dir))
+        let recall = Recall.open([RecallPick(entry: entry, topic: entry.topics[0], lines: [])], aboutEarlier: true, searched: 1, in: folder.deletingLastPathComponent())
+        XCTAssertEqual([1, 2, 3, 4].map { recall.passages[0].seconds[$0] }, [20, 50, 50, 80])
+    }
+
     func testAnUnsureReminderShowsNothing() async {
         claude.reply[.triage] = { _ in self.triage(earlier: "What did Ben say about rent caps?") }
         claude.reply[.lookup] = { _ in Self.picks(self.capsPick) }
