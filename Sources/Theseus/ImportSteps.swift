@@ -6,7 +6,8 @@ extension TestLaunch {
     /// calls. What happened is added to `import-steps.txt` in the frames folder as it happens, with the seconds since launch.
     ///
     /// - `drop:PATH|PATH`: drops files on the window. `title:N=TEXT`: the title of the N-th in the sheet. `import`: its button.
-    ///   `language:zh`: the sheet's language.
+    ///   `language:zh`, `into:NAME` (or `into:`, for none): the sheet's language and project. `drop-on:NAME=PATH|PATH`: drops
+    ///   files on that project in the sidebar.
     /// - `list`, `hide-list`: the list of imports. `pause`, `resume`, `remove:N`, `retry:N`, `open:N`: its buttons, for the N-th.
     /// - `session:N`: a click on the N-th import's session in the sidebar.
     /// - `project:NAME`: a click on that project in the sidebar. `put:N=NAME`: Add to Project, for the N-th import's session.
@@ -30,8 +31,9 @@ extension TestLaunch {
                 guard i.id == imports.current, let r = imports.runner else { return "\(i.title): \(i.state.rawValue)\(i.problem.map { " (\($0))" } ?? "")" }
                 return "\(i.title): \(r.status), \(r.stage.rawValue), \(Int(r.progress * 100))%, \(r.session.lines.count) lines, \(r.session.map.nodes.count) nodes"
             }
+            let sheet = app.importDrafts.isEmpty ? "" : " | sheet: \(app.importDrafts.count) for \(app.project(id: app.importProject)?.name ?? "no project")"
             let page = app.shownProject.map { p in " | page: \(p.name) with \(app.sessions(in: p).map(\.displayTitle).joined(separator: ", ")), indexed \(p.index.entries.count)" } ?? ""
-            return (items.isEmpty ? "no imports" : items.joined(separator: "; ")) + page + " | open: \(app.session.summary.displayTitle), \(app.session.lines.count) lines\(app.isListening ? ", listening" : "")\(imports.keepsAwake ? ", keeps the Mac awake" : "")\(NSApp.windows.contains { $0.isVisible && $0.frame.width > 600 } ? "" : ", no window")"
+            return (items.isEmpty ? "no imports" : items.joined(separator: "; ")) + sheet + page + " | open: \(app.session.summary.displayTitle), \(app.session.lines.count) lines\(app.isListening ? ", listening" : "")\(imports.keepsAwake ? ", keeps the Mac awake" : "")\(NSApp.windows.contains { $0.isVisible && $0.frame.width > 600 } ? "" : ", no window")"
         }
         func item(_ n: String) -> ImportItem? { Int(n).flatMap { imports.items.indices.contains($0 - 1) ? imports.items[$0 - 1] : nil } }
         func reached(_ what: String, _ n: Int) -> Bool {
@@ -57,6 +59,10 @@ extension TestLaunch {
             switch parts[0] {
             case "wait": try? await Task.sleep(for: .seconds(Double(value) ?? 1))
             case "drop": app.addFiles(value.split(separator: "|").map { URL(fileURLWithPath: String($0)) })
+            case "drop-on":
+                let t = value.split(separator: "=", maxSplits: 1).map(String.init)
+                if t.count == 2, let p = app.projects.first(where: { $0.name == t[0] }) { _ = app.drop(t[1].split(separator: "|").map { .file(URL(fileURLWithPath: String($0))) }, on: p) }
+            case "into": app.importProject = app.projects.first { $0.name == value }?.id
             case "title":
                 let t = value.split(separator: "=", maxSplits: 1).map(String.init)
                 if t.count == 2, let n = Int(t[0]), app.importDrafts.indices.contains(n - 1) { app.importDrafts[n - 1].title = t[1] }

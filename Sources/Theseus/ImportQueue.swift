@@ -13,6 +13,8 @@ struct ImportItem: Codable, Identifiable, Equatable {
     var audio: String
     /// What is spoken in it (`SessionLanguage.id`). nil: English.
     var language: String? = nil
+    /// The project its session goes to once it is ready (`Project.id`).
+    var project: String? = nil
     /// Finds the recording again when it was moved or renamed.
     var bookmark: Data? = nil
     /// Its session's folder in the library, once it has started.
@@ -161,6 +163,11 @@ final class ImportQueue: ObservableObject {
         if let item = item(at: path) { set(item.id) { $0.title = title } }
     }
 
+    /// Where the session in this folder goes when it is ready, or nowhere (nil).
+    func setProject(_ path: String, to project: String?) {
+        if let item = item(at: path) { set(item.id) { $0.project = project } }
+    }
+
     private func discard(_ dir: URL?) {
         guard let dir, FileManager.default.fileExists(atPath: dir.path) else { return }
         onTrash(dir)
@@ -221,6 +228,8 @@ final class ImportQueue: ObservableObject {
             save()
             discard(session?.dir)
         } else {
+            // Before it is saved as finished: a quit in between only does this again.
+            if finished, let session { putInProject(item.id, session) }
             set(item.id) {
                 $0.state = finished ? .finished : .stopped
                 $0.problem = finished ? nil : problem?.localizedDescription ?? "It was interrupted."
@@ -236,6 +245,13 @@ final class ImportQueue: ObservableObject {
             if let session { onEnd(session, finished) }
         }
         next()
+    }
+
+    /// The session goes to the project that was chosen, as that choice is now. One that is in a project by then stays there,
+    /// and with that project gone it is in none.
+    private func putInProject(_ id: ImportItem.ID, _ session: Session) {
+        guard let chosen = items.first(where: { $0.id == id })?.project, Project.find(session.meta.project) == nil else { return }
+        Project.put(sessionAt: session.dir, in: chosen)
     }
 
     private func runner(for item: ImportItem) throws -> ImportRunner {

@@ -69,6 +69,13 @@ private struct ImportSheet: View {
                     ForEach(SessionLanguage.tested) { Text($0.listName).tag($0) }
                 }
                 .help(several ? "What is spoken in these recordings. Import recordings in another language separately." : "What is spoken in this recording. Its map and claims are written in it too.")
+                if !app.projects.isEmpty {
+                    Picker("Project", selection: $app.importProject) {
+                        Text("None").tag(String?.none)
+                        ForEach(app.projects) { Text($0.name).tag(String?.some($0.id)) }
+                    }
+                    .help(several ? "Their sessions go in this project when they are ready." : "Its session goes in this project when it is ready.")
+                }
             }
             Section {
                 LabeledContent("Time", value: known ? ImportWords.about(seconds: usual.seconds) : "…")
@@ -223,7 +230,7 @@ private struct ImportsList: View {
                     ForEach(queue.items) { item in
                         Group {
                             if item.id == queue.current, let runner = queue.runner {
-                                RunningRow(item: item, runner: runner, queue: queue)
+                                RunningRow(item: item, runner: runner, app: app, queue: queue)
                             } else {
                                 IdleRow(item: item, app: app, queue: queue)
                             }
@@ -243,10 +250,11 @@ private struct ImportsList: View {
 private struct RunningRow: View {
     let item: ImportItem
     @ObservedObject var runner: ImportRunner
+    let app: AppModel
     let queue: ImportQueue
 
     var body: some View {
-        ImportRow(title: runner.session.meta.title, symbol: "waveform", color: .accentColor, detail: ImportWords.long(runner, live: queue.liveSession)) {
+        ImportRow(title: runner.session.meta.title, symbol: "waveform", color: .accentColor, detail: ImportWords.long(runner, live: queue.liveSession), project: app.project(of: item)) {
             ProgressView(value: runner.progress).accessibilityLabel("Import progress")
         } buttons: {
             if item.state == .paused {
@@ -267,21 +275,21 @@ private struct IdleRow: View {
     var body: some View {
         switch item.state {
         case .finished:
-            ImportRow(title: item.title, symbol: "checkmark.circle.fill", color: .green, detail: "Ready") {} buttons: {
+            ImportRow(title: item.title, symbol: "checkmark.circle.fill", color: .green, detail: "Ready", project: app.project(of: item)) {} buttons: {
                 Button("Open") { app.openImport(item) }.controlSize(.small)
                 icon("Remove", "xmark", "Take it off this list. The session stays in the sidebar.") { queue.remove(item.id) }
             }
         case .stopped:
-            ImportRow(title: item.title, symbol: "exclamationmark.triangle.fill", color: .red, detail: item.problem ?? "It stopped.") {} buttons: {
+            ImportRow(title: item.title, symbol: "exclamationmark.triangle.fill", color: .red, detail: item.problem ?? "It stopped.", project: app.project(of: item)) {} buttons: {
                 Button("Try Again") { queue.retry(item.id) }.controlSize(.small)
                 icon("Remove", "xmark", "Take it off this list and move the unfinished session to the Trash. The recording stays where it is.") { queue.remove(item.id) }
             }
         case .waiting:
-            ImportRow(title: item.title, symbol: "clock", color: .secondary, detail: "Waiting · \(ImportWords.length(item.seconds))") {} buttons: {
+            ImportRow(title: item.title, symbol: "clock", color: .secondary, detail: "Waiting · \(ImportWords.length(item.seconds))", project: app.project(of: item)) {} buttons: {
                 icon("Cancel", "xmark", "Don’t import this one. The recording stays where it is.") { queue.remove(item.id) }
             }
         case .paused:   // paused when Theseus was closed, or while someone listens
-            ImportRow(title: item.title, symbol: "pause.circle", color: .secondary, detail: "Paused") {} buttons: {
+            ImportRow(title: item.title, symbol: "pause.circle", color: .secondary, detail: "Paused", project: app.project(of: item)) {} buttons: {
                 icon("Resume", "play.fill", "Go on with the imports") { queue.resume(item.id) }
                 icon("Cancel", "xmark", "Stop, and move the unfinished session to the Trash. The recording stays where it is.") { queue.remove(item.id) }
             }
@@ -298,6 +306,8 @@ private func icon(_ title: String, _ symbol: String, _ help: String, _ action: @
 
 private struct ImportRow<Progress: View, Buttons: View>: View {
     let title: String, symbol: String, color: Color, detail: String
+    /// Where its session goes, or is.
+    let project: Project?
     @ViewBuilder let progress: Progress
     @ViewBuilder let buttons: Buttons
 
@@ -308,6 +318,10 @@ private struct ImportRow<Progress: View, Buttons: View>: View {
                 Text(title).font(.callout.weight(.medium)).lineLimit(1).truncationMode(.middle).help(title)
                 progress
                 Text(detail).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                if let project {
+                    Label(project.name, systemImage: "folder").labelStyle(.symbolAndText)
+                        .font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             HStack(spacing: Space.small) { buttons }

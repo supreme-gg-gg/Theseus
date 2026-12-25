@@ -183,6 +183,8 @@ final class AppModel: ObservableObject {
     @Published var importDrafts: [ImportDraft] = []
     /// What is spoken in all of them.
     @Published var importLanguage = SessionLanguage.preferred
+    /// The id of the project all of them go to.
+    @Published var importProject: String?
     /// The list of all imports is open.
     @Published var showsImports = false
     /// The session that is opened next shows its recap: an import that was just finished.
