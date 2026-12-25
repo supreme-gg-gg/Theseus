@@ -36,8 +36,10 @@ ffmpeg -nostdin -hide_banner -loglevel error -i "$CLIP" -ac 1 -filter:a "atempo=
 CLIPSECS=$(sox --i -D "$OUT/clip.wav")
 echo "Clip: $(printf %.0f "$CLIPSECS") s at ${SPEED}x; app keeps running ${TAIL} s after it"
 
+# --listen goes last: macOS reads launch arguments in pairs, so a flag without a value anywhere else
+# swallows the next one, the left-over path is taken for a file to open, and no window appears.
 open -n "$APP" --args --env-file "$WORK/.env" --library "$WORK/library" \
-    --input-device "$DEVICE" --listen --record-frames "$WORK/frames" ${PROFILE:+--profile "$PROFILE"}
+    --input-device "$DEVICE" --record-frames "$WORK/frames" ${PROFILE:+--profile "$PROFILE"} --listen
 # The frames folder is unique to this run, so it identifies the process we started.
 PID=""
 for _ in $(seq 1 30); do PID=$(pgrep -f -- "--record-frames $WORK/frames" || true); [ -n "$PID" ] && break; sleep 1; done
@@ -48,7 +50,8 @@ trap quit EXIT
 # Wait for the first window snapshot, then give the speech model a few seconds to start listening
 # (--listen starts it about 1 s after launch).
 for _ in $(seq 1 60); do [ -n "$(ls "$WORK/frames" 2>/dev/null | grep '^f[0-9]' | head -1)" ] && break; sleep 1; done
-[ -d "$WORK/frames" ] || { echo "The app opened no window in 60 s. A macOS permission prompt may be waiting on screen (Microphone): allow it, then run again."; exit 1; }
+# The folder is made at launch, window or not: only a snapshot in it shows there is a window.
+[ -n "$(ls "$WORK/frames" 2>/dev/null | grep '^f[0-9]' | head -1)" ] || { echo "The app opened no window in 60 s. A macOS permission prompt may be waiting on screen (Microphone): allow it, then run again."; exit 1; }
 sleep 8
 OFFSET=$(python3 -c "import os; print(sum(f.startswith('f') for f in os.listdir('$WORK/frames')) * 0.5)")
 echo "Playing into $DEVICE (audio starts ${OFFSET} s into the recording)"
