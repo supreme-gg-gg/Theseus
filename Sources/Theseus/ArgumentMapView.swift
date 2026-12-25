@@ -18,6 +18,8 @@ struct ArgumentMapPanel: View {
     @State private var userCollapsed: Set<String> = []
     @State private var zoom: CGFloat = 1
     @State private var fitRequest = 0
+    /// By topic: where else in the project it was discussed.
+    @State private var alsoIn: [String: AlsoIn] = [:]
 
     var body: some View {
         VStack(spacing: 0) {
@@ -30,16 +32,26 @@ struct ArgumentMapPanel: View {
                               collapsed: MapFocus.collapsed(session.map, userExpanded: userExpanded, userCollapsed: userCollapsed),
                               flagged: Set(session.notes.byNode(session.map).keys),
                               withCards: Set(session.cards.byNode(session.map).keys),
+                              alsoIn: alsoIn.mapValues { Moment.names($0.sessions, in: session.language) },
                               selected: $selected, zoom: $zoom, fitRequest: fitRequest,
                               toggle: toggle)
                 }
                 if let id = selected, let node = session.map.node(id) {
-                    NodeInspector(node: node, session: session, close: { selected = nil })
+                    NodeInspector(node: node, session: session, alsoIn: alsoIn[id], close: { selected = nil })
                         .padding(Space.medium)
                 }
             }
+            .onReceive(app.filer.$saves) { _ in readAlsoIn() }   // now, and whenever sessions were compared
+            .onReceive(app.mapTopic) { n in selected = session.map.topics.filter { alsoIn[$0.id] != nil }.dropFirst(n).first?.id }
+            .onChange(of: session.meta.project) { readAlsoIn() }
+            .onChange(of: app.library) { readAlsoIn() }
             .environment(\.sessionLanguage, session.language)   // the map and a node's panel; the header stays in English
         }
+    }
+
+    private func readAlsoIn() {
+        // Nothing is compared while listening, so there is nothing to read again then.
+        if !app.isListening { alsoIn = AlsoIn.all(in: session.map, of: session.meta.id, project: Project.find(session.meta.project), library: app.library) }
     }
 
     private func zoom(_ z: AppModel.MapZoom) {
@@ -88,6 +100,8 @@ struct ArgumentMapPanel: View {
 struct NodeInspector: View {
     let node: MapNode
     @ObservedObject var session: Session
+    /// What other sessions of the project said on this topic.
+    var alsoIn: AlsoIn? = nil
     let close: () -> Void
     @Environment(\.sessionLanguage) private var language
 
@@ -107,6 +121,19 @@ struct NodeInspector: View {
                     .font(.caption).foregroundStyle(.secondary).lineLimit(3)
             } else if node.type != .root && node.type != .gap {
                 Text(language[.notDiscussedYet]).font(.caption).foregroundStyle(.secondary)
+            }
+            if let alsoIn {
+                Label(language.text(.alsoIn, Moment.names(alsoIn.sessions, in: language)), systemImage: "link").labelStyle(.symbolAndText)
+                    .font(.caption).foregroundStyle(.secondary)
+                // The newest three: more would push the panel over the map. The theme's page has all of them.
+                ForEach(alsoIn.moments.suffix(3)) { m in
+                    HStack(alignment: .firstTextBaseline, spacing: Space.medium) {
+                        Text("\(m.speaker.map { $0 + language[.colon] } ?? "")“\(m.quote)”")
+                            .font(.callout).lineLimit(3).fixedSize(horizontal: false, vertical: true)
+                        Spacer(minLength: 0)
+                        MomentButton(moment: m).fixedSize()
+                    }
+                }
             }
             let folded = session.map.folded(into: node.id)
             if !folded.isEmpty {
