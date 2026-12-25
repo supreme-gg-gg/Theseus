@@ -30,7 +30,8 @@ enum Recording {
 
     /// The recording's lines, from the start. `hold` is awaited between stretches of audio, so whoever reads can pause.
     /// Stop listening to the stream to stop the work.
-    static func events(from url: URL, speakers: Bool = true, hold: @escaping @Sendable () async throws -> Void = {}) -> AsyncThrowingStream<Event, Error> {
+    static func events(from url: URL, language: SessionLanguage, speakers: Bool = true,
+                       hold: @escaping @Sendable () async throws -> Void = {}) -> AsyncThrowingStream<Event, Error> {
         AsyncThrowingStream { out in
             let work = Task.detached(priority: .userInitiated) {
                 do {
@@ -39,7 +40,9 @@ enum Recording {
                     try await withThrowingTaskGroup(of: Void.self) { group in
                         group.addTask {
                             defer { heard.finish() }
-                            _ = try await Transcriber.phrases(in: url, hold: hold, onPhrase: { heard.yield(Transcriber.words(of: $0, from: $1, to: $2)) })
+                            _ = try await Transcriber.phrases(in: url, language: language, hold: hold, onPhrase: {
+                                for p in Self.phrases(of: $0, from: $1, to: $2, language) { heard.yield(p) }
+                            })
                         }
                         group.addTask {
                             for await p in phrases { await desk.add(p) }
@@ -67,6 +70,23 @@ enum Recording {
             }
             out.onTermination = { _ in work.cancel() }
         }
+    }
+
+    /// A result of the recognizer's as phrases of timed words: one, unless the language hands over long stretches at once
+    /// (`Transcriber.longResult`). Those are cut at their pauses, as they are live.
+    static func phrases(of text: AttributedString, from: Double, to: Double, _ language: SessionLanguage) -> [[TimedWord]] {
+        guard language.cutsLongResults else { return [Transcriber.words(of: text, from: from, to: to)] }
+        var words = Transcriber.words(of: text, from: from, to: to, apart: true)[...]
+        guard to - from >= Transcriber.longResult else { return [Array(words)] }
+        var out: [[TimedWord]] = []
+        for p in Transcriber.cutAtPauses(text) {
+            var part = Array(words.prefix { $0.end <= p.end + 0.001 })
+            words = words.dropFirst(part.count)
+            guard let first = part.first else { continue }
+            part[0].start = min(first.end, max(first.start, p.start))   // not from the pause before it
+            out.append(part)
+        }
+        return words.isEmpty ? out : out + [Array(words)]
     }
 
     /// Reads the voices from start to end. `heard` gets the odds (`Voices`) of each new stretch, in order.
@@ -152,7 +172,7 @@ struct LineCutter {
         var out: [TimedUtterance] = []
         var from = 0
         for i in 1...words.count where i == words.count || who[i] != who[from] {
-            let part = TimedUtterance(text: words[from..<i].map(\.text).joined(separator: " "), start: words[from].start, end: words[i - 1].end,
+            let part = TimedUtterance(text: Words.join(words[from..<i].map(\.text)), start: words[from].start, end: words[i - 1].end,
                                       speaker: who[from].map { "Speaker \($0 + 1)" })
             var joined = Transcriber.merge([open, part].compactMap { $0 })
             open = joined.removeLast()
@@ -181,7 +201,7 @@ struct LineCutter {
         for (i, w) in words.enumerated() {
             if i > 0 {
                 let mark = words[i - 1].text.last ?? " "
-                let change = ".?!".contains(mark) ? afterSentence : ",-…".contains(mark) ? afterComma : insideSentence
+                let change = mark.endsSentence ? afterSentence : ",-…，、；：".contains(mark) ? afterComma : insideSentence
                 let from = all.map { v in all.min { cost[$0] + ($0 == v ? 0 : change) < cost[$1] + ($1 == v ? 0 : change) }! }
                 cost = all.map { cost[from[$0]] + (from[$0] == $0 ? 0 : change) }
                 cameFrom.append(from)

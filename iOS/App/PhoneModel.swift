@@ -50,7 +50,8 @@ final class PhoneModel: ObservableObject {
     /// First-run download of the speech and speaker models: (fraction, what) while running.
     @Published private(set) var setupProgress: (fraction: Double, what: String)?
     @Published private(set) var setupError: String?
-    private var modelsReady = false
+    /// The languages whose speech model is known to be installed.
+    private var modelsReady: Set<String> = []
     private var seenCards: Set<String> = []
 
     init() {
@@ -212,10 +213,13 @@ final class PhoneModel: ObservableObject {
             }
             return
         }
-        // First chat: download the speech (and speaker-label) models with progress, before listening.
-        if replayFile == nil, !modelsReady {
+        // A new chat is in the language chosen in Settings; a continued one keeps its own.
+        let language = dir.map { SessionLanguage.saved(Files.readJSON($0.appendingPathComponent("meta.json"), as: SessionMeta.self)?.language) }
+            ?? .preferred
+        // First chat (in this language): download the speech (and speaker-label) models with progress, before listening.
+        if replayFile == nil, !modelsReady.contains(language.id) {
             guard setupProgress == nil else { return }
-            Task { await prepareModels(continuing: dir) }
+            Task { await prepareModels(language, continuing: dir) }
             return
         }
         let session: Session
@@ -227,8 +231,9 @@ final class PhoneModel: ObservableObject {
             session = saved
             Session.abandonOpen(at: dir, except: saved)   // the recap under the live screen is reopened at the end
         } else {
-            session = Session.create()
+            session = Session.create(language: language)
         }
+        transcriber.language = session.language
         session.setProactivity(cardFrequency.proactivity)
         session.lineStartedAt = { [weak self] in self?.transcriber.lineStartedAt }
         live = session
@@ -305,7 +310,7 @@ final class PhoneModel: ObservableObject {
             for line in lines {
                 guard let self, !Task.isCancelled, let s = self.live else { break }
                 while self.paused && !Task.isCancelled { try? await Task.sleep(for: .milliseconds(200)) }
-                s.addUtterance(line.text, source: .replay, speaker: line.speaker)
+                s.addUtterance(line.text, source: .replay, speaker: line.speaker, forceAsk: line.ask)
                 let seconds = max(1.0, Double(line.text.wordCount) / 2.5) / max(speed, 0.25)
                 try? await Task.sleep(for: .seconds(seconds))
             }
@@ -327,24 +332,24 @@ final class PhoneModel: ObservableObject {
     }
     #endif
 
-    private func prepareModels(continuing dir: URL?) async {
+    private func prepareModels(_ language: SessionLanguage, continuing dir: URL?) async {
         setupError = nil
         let speakers = Transcriber.diarizationEnabled
-        if await ModelSetup.speechModelInstalled(), !speakers || ModelSetup.speakerModelReady {
-            modelsReady = true
+        if await ModelSetup.speechModelInstalled(language), !speakers || ModelSetup.speakerModelReady {
+            modelsReady.insert(language.id)
             startListening(continuing: dir)
             return
         }
         setupProgress = (0, "the speech model")
         do {
-            try await ModelSetup.install(speakers: speakers) { [weak self] fraction, what in
+            try await ModelSetup.install(speakers: speakers, language: language) { [weak self] fraction, what in
                 Task { @MainActor [weak self] in
                     guard let self, self.setupProgress != nil else { return }
                     self.setupProgress = (fraction, what)
                 }
             }
             setupProgress = nil
-            modelsReady = true
+            modelsReady.insert(language.id)
             startListening(continuing: dir)
         } catch {
             setupProgress = nil
@@ -416,10 +421,11 @@ final class PhoneModel: ObservableObject {
         if UIApplication.shared.applicationState == .active {
             UIImpactFeedbackGenerator(style: .light).impactOccurred()
         } else {
+            let l = live?.language ?? .english   // the card's own words are in the chat's language, so the note about it is too
             for c in new {
                 let content = UNMutableNotificationContent()
-                content.title = c.confidence == .low && c.unsearched != true ? "Unverified: \(c.headline)" : c.headline
-                content.body = c.detail
+                content.title = c.confidence == .low && c.unsearched != true ? l.text(.unverifiedCard, l.shown(c.headline)) : l.shown(c.headline)
+                content.body = l.shown(c.detail)
                 UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: c.id, content: content, trigger: nil))
             }
         }

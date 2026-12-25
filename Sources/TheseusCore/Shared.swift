@@ -36,10 +36,6 @@ enum Keychain {
     }
 }
 
-extension String {
-    var wordCount: Int { split(whereSeparator: { $0.isWhitespace }).count }
-}
-
 func hostName(_ url: String) -> String {
     (URL(string: url)?.host ?? url).replacingOccurrences(of: "www.", with: "")
 }
@@ -94,25 +90,33 @@ enum Files {
 // MARK: - Speaker-labelled replay files
 
 enum ReplayText {
+    /// A line that starts with this is a question asked with the Ask button (or typed), not something said in passing.
+    static let askMark = "[ask]"
+
     /// Splits a replay file into utterances. When most lines start with a short "Name: " label
     /// (a labelled transcript), the label becomes the line's speaker; otherwise lines are kept whole.
-    static func utterances(_ text: String) -> [(speaker: String?, text: String)] {
+    static func utterances(_ text: String) -> [(speaker: String?, text: String, ask: Bool)] {
         let lines = text.split(whereSeparator: \.isNewline)
             .map { String($0).trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
-        let labelled = lines.map(label)
+        let asked = lines.map { $0.hasPrefix(askMark) }
+        let said = lines.map { $0.hasPrefix(askMark) ? String($0.dropFirst(askMark.count)).trimmingCharacters(in: .whitespaces) : $0 }
+        let labelled = said.map(label)
         let withLabel = labelled.filter { $0.speaker != nil }.count
-        guard !lines.isEmpty, Double(withLabel) / Double(lines.count) >= 0.6 else { return lines.map { (nil, $0) } }
-        return labelled
+        guard !lines.isEmpty, Double(withLabel) / Double(lines.count) >= 0.6 else { return zip(said, asked).map { (nil, $0, $1) } }
+        return zip(labelled, asked).map { ($0.speaker, $0.text, $1) }
     }
 
-    /// "Ben Shapiro: text" -> ("Ben Shapiro", "text"). A label is 1-4 words, starts with a capital
-    /// letter and is at most 32 characters.
+    /// "Ben Shapiro: text" -> ("Ben Shapiro", "text"). A label is 1-4 words, starts with a capital letter (or a
+    /// letter of a script that has none, as in "主持人：") and is at most 32 characters.
     private static func label(_ line: String) -> (speaker: String?, text: String) {
-        guard let colon = line.firstIndex(of: ":") else { return (nil, line) }
+        guard let colon = line.firstIndex(where: { $0 == ":" || $0 == "：" }) else { return (nil, line) }
         let name = line[..<colon].trimmingCharacters(in: .whitespaces)
         let words = name.split(separator: " ")
-        guard !name.isEmpty, name.count <= 32, (1...4).contains(words.count), name.first?.isUppercase == true,
-              !name.contains(where: { ".?!,\"".contains($0) }) else { return (nil, line) }
+        // Without capitals to go by, a name is short: "我觉得有三点：…" is a sentence, not a speaker.
+        let caseless = name.first?.isUnspaced == true
+        guard !name.isEmpty, name.count <= (caseless ? 8 : 32), (1...4).contains(words.count),
+              name.first?.isUppercase == true || caseless,
+              !name.contains(where: { ".?!,\"。？！，".contains($0) }) else { return (nil, line) }
         let rest = line[line.index(after: colon)...].trimmingCharacters(in: .whitespaces)
         return rest.isEmpty ? (nil, line) : (name, rest)
     }

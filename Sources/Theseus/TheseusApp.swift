@@ -74,6 +74,7 @@ struct TheseusApp: App {
                 }
                 Divider()
                 CardFrequencyPicker(session: app.session)
+                LanguagePicker(session: app.session, listening: app.isListening)
                 Button("Ask Theseus…") { app.focusAskRequest += 1 }
                     .keyboardShortcut("k", modifiers: [.command])
                 // The global hotkey takes this shortcut first; the menu shows it.
@@ -192,7 +193,7 @@ final class AppModel: ObservableObject {
             session = s
         } else {
             // Otherwise a fresh session; past ones are in the sidebar, and Listen continues one that is opened.
-            session = Session.create()
+            session = Session.create(language: .preferred)
         }
         transcriber.onUtterance = { [weak self] text, source, speaker, startedAt in
             self?.session.addUtterance(text, source: source, speaker: speaker, startedAt: startedAt)
@@ -233,7 +234,17 @@ final class AppModel: ObservableObject {
     }
 
     /// The open session asks when the line being said began, to tell a slow question from later talk.
-    private func connectMicrophone() { session.lineStartedAt = { [transcriber] in transcriber.lineStartedAt } }
+    private func connectMicrophone() {
+        session.lineStartedAt = { [transcriber] in transcriber.lineStartedAt }
+        transcriber.language = session.language
+    }
+
+    /// Before anything is heard: a session with nothing said yet takes the language chosen in Settings or the Session
+    /// menu, and the recognizer listens in the session's language. One that has lines keeps its own.
+    private func useSessionLanguage() {
+        if session.lines.isEmpty { session.setLanguage(.preferred) }
+        transcriber.language = session.language
+    }
 
     /// The microphone is in use: for the transcript, the recording, or both.
     var isListening: Bool { transcriberIsOn || recorder.isOn }
@@ -247,7 +258,7 @@ final class AppModel: ObservableObject {
 
     // MARK: Sessions
 
-    func newSession() { switchTo(Session.create()) }
+    func newSession() { switchTo(Session.create(language: .preferred)) }
 
     /// End: something was heard or recorded in this session since it was opened, and it isn't already ending.
     var canEnd: Bool { !ending && (session.linesAddedHere > 0 || session.recordedHere) }
@@ -272,7 +283,7 @@ final class AppModel: ObservableObject {
             // Still (or again) the open one: reopened fresh. The finished copy saves nothing more, and the new one has
             // heard nothing, so leaving it won't run the final pass again.
             if session === s {
-                session = Session.open(dir: s.dir, review: true) ?? Session.create()
+                session = Session.open(dir: s.dir, review: true) ?? Session.create(language: .preferred)
                 transcriber.resetSpeakers()
                 if recap { showRecapRequest += 1 }
             }
@@ -426,6 +437,7 @@ final class AppModel: ObservableObject {
             guard s === session, recorder.isOn else { return }   // stopped, or another session opened, meanwhile
             s.recordedHere = true
         }
+        useSessionLanguage()
         await transcriber.startMic()
     }
 
@@ -460,6 +472,7 @@ final class AppModel: ObservableObject {
         askHint = nil
         if !transcriberIsOn {
             askStartedMic = true   // only to hear the question: it isn't recorded while the recording is paused
+            useSessionLanguage()
             Task { await transcriber.startMic() }
         }
         session.beginAsk(flush: transcriber.flushPending)
@@ -557,11 +570,12 @@ final class AppModel: ObservableObject {
         stopReplay()
         stopListening()
         let lines = ReplayText.utterances(text)
+        useSessionLanguage()
         replayingTranscript = true
         replayTask = Task { [weak self] in
             for line in lines {
                 guard let self, !Task.isCancelled else { break }
-                self.session.addUtterance(line.text, source: .replay, speaker: line.speaker)
+                self.session.addUtterance(line.text, source: .replay, speaker: line.speaker, forceAsk: line.ask)
                 // Pace like real speech (~150 words per minute), sped up by replaySpeed.
                 let seconds = max(1.0, Double(line.text.wordCount) / 2.5) / max(self.replaySpeed, 0.25)
                 try? await Task.sleep(nanoseconds: UInt64(seconds * 1_000_000_000))
@@ -577,6 +591,7 @@ final class AppModel: ObservableObject {
         guard panel.runModal() == .OK, let url = panel.url else { return }
         stopReplay()
         recorder.stop()
+        useSessionLanguage()
         Task { await transcriber.replayAudio(url: url, speed: replaySpeed) }
     }
 

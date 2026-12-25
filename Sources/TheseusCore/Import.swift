@@ -132,7 +132,9 @@ final class ImportRunner: ObservableObject {
     static let uselessReplies = 5
 
     // Tests: another source of lines, and waits that take no time.
-    var source: (URL, @escaping @Sendable () async throws -> Void) -> AsyncThrowingStream<Recording.Event, Error> = { Recording.events(from: $0, hold: $1) }
+    var source: (URL, @escaping @Sendable () async throws -> Void) -> AsyncThrowingStream<Recording.Event, Error> = {
+        Recording.events(from: $0, language: .english, hold: $1)   // imports are in English for now
+    }
     var wait: (TimeInterval) async throws -> Void = { try await Task.sleep(for: .seconds($0)) }
 
     /// What a recording of this length usually takes, before anything about it is known.
@@ -147,7 +149,8 @@ final class ImportRunner: ObservableObject {
         guard FileManager.default.fileExists(atPath: audio.path) else { throw ImportProblem.missing(audio.path) }
         do { length = try seconds ?? Recording.seconds(of: audio) } catch { throw ImportProblem.unreadable(error.localizedDescription) }
         clock = ManualClock(start: date ?? Date())
-        session = Session.create(title: title ?? audio.deletingPathExtension().lastPathComponent, dir: dir, clock: clock, config: config, tickInterval: nil)
+        session = Session.create(title: title ?? audio.deletingPathExtension().lastPathComponent, dir: dir, clock: clock, config: config,
+                                 tickInterval: nil, language: .english)
         session.meta.importedFrom = audio.lastPathComponent
         state = ImportState(audio: audio.path, bytes: Self.bytes(audio), seconds: length)
         session.setProactivity(.quiet)

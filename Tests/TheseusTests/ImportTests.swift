@@ -122,6 +122,7 @@ final class ImportTests: ImportTestCase {
 
         // An ordinary session, on the day it was recorded.
         let s = try XCTUnwrap(Session.open(dir: out, tickInterval: nil))
+        XCTAssertEqual(s.language, .english)
         XCTAssertNil(s.lastError)
         XCTAssertEqual(s.lines.map(\.text), talk.map(\.text))
         XCTAssertEqual(s.lines[0].speaker, "Speaker 2")

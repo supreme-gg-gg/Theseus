@@ -40,31 +40,34 @@ struct CardsColumn: View {
                         }
                         .buttonStyle(.borderless)
                         .help("All cards and notes (\(session.cards.count + session.notes.count))")
-                        .popover(isPresented: $showHistory, arrowEdge: .bottom) { CardHistory(session: session) }
+                        .popover(isPresented: $showHistory, arrowEdge: .bottom) {
+                            CardHistory(session: session).environment(\.sessionLanguage, session.language)
+                        }
                     }
                 }
                 ScrollView {
                     VStack(spacing: Space.medium) {
-                        ForEach(session.pendingQuestions, id: \.self) { q in PendingCard(title: WorkStatus.answering.rawValue, text: q) }
-                        if let claim = session.checkingClaim { PendingCard(title: WorkStatus.researching.rawValue, text: claim) }
+                        ForEach(session.pendingQuestions, id: \.self) { q in PendingCard(title: session.language[.answering], text: q) }
+                        if let claim = session.checkingClaim { PendingCard(title: session.language[.researching], text: claim) }
                         ForEach(visible) { item in
                             Group {
                                 switch item {
                                 case .card(let card): CardView(card: card, session: session)
                                 case .note(let note):
-                                    ReasoningNoteView(note: note, name: session.displayName) { session.dismissNote(note.id) }
+                                    ReasoningNoteView(note: note, name: session.shownName) { session.dismissNote(note.id) }
                                 }
                             }
                                 .transition(.asymmetric(insertion: .move(edge: .top).combined(with: .opacity), removal: .opacity))
                         }
                         if visible.isEmpty && session.pendingQuestions.isEmpty && session.checkingClaim == nil && session.claims.isEmpty {
-                            EmptyCardsHint()
+                            EmptyCardsHint(wakePhrase: session.language.wakePhrase)
                         }
                         ClaimList(session: session)
                     }
                     .padding(Space.medium)
                     .animation(.unlessReduced(reduceMotion, .spring(duration: 0.35)), value: visible.map(\.id))
                 }
+                .environment(\.sessionLanguage, session.language)   // the cards, notes and claims; the header and Ask stay in English
                 Divider()
                 AskRow(session: session, transcriber: transcriber)
             }
@@ -82,6 +85,24 @@ struct CardFrequencyPicker: View {
         }
         .pickerStyle(.menu)
         .help("How much Theseus checks on its own. Quiet lists claims for you to check. Balanced checks up to 18 an hour and lists the rest. Eager checks nearly everything and points out gaps in reasoning. Direct questions always work.")
+    }
+}
+
+/// The language the session is held in: in the Session menu. It is chosen before the session starts, so it can't be
+/// changed once something was said or while listening. The choice is also the one for the next new session (Settings).
+struct LanguagePicker: View {
+    @ObservedObject var session: Session
+    var listening: Bool
+    @AppStorage(SessionLanguage.defaultsKey) private var preferred = SessionLanguage.english.id
+
+    var body: some View {
+        Picker("Language", selection: Binding(get: { session.lines.isEmpty ? SessionLanguage.saved(preferred) : session.language },
+                                              set: { preferred = $0.id; session.setLanguage($0) })) {
+            ForEach(SessionLanguage.tested) { Text($0.listName).tag($0) }
+        }
+        .pickerStyle(.menu)
+        .disabled(!session.lines.isEmpty || listening)
+        .help("The language this session is spoken in. Theseus transcribes it and writes its cards and map in it. It is chosen before the session starts.")
     }
 }
 
@@ -150,6 +171,7 @@ struct CardView: View {
     @State private var showSources: Bool?
     @State private var hovering = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.sessionLanguage) private var language
 
     private var sourcesOpen: Bool { showSources ?? startExpanded }
 
@@ -176,17 +198,17 @@ struct CardView: View {
             if let q = card.question, card.origin == .direct {
                 Text("“\(q)”").font(.callout).foregroundStyle(.secondary).lineLimit(3)
             }
-            Text(card.headline)
+            Text(language.shown(card.headline))
                 .font(.headline)
                 .fixedSize(horizontal: false, vertical: true)
             if !card.detail.isEmpty {
-                Text(card.detail)
+                Text(language.shown(card.detail))
                     .font(.subheadline)
                     .fixedSize(horizontal: false, vertical: true)
             }
             TrustLabel(card: card)
             HStack(alignment: .firstTextBaseline, spacing: Space.small) {
-                if let about = card.reLine {
+                if let about = card.reLine(in: language) {
                     Text(about).font(.caption).foregroundStyle(.secondary).lineLimit(2)
                 }
                 Spacer(minLength: 0)
@@ -194,7 +216,7 @@ struct CardView: View {
                     Button {
                         withAnimation(.unlessReduced(reduceMotion, .easeInOut(duration: 0.18))) { showSources = !sourcesOpen }
                     } label: {
-                        Label("\(card.sources.count) source\(card.sources.count == 1 ? "" : "s")",
+                        Label(language.count(card.sources.count, .source, .sources),
                               systemImage: sourcesOpen ? "chevron.down" : "chevron.right")
                             .labelStyle(.titleAndIcon)
                     }
@@ -231,7 +253,7 @@ struct CardView: View {
             }
             Button("Copy") {
                 NSPasteboard.general.clearContents()
-                NSPasteboard.general.setString(card.plainText, forType: .string)
+                NSPasteboard.general.setString(card.plainText(in: language), forType: .string)
             }
         }
         .onHover { hovering = $0 }
@@ -240,16 +262,18 @@ struct CardView: View {
 
 private extension Card {
     /// What Copy puts on the clipboard.
-    var plainText: String {
-        ([kicker, headline, detail] + sources.map { "\($0.title): \($0.url)" }).filter { !$0.isEmpty }.joined(separator: "\n")
+    func plainText(in l: SessionLanguage) -> String {
+        ([kicker(in: l), l.shown(headline), l.shown(detail)] + sources.map { "\($0.title): \($0.url)" }).filter { !$0.isEmpty }.joined(separator: "\n")
     }
 }
 
 struct EmptyCardsHint: View {
+    /// "Hey Theseus" is heard in this session's language (English only).
+    var wakePhrase = true
     var body: some View {
         VStack(alignment: .leading, spacing: Space.small) {
             Text("No cards yet").font(.headline)
-            Text("Theseus checks claims and numbers as you talk. To ask directly, hold ⌃⌥Space while you speak, say “Hey Theseus, …”, or type below.")
+            Text("Theseus checks claims and numbers as you talk. To ask directly, hold ⌃⌥Space while you speak\(wakePhrase ? ", say “Hey Theseus, …”," : "") or type below.")
                 .font(.callout).foregroundStyle(.secondary)
         }
         .padding(Space.small)
@@ -270,7 +294,7 @@ struct CardHistory: View {
                                 Button("Show") { session.restore(card.id) }.controlSize(.small)
                             }
                         case .note(let note):
-                            ReasoningNoteView(note: note, name: session.displayName,
+                            ReasoningNoteView(note: note, name: session.shownName,
                                               dismiss: note.dismissed ? nil : { session.dismissNote(note.id) })
                             if note.dismissed {
                                 Button("Show") { session.restoreNote(note.id) }.controlSize(.small)

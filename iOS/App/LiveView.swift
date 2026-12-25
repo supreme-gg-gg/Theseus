@@ -22,6 +22,7 @@ struct LiveView: View {
                     topicsSection
                 }
                 .padding(Space.large)
+                .environment(\.sessionLanguage, session.language)   // the topic, cards and topic list; the bars stay in English
             } }
             .background(Color(.systemGroupedBackground))
             .scrollEdgeEffectStyle(.hard, for: .bottom)   // cards scroll under Ask without showing through its words
@@ -29,8 +30,10 @@ struct LiveView: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { toolbar }
         }
-        .sheet(item: $openCard) { CardDetailView(card: $0) { session.dismiss($0) } }
-        .sheet(item: $openTopic) { TopicOutlineView(map: session.map, topic: $0, flagged: flagged) }
+        .sheet(item: $openCard) { CardDetailView(card: $0) { session.dismiss($0) }.environment(\.sessionLanguage, session.language) }
+        .sheet(item: $openTopic) {
+            TopicOutlineView(map: session.map, topic: $0, flagged: flagged).environment(\.sessionLanguage, session.language)
+        }
         .sheet(isPresented: $typing) { TypeQuestionView(session: session) }
         .overlay {
             if app.ending {
@@ -88,15 +91,15 @@ struct LiveView: View {
             // With claims to check and no cards yet, the list has its own heading.
             if !noCards || session.claims.isEmpty {
                 HStack {
-                    SectionLabel(text: "Cards")
+                    SectionLabel(text: session.language[.cards])
                     Spacer()
                     ClaimCountButton(session: session, scroll: scroll)
                         .font(.subheadline)
                         .padding(.vertical, -Space.medium)   // a finger-sized target without a taller heading
                 }
             }
-            ForEach(session.pendingQuestions, id: \.self) { q in PendingCard(title: WorkStatus.answering.rawValue, text: q) }
-            if let claim = session.checkingClaim { PendingCard(title: WorkStatus.researching.rawValue, text: claim) }
+            ForEach(session.pendingQuestions, id: \.self) { q in PendingCard(title: session.language[.answering], text: q) }
+            if let claim = session.checkingClaim { PendingCard(title: session.language[.researching], text: claim) }
             if noCards && session.claims.isEmpty {
                 VStack(alignment: .leading, spacing: Space.small) {
                     Text(emptyHint)
@@ -116,7 +119,7 @@ struct LiveView: View {
                                 Button { session.dismiss(card.id) } label: { Label("Hide", systemImage: "eye.slash") }
                             }
                     case .note(let note):
-                        ReasoningNoteView(note: note, name: session.displayName) { session.dismissNote(note.id) }
+                        ReasoningNoteView(note: note, name: session.shownName) { session.dismissNote(note.id) }
                     }
                 }
                     .transition(.move(edge: .top).combined(with: .opacity))
@@ -134,7 +137,7 @@ struct LiveView: View {
         let topics = showAllTopics ? all : Array(all.prefix(Self.topicsShown))
         if !all.isEmpty {
             VStack(alignment: .leading, spacing: Space.medium) {
-                SectionLabel(text: "Earlier Topics")
+                SectionLabel(text: session.language[.earlierTopicsHeading])
                 VStack(spacing: 0) {
                     ForEach(topics) { t in
                         Button { openTopic = t } label: { TopicRow(map: session.map, topic: t) }
@@ -145,7 +148,7 @@ struct LiveView: View {
                 .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: Corner.card, style: .continuous))
                 if all.count > Self.topicsShown {
                     Button { showAllTopics.toggle() } label: {
-                        Text(showAllTopics ? "Show Fewer" : "Show All \(all.count)")
+                        Text(showAllTopics ? session.language[.showFewer] : session.language.text(.showAll, all.count))
                             .font(.footnote.weight(.medium))
                             .frame(minHeight: 44)
                             .contentShape(Rectangle())
@@ -209,14 +212,15 @@ struct CurrentTopicPanel: View {
     var lines: Int
     var flagged: Set<String> = []
     var openAll: (MapNode) -> Void
+    @Environment(\.sessionLanguage) private var language
     /// Enough to follow the topic without pushing the cards down the screen.
     static let pointsShown = 4
 
     var body: some View {
         VStack(alignment: .leading, spacing: Space.small) {
-            Text("Now").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
+            Text(language[.currentTopic]).font(.caption.weight(.semibold)).foregroundStyle(.secondary)
             if let id = map.activeTopic, let t = map.node(id) {
-                Text(t.label).font(.title3.weight(.semibold))
+                Text(language.shown(t.label)).font(.title3.weight(.semibold))
                 let points = map.points(in: id)
                 if !t.summary.isEmpty {
                     Text(t.summary).font(.subheadline).foregroundStyle(.secondary).lineLimit(points.isEmpty ? 3 : 1)
@@ -227,7 +231,7 @@ struct CurrentTopicPanel: View {
                     }
                     .padding(.top, 2)
                     Button { openAll(t) } label: {
-                        Text(points.count > Self.pointsShown ? "Show All \(points.count) Points" : "Show All Points")
+                        Text(points.count > Self.pointsShown ? language.text(.showAllPointsCount, points.count) : language[.showAllPoints])
                             .font(.footnote.weight(.medium))
                             .frame(minHeight: 44)
                             .contentShape(Rectangle())
@@ -236,7 +240,7 @@ struct CurrentTopicPanel: View {
                     .buttonStyle(.borderless)
                 }
             } else {
-                Text(lines == 0 ? "Waiting for the conversation…" : "Finding the topic…")
+                Text(language[lines == 0 ? .waitingForTalk : .findingTopic])
                     .font(.subheadline)
                     .foregroundStyle(.secondary)
             }
@@ -262,6 +266,7 @@ struct PointRow: View {
     var compact = false
     /// There is a reasoning note about this point.
     var flagged = false
+    @Environment(\.sessionLanguage) private var language
 
     var body: some View {
         HStack(alignment: .firstTextBaseline, spacing: Space.small) {
@@ -281,12 +286,12 @@ struct PointRow: View {
     /// What VoiceOver says for the symbol.
     private var kind: String {
         switch node.type {
-        case .pro: return "For"
-        case .con: return "Against"
-        case .evidence: return "Evidence"
-        case .question: return "Question"
-        case .gap: return "Not raised yet"
-        default: return "Point"
+        case .pro: return language[.forSide]
+        case .con: return language[.against]
+        case .evidence: return language[.evidence]
+        case .question: return language[.question]
+        case .gap: return language[.notRaisedYet]
+        default: return language[.point]
         }
     }
 
@@ -311,12 +316,13 @@ struct PointRow: View {
 struct TopicRow: View {
     var map: ArgumentMap
     var topic: MapNode
+    @Environment(\.sessionLanguage) private var language
 
     var body: some View {
         HStack(alignment: .firstTextBaseline, spacing: Space.medium) {
             Image(systemName: statusSymbol).foregroundStyle(statusColor).font(.subheadline).frame(width: 18).accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 2) {
-                Text(topic.label).font(.subheadline.weight(.medium)).foregroundStyle(.primary)
+                Text(language.shown(topic.label)).font(.subheadline.weight(.medium)).foregroundStyle(.primary)
                 Text(subtitle).font(.caption).foregroundStyle(.secondary).lineLimit(2)
             }
             Spacer(minLength: 0)
@@ -330,8 +336,8 @@ struct TopicRow: View {
     private var status: ClaimStatus? { ClaimStatus(map.topicStatus(topic.id)) }
 
     private var statusWord: String {
-        if topic.drift == .tangent { return "Tangent" }
-        return status?.title ?? "Discussed"
+        if topic.drift == .tangent { return language[.tangent] }
+        return status?.title(in: language) ?? language[.discussed]
     }
 
     private var statusSymbol: String {
@@ -347,7 +353,7 @@ struct TopicRow: View {
     private var subtitle: String {
         var parts = [statusWord]
         let gaps = map.subtree(topic.id).filter { map.node($0)?.type == .gap }.count
-        if gaps > 0 { parts.append(gaps == 1 ? "1 gap" : "\(gaps) gaps") }
+        if gaps > 0 { parts.append(language.count(gaps, .gap, .gaps)) }
         if !topic.summary.isEmpty { parts.append(topic.summary) }
         return parts.joined(separator: " · ")
     }
@@ -359,20 +365,21 @@ struct TopicOutlineView: View {
     var topic: MapNode
     var flagged: Set<String> = []
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.sessionLanguage) private var language
 
     var body: some View {
         NavigationStack {
             List {
                 if !topic.summary.isEmpty { Section { Text(topic.summary) } }
-                Section("Points") {
+                Section(language[.points]) {
                     let rows = flatten(topic.id, depth: 0)
-                    if rows.isEmpty { Text("No points yet.").foregroundStyle(.secondary) }
+                    if rows.isEmpty { Text(language[.noPointsYet]).foregroundStyle(.secondary) }
                     ForEach(rows, id: \.node.id) { row in
                         PointRow(node: row.node, flagged: flagged.contains(row.node.id)).padding(.leading, CGFloat(row.depth) * 16)
                     }
                 }
             }
-            .navigationTitle(topic.label)
+            .navigationTitle(language.shown(topic.label))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
         }

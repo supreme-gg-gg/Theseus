@@ -6,8 +6,9 @@ import SwiftUI
 /// The header line: "Fact check · Supported". The colour is on the symbol; the words stay readable.
 struct CardKicker: View {
     let card: Card
+    @Environment(\.sessionLanguage) private var language
     var body: some View {
-        Label { Text(card.kicker).foregroundStyle(.secondary) } icon: {
+        Label { Text(card.kicker(in: language)).foregroundStyle(.secondary) } icon: {
             Image(systemName: card.symbol).foregroundStyle(card.verdict.color)
         }
         .labelStyle(.symbolAndText)
@@ -19,14 +20,16 @@ struct CardKicker: View {
 /// Nothing on other cards.
 struct TrustLabel: View {
     let card: Card
+    @Environment(\.sessionLanguage) private var language
     var body: some View {
+        // Low confidence: only answers to questions can be. Without a search: it was general knowledge.
         if card.unsearched == true {
-            Label(Card.unsearchedNote, systemImage: "text.book.closed")
+            Label(language[.noWebSearch], systemImage: "text.book.closed")
                 .labelStyle(.symbolAndText)
                 .font(.caption)
                 .foregroundStyle(.secondary)
         } else if card.confidence == .low {
-            Label { Text(Card.unverifiedNote) } icon: {
+            Label { Text(language[.couldntVerify]) } icon: {
                 Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.orange)
             }
             .labelStyle(.symbolAndText)
@@ -48,8 +51,9 @@ struct ErrorLabel: View {
 /// Where a claim stands: a coloured symbol and a plain word.
 struct StatusLabel: View {
     let status: ClaimStatus
+    @Environment(\.sessionLanguage) private var language
     var body: some View {
-        Label { Text(status.title).foregroundStyle(.secondary) } icon: {
+        Label { Text(status.title(in: language)).foregroundStyle(.secondary) } icon: {
             Image(systemName: status.symbol).foregroundStyle(status.color)
         }
         .labelStyle(.symbolAndText)
@@ -59,9 +63,10 @@ struct StatusLabel: View {
 /// "Tangent" or "Off track" beside a topic's name; nothing when it is on track.
 struct DriftLabel: View {
     let drift: Drift
+    @Environment(\.sessionLanguage) private var language
     var body: some View {
         if drift != .onTrack {
-            Label { Text(drift == .tangent ? "Tangent" : "Off track").foregroundStyle(.secondary) } icon: {
+            Label { Text(language[drift == .tangent ? .tangent : .offTrack]).foregroundStyle(.secondary) } icon: {
                 Image(systemName: "arrow.triangle.branch").foregroundStyle(.orange)
             }
             .labelStyle(.symbolAndText)
