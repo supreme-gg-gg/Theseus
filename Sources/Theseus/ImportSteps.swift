@@ -9,6 +9,8 @@ extension TestLaunch {
     ///   `language:zh`: the sheet's language.
     /// - `list`, `hide-list`: the list of imports. `pause`, `resume`, `remove:N`, `retry:N`, `open:N`: its buttons, for the N-th.
     /// - `session:N`: a click on the N-th import's session in the sidebar.
+    /// - `project:NAME`: a click on that project in the sidebar. `put:N=NAME`: Add to Project, for the N-th import's session.
+    ///   `trash:N`: Move to Trash, for the same.
     /// - `listen:on|off`: the Listen button (pass `--input-file`, so the microphone isn't used). `new`: New Session.
     /// - `close-window`: its close button. `dock`: a click on the Dock icon. `quit`: Quit.
     /// - `offline:on|off`: Claude can't be reached. `notice`: a click on the last notification (test launches show none).
@@ -28,7 +30,8 @@ extension TestLaunch {
                 guard i.id == imports.current, let r = imports.runner else { return "\(i.title): \(i.state.rawValue)\(i.problem.map { " (\($0))" } ?? "")" }
                 return "\(i.title): \(r.status), \(r.stage.rawValue), \(Int(r.progress * 100))%, \(r.session.lines.count) lines, \(r.session.map.nodes.count) nodes"
             }
-            return (items.isEmpty ? "no imports" : items.joined(separator: "; ")) + " | open: \(app.session.summary.displayTitle), \(app.session.lines.count) lines\(app.isListening ? ", listening" : "")\(imports.keepsAwake ? ", keeps the Mac awake" : "")\(NSApp.windows.contains { $0.isVisible && $0.frame.width > 600 } ? "" : ", no window")"
+            let page = app.shownProject.map { p in " | page: \(p.name) with \(app.sessions(in: p).map(\.displayTitle).joined(separator: ", ")), indexed \(p.index.entries.count)" } ?? ""
+            return (items.isEmpty ? "no imports" : items.joined(separator: "; ")) + page + " | open: \(app.session.summary.displayTitle), \(app.session.lines.count) lines\(app.isListening ? ", listening" : "")\(imports.keepsAwake ? ", keeps the Mac awake" : "")\(NSApp.windows.contains { $0.isVisible && $0.frame.width > 600 } ? "" : ", no window")"
         }
         func item(_ n: String) -> ImportItem? { Int(n).flatMap { imports.items.indices.contains($0 - 1) ? imports.items[$0 - 1] : nil } }
         func reached(_ what: String, _ n: Int) -> Bool {
@@ -65,6 +68,11 @@ extension TestLaunch {
             case "retry": if let c = item(value) { imports.retry(c.id) }
             case "open": if let c = item(value) { app.openImport(c) }
             case "session": if let c = item(value), let d = imports.folder(of: c), let s = SessionSummary.load(dir: d) { app.open(s) }
+            case "project": if let p = app.projects.first(where: { $0.name == value }) { app.openProject = p.id } else { say("NO PROJECT \(value)") }
+            case "put":
+                let t = value.split(separator: "=", maxSplits: 1).map(String.init)
+                if t.count == 2, let c = item(t[0]), let d = imports.folder(of: c), let s = SessionSummary.load(dir: d) { app.put(s, in: app.projects.first { $0.name == t[1] }) }
+            case "trash": if let c = item(value), let d = imports.folder(of: c), let s = SessionSummary.load(dir: d) { app.trash(s) }
             case "listen": if app.isListening != (value == "on") { app.toggleListening() }
             case "new": app.newSession()
             case "close-window": NSApp.windows.first { !$0.isSheet && $0.frame.width > 600 }?.close()

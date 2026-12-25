@@ -31,6 +31,13 @@ struct ImportState: Codable {
     var finished = false
     /// Lines Claude declined to read, so their points are missing.
     var declined: [Int] = []
+
+    /// The lines up to `count` whose points aren't on the map: not read yet, or declined.
+    func unread(of count: Int) -> [Int] {
+        guard count > 0 else { return [] }
+        let done = Set(topicLines.flatMap { $0.value.prefix(read[$0.key] ?? 0) }).subtracting(declined)
+        return (1...count).filter { !done.contains($0) }
+    }
     var map = ArgumentMap()
     /// Seconds each step took, over every process that worked on it, and in all.
     var took: [String: Double] = [:]
@@ -221,7 +228,7 @@ final class ImportRunner: ObservableObject {
                 for try await _ in group {}   // the first that fails stops the others (`waitForAll` would let them go on)
             }
             state.finished = true
-            session.saveMeta()
+            session.importFinished(declined: state.declined)
             try save()
             status = .finished
             update()

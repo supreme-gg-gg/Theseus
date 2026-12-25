@@ -7,6 +7,7 @@ Everything the Mac and iPhone apps do, and how to use it. For a quick look, star
 - [Card levels](#card-levels)
 - [Language](#language)
 - [Using the Mac app](#using-the-mac-app)
+- [Projects](#projects)
 - [Import a recording](#import-a-recording)
 - [Podcast mode](#podcast-mode)
 - [Using the iPhone app](#using-the-iphone-app)
@@ -78,10 +79,41 @@ A session is held in one language: English, or Chinese (Mandarin), which is expe
 
 - **End (⇧⌘E):** Stops listening, tidies the map and shows the recap. Press it when you finish: quitting without it skips the final tidy. **Listen** continues the session later.
 - **Recap (⌘R):** One screen per session: the central question, each topic and the topics grouped under it with what was agreed, contested and open, and every checked claim. **Copy as Markdown** for notes.
-- **Past sessions:** The sidebar lists them by day. Search, click to reopen, right-click to rename or delete.
+- **Past sessions:** The sidebar lists them by day, under your [projects](#projects). Search, click to reopen, right-click to rename, add to a project or delete.
 - **Share:** In the recap, the Session menu, or by right-clicking a session: AirDrop the whole session to your iPhone or another Mac and continue it there.
 
-Sessions are stored in `~/Documents/Theseus Sessions/`. Relaunching within 30 minutes of the last line carries on the same session. Otherwise a new one starts, and pressing Listen on a past session continues it.
+Sessions are stored in `~/Documents/Theseus Sessions/`, and projects in `~/Documents/Theseus Projects/`. Relaunching within 30 minutes of the last line carries on the same session. Otherwise a new one starts, and pressing Listen on a past session continues it.
+
+## Projects
+
+*Mac only.* A project groups sessions that belong together: a podcast's episodes, or a group that meets every month. You can then ask about any of them, and see who said what and when. A session is in one project at most, and doesn't need one.
+
+![A project's page, with an answer that points to the episodes it comes from](images/mac-project.png)
+
+**Make one:** press **+** beside **Projects** in the sidebar, or File → **New Project…**. Turn on **This is a podcast** to have its sessions called episodes.
+
+**Put sessions in it**, any of these ways:
+
+- **Add Sessions…** on the project's page lists the sessions that aren't in a project yet.
+- Press **Listen** or **Record** on the project's page: the new session is in the project.
+- Drag a session onto the project in the sidebar, or right-click it → **Add to Project**.
+- Choose the project in the session's outline sheet.
+
+To take one out, right-click it → **Remove from** the project. Deleting a project moves the project and its answers to the Trash; its sessions stay in your list.
+
+**Ask about earlier sessions:**
+
+- **On the project's page:** type in **Ask About This Project** (**⌘K**). Answers come only from what was said in the project, without a web search, and stay on the page.
+- **During a session in the project:** ask as usual, such as "Hey Theseus, what did we say about rent caps in episode 2?".
+- **Without asking:** when someone says "last time you argued…", a card marked **From earlier** can show that moment. It counts as one of the 3 checks Balanced makes in 10 minutes, and never shows on **Off** or **Quiet**. Asking works on every level.
+
+Buttons such as **Ep 2 · 14:20** open that session at that line. While you're listening, a button shows what was said there first, because opening another session stops listening. Titles that start with "Episode 2" or "Ep 2" give the button its number; others show the date.
+
+Every quote on a card is checked against the transcript. When nothing is found the card says so, and says when part of a session couldn't be read, which happens when Claude declined a passage or there was no connection. Theseus looks through topics and main points, so it can miss a passing remark. An answer takes about 3 to 7 seconds and costs 1 to 4 cents.
+
+A project can hold sessions in different [languages](#language). During a session, answers are in that session's language; on the project's page, they are in the language you ask in. Quotes stay as they were said. Projects in Chinese are new and have only been checked without real conversations.
+
+When you name a speaker, the people of the project are offered.
 
 ## Import a recording
 
@@ -275,6 +307,7 @@ Each session is a folder in `~/Documents/Theseus Sessions/`. Its recording is in
 - **Card frequency:** Choose Off, Quiet or Balanced in Settings. **4 to Check** beside **Cards** takes you to the claims that haven't been checked.
 - **Past chats:** Home lists them by day, with search. Each opens on its recap, with Map, Cards and Transcript tabs; tap a speaker to rename them.
 - **Share, Continue:** **Share Session** sends the whole chat to your Mac with AirDrop. **Continue This Chat** picks up any saved chat, including one sent from the Mac.
+- **Projects:** They are on the Mac only. A card from a session in a project shows which earlier sessions it comes from, but can't open them.
 - **Interruptions:** A call or Siri pauses listening; it resumes by itself, or tap **Resume**.
 
 Chats are stored in the app's Documents folder (visible in the Files app).
@@ -282,6 +315,7 @@ Chats are stored in the app's Documents folder (visible in the Files app).
 ## Privacy
 
 - **Audio** is never sent to Claude. It isn't stored unless you turn on podcast mode on the Mac, which keeps recordings in the session's folder on that Mac. Sharing a session doesn't include them. Suggest Edits transcribes a recording on the Mac and sends only the transcript.
+- **Earlier sessions of a project:** a question about them sends Claude a list of the project's topics and main points, and then the lines that matter. Nothing is sent for a session that isn't in a project.
 - **The transcript** is sent to Claude with each request. Transcripts are saved as plain text files: on the iPhone they show in the Files app and go into device backups.
 - **Notifications:** on the iPhone, a card's text shows in a notification when another app is in front.
 
@@ -292,6 +326,7 @@ Theseus uses your own Claude API key. Checking a claim on Claude Opus 5.5 is mos
 - **Quiet:** about $0.30 an hour, plus about 7 cents for each claim you check.
 - **Balanced:** about $1.50 an hour, measured on a 54-minute debate, plus the claims you check yourself. An hour that uses every check it is allowed comes to about $1.75.
 - **Eager (Mac):** about $2 to $3 an hour in a talk full of claims.
+- **A question about a project:** about 1 to 4 cents.
 - **Suggest Edits (podcast mode):** about $0.20 for a 25-minute recording, each time you press it.
 - **iPhone:** about $0.30 to $0.80 for a 20-minute chat. Unprompted cards stop at $2.50 in one chat; Ask and **Check** still work.
 
@@ -299,6 +334,7 @@ Theseus uses your own Claude API key. Checking a claim on Claude Opus 5.5 is mos
 
 - **Speaker labels are approximate**, and speech recognition can mishear names and numbers.
 - **A verdict is the model's judgement.** Each card's links come from that card's own web search, but Theseus doesn't check that a page says what the card says. Open the sources for anything that matters.
+- **Projects remember topics, not every word.** A passing remark in an earlier session may not be found.
 - **English, and Chinese (Mandarin), which is experimental.** See [Language](#language) for what differs in Chinese.
 
 The full list is in the [design notes](design.md#known-limitations).

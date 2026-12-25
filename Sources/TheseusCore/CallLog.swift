@@ -87,3 +87,38 @@ enum CardDrop: String {
 enum MapDrop: String {
     case overLimit = "over the limit of new points", outsideTopic = "outside the topic", noLabel = "no usable label"
 }
+
+extension CallRecord {
+    /// Lines that never got onto a session's map, worked out from its call log: what Claude declined, and what was said
+    /// after the last step that worked. For a session that wasn't ended, or was saved before the map kept them.
+    static func unmappedLines(in dir: URL, count: Int) -> [Int] {
+        struct Call: Decodable {
+            var step: String, line: Int, outcome: String, error: String?
+            enum CodingKeys: String, CodingKey { case step = "theseus.step", line = "theseus.line", outcome = "theseus.outcome", error = "error.type" }
+        }
+        let text = (try? String(contentsOf: dir.appendingPathComponent("calls.jsonl"), encoding: .utf8)) ?? ""
+        var calls = text.split(separator: "\n").compactMap { try? JSONDecoder().decode(Call.self, from: Data($0.utf8)) }
+        var out: [Int] = [], routed: Int?, read = 0
+        // An import reads its topics side by side, and a stretch Claude declined again in smaller parts, so the order of
+        // its calls says nothing. Its own state does. What was said since is read from the log as always.
+        if let i = Files.readJSON(dir.appendingPathComponent(ImportState.file), as: ImportState.self) {
+            let imported = i.finished ? i.walked : count
+            out = i.unread(of: imported)
+            read = imported
+            calls.removeAll { $0.line <= imported }
+        }
+        for c in calls {
+            switch (c.step, c.error) {
+            case ("where", nil), ("map", nil): routed = c.line
+            case ("where", _), ("map", _): routed = routed ?? 0
+            case ("points", "refusal"):   // anything else that fails is read again later
+                if c.line > read { out += (read + 1)...c.line }
+                read = max(read, c.line)
+            case ("points", nil): read = max(read, c.line)
+            default: break
+            }
+        }
+        if let routed, routed < count { out += (routed + 1)...count }
+        return out.filter { $0 <= count }
+    }
+}

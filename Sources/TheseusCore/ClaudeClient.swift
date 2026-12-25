@@ -5,6 +5,8 @@ import Foundation
 /// tokens (triage), 1,820 (map step), 7,700 (merge) and 1,400 (tidy).
 enum ReplyLimit {
     static let triage = 2000, mapStep = 3000, points = 5000, merge = 16_000, tidy = 3000
+    /// Looking up earlier sessions of a project: which topics to open, and the answer from them.
+    static let recall = 2000, memory = 2000
 }
 
 /// Minimal Claude Messages API client over URLSession (there is no official Swift SDK).

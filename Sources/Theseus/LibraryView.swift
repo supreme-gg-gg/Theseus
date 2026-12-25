@@ -20,14 +20,18 @@ struct SessionSidebar: View {
     }
 
     var body: some View {
-        List(selection: Binding(get: { SessionSummary.canonicalPath(session.dir) }, set: { path in
-            if let path, let s = items.first(where: { $0.path == path }) { app.open(s) }
+        List(selection: Binding(get: { app.shownProject.map { Self.tag($0) } ?? SessionSummary.canonicalPath(session.dir) }, set: { tag in
+            if let p = app.projects.first(where: { Self.tag($0) == tag }) { app.openProject = p.id }
+            else if let tag, let s = items.first(where: { $0.path == tag }) { app.open(s) }
         })) {
+            projectSection
+            SidebarHeading("Sessions").padding(.top, Space.medium)
             ForEach(groups, id: \.0) { group in
                 Section(group.0) {
                     ForEach(group.1, id: \.path) { s in
-                        SessionRow(summary: s, isOpen: s.path == SessionSummary.canonicalPath(session.dir))
+                        SessionRow(summary: s, isOpen: s.path == SessionSummary.canonicalPath(session.dir), project: app.project(of: s)?.name)
                             .tag(s.path)
+                            .draggable(s.path)
                             .contextMenu {
                                 Button("Rename…") { newTitle = s.displayTitle; renaming = s }
                                 let isOpen = s.path == SessionSummary.canonicalPath(session.dir)
@@ -35,6 +39,7 @@ struct SessionSidebar: View {
                                     if isOpen { app.shareOpenSession() } else { app.share(s) }
                                 }
                                 .disabled(isOpen && app.ending || s.lines == 0)
+                                AddToProjectMenu(summary: s)
                                 if s.hasAudio {
                                     Button("Export Episode…") { app.exporting = EpisodeTarget(dir: URL(fileURLWithPath: s.path), title: s.displayTitle) }
                                         .disabled(isOpen && (app.ending || app.isListening))
@@ -50,9 +55,9 @@ struct SessionSidebar: View {
             }
         }
         .listStyle(.sidebar)
-        .searchable(text: $query, placement: .sidebar, prompt: "Search sessions")
+        .searchable(text: $query, placement: .sidebar, prompt: "Search")
         .overlay {
-            if items.isEmpty {
+            if items.isEmpty, shownProjects.isEmpty {
                 Text(query.isEmpty ? "No past sessions yet" : "No matches")
                     .font(.callout).foregroundStyle(.secondary)
             }
@@ -81,6 +86,39 @@ struct SessionSidebar: View {
         }
     }
 
+    // MARK: Projects
+
+    private static func tag(_ p: Project) -> String { "project:" + p.id }
+
+    private var shownProjects: [Project] {
+        let q = query.trimmingCharacters(in: .whitespaces)
+        return q.isEmpty ? app.projects : app.projects.filter { $0.name.localizedCaseInsensitiveContains(q) }
+    }
+
+    @ViewBuilder private var projectSection: some View {
+        if query.isEmpty || !shownProjects.isEmpty {
+            SidebarHeading("Projects") {
+                Button { app.projectSheet = .edit(nil) } label: { Label("New Project…", systemImage: "plus").labelStyle(.iconOnly) }
+                    .buttonStyle(.borderless)
+                    .help("New project: a podcast’s episodes, or a group’s conversations")
+            }
+            ForEach(shownProjects) { p in
+                Label(p.name, systemImage: "folder")
+                    .lineLimit(1)
+                    .badge(items(in: p))
+                    .tag(Self.tag(p))
+                    .contextMenu { ProjectCommands(project: p) }
+                    .dropDestination(for: String.self) { paths, _ in
+                        let dropped = app.library.filter { paths.contains($0.path) }
+                        app.put(dropped, in: p)
+                        return !dropped.isEmpty
+                    }
+            }
+        }
+    }
+
+    private func items(in p: Project) -> Int { app.sessions(in: p).count }
+
     /// Today / Yesterday / This Week / This Month / month names.
     private var groups: [(String, [SessionSummary])] {
         let cal = Calendar.current
@@ -102,9 +140,29 @@ struct SessionSidebar: View {
     }
 }
 
+/// "Projects" and "Sessions": above the date headings, and larger, so the two parts of the sidebar read apart.
+private struct SidebarHeading<Trailing: View>: View {
+    let title: String
+    @ViewBuilder let trailing: Trailing
+    init(_ title: String, @ViewBuilder trailing: () -> Trailing = { EmptyView() }) {
+        self.title = title
+        self.trailing = trailing()
+    }
+    var body: some View {
+        HStack {
+            Text(title).font(.headline).accessibilityAddTraits(.isHeader)
+            Spacer()
+            trailing
+        }
+        .selectionDisabled()
+    }
+}
+
 struct SessionRow: View {
     let summary: SessionSummary
     let isOpen: Bool
+    /// The name of the project it is in.
+    var project: String? = nil
 
     var body: some View {
         VStack(alignment: .leading, spacing: 3) {
@@ -116,6 +174,10 @@ struct SessionRow: View {
                 if let n = summary.notes { Text("· \(n) note\(n == 1 ? "" : "s")") }
             }
             .font(.caption).foregroundStyle(.secondary)
+            if let project {
+                Label(project, systemImage: "folder").labelStyle(.symbolAndText)
+                    .font(.caption).foregroundStyle(.secondary).lineLimit(1)
+            }
             if !summary.topics.isEmpty {
                 Text(summary.topics.prefix(4).joined(separator: " · "))
                     .font(.caption).foregroundStyle(.tertiary).lineLimit(1)

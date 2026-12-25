@@ -43,6 +43,7 @@ struct TheseusApp: App {
                     .keyboardShortcut("i", modifiers: [.command, .shift])
                 Button("Show Imports") { app.showsImports = true }
                     .disabled(app.imports.items.isEmpty)
+                Button("New Project…") { app.projectSheet = .edit(nil) }
                 Menu("Open Recent Session") {
                     ForEach(app.library.prefix(15)) { s in
                         Button(s.displayTitle) { app.open(s) }
@@ -59,30 +60,34 @@ struct TheseusApp: App {
                 Divider()
             }
             CommandMenu("Session") {
+                // Both are about the session on screen, so not while a project's page is there instead.
                 Button("Recap") { app.showRecapRequest += 1 }
                     .keyboardShortcut("r", modifiers: [.command])
+                    .disabled(app.shownProject != nil)
                 Button("Outline…") { app.showOutlineRequest += 1 }
                     .keyboardShortcut("o", modifiers: [.command, .option])
+                    .disabled(app.shownProject != nil)
+                if app.shownProject == nil, !app.session.lines.isEmpty { AddToProjectMenu(summary: app.session.summary).environmentObject(app) }
                 Divider()
                 Button(app.listenCommand) { app.toggleListening() }
                     .keyboardShortcut("l", modifiers: [.command])
-                    .disabled(app.importingOpenSession)
+                    .disabled(app.importOnScreen)
                 Button("End Session") { app.end() }
                     .keyboardShortcut("e", modifiers: [.command, .shift])
                     .disabled(!app.canEnd)
                 Button(app.needsEndToShare ? "End and Share…" : "Share Session…") { app.shareOpenSession() }
-                    .disabled(app.ending || app.session.lines.isEmpty || app.importingOpenSession)
+                    .disabled(app.ending || app.session.lines.isEmpty || app.shownProject != nil || app.importingOpenSession)
                 // Nothing about podcasts shows unless podcast mode is on or this session was recorded.
                 if podcastMode || app.hasEpisode {
                     Button("Export Episode…") { app.exportEpisode() }
-                        .disabled(app.ending || app.isListening || !app.hasEpisode)
+                        .disabled(app.ending || app.isListening || !app.hasEpisode || app.shownProject != nil)
                 }
                 Divider()
                 CardFrequencyPicker(session: app.session)
                 LanguagePicker(session: app.session, listening: app.isListening)
-                Button("Ask Theseus…") { app.focusAskRequest += 1 }
+                Button(app.shownProject == nil ? "Ask Theseus…" : "Ask About This Project…") { app.focusAskRequest += 1 }
                     .keyboardShortcut("k", modifiers: [.command])
-                    .disabled(app.importingOpenSession)
+                    .disabled(app.importOnScreen)
                 // The global hotkey takes this shortcut first; the menu shows it.
                 // Asking out loud needs the keys held while speaking, so choosing it from the menu shows how.
                 Button("Ask Out Loud (Hold)") { app.showAskHint() }
@@ -189,6 +194,19 @@ final class AppModel: ObservableObject {
     /// Past sessions, newest first (the sidebar).
     @Published private(set) var library: [SessionSummary] = []
 
+    /// By name (the sidebar).
+    @Published private(set) var projects: [Project] = []
+    /// The id of the project whose page is shown instead of the open session. The session stays open behind it.
+    @Published var openProject: String?
+    @Published var projectSheet: ProjectSheet?
+    @Published var deletingProject: Project?
+    /// A place in the open session's transcript to go to.
+    @Published var jump: TranscriptJump?
+    /// Listening has hidden the transcript, which comes back on pause. Kept here: the session's view goes away while a
+    /// project's page is shown.
+    var transcriptHiddenForFocus = false
+    var answerStores: [String: ProjectAnswers] = [:]
+
     init() {
         // `--env-file <path>`: take the API key from a .env file and never read the Keychain. Dev builds
         // are re-signed on every build, so a Keychain read would ask for permission each time.
@@ -233,7 +251,7 @@ final class AppModel: ObservableObject {
         }, released: { [weak self] in
             MainActor.assumeIsolated { self?.askReleased() }
         })
-        library = SessionSummary.all(in: Session.root)
+        refreshLibrary()
         // Re-publish transcriber changes so menu titles etc. stay current.
         transcriber.objectWillChange.sink { [weak self] _ in self?.objectWillChange.send() }.store(in: &cancellables)
         // Only when recording starts, stops or fails; the running time is the status line's own.
@@ -289,7 +307,10 @@ final class AppModel: ObservableObject {
 
     // MARK: Sessions
 
-    func newSession() { switchTo(Session.create(language: .preferred)) }
+    func newSession() {
+        openProject = nil
+        switchTo(Session.create(language: .preferred))
+    }
 
     /// End: something was heard or recorded in this session since it was opened, and it isn't already ending.
     var canEnd: Bool { !ending && (session.linesAddedHere > 0 || session.recordedHere) }
@@ -298,6 +319,7 @@ final class AppModel: ObservableObject {
     /// then show the recap. The session stays open as it ended; Listen continues it, like any past session.
     func end() {
         guard canEnd else { return }
+        openProject = nil   // the recap opens over the session
         recorder.stop()
         if isListening { transcriber.flushPending() }
         stopReplay()
@@ -311,6 +333,7 @@ final class AppModel: ObservableObject {
         Task {
             await s.finish()
             finishing.removeAll { $0 === s }
+            Project.refresh(sessionAt: s.dir)
             // Still (or again) the open one: reopened fresh. The finished copy saves nothing more, and the new one has
             // heard nothing, so leaving it won't run the final pass again.
             if session === s {
@@ -325,6 +348,8 @@ final class AppModel: ObservableObject {
     /// Replaces the open session: stops listening and replay, and starts speaker labels afresh.
     /// A session left without End that heard anything is finished in the background, as End does.
     private func switchTo(_ next: Session) {
+        openProject = nil
+        jump = nil
         stopReplay()
         stopListening()
         transcriber.resetSpeakers()
@@ -351,14 +376,21 @@ final class AppModel: ObservableObject {
         transcriber.resetSpeakers()
     }
 
-    func refreshLibrary() { library = SessionSummary.all(in: Session.root) }
+    func refreshLibrary() {
+        library = SessionSummary.all(in: Session.root)
+        projects = Project.all()
+    }
 
     /// Open a past session from the library. It opens as it ended (every card shown); listening adds to it.
-    func open(_ s: SessionSummary) {
+    /// `recap`: an import opened for the first time shows its recap; not when a line of its transcript was asked for.
+    func open(_ s: SessionSummary, recap: Bool = true) {
+        let onPage = shownProject != nil
+        openProject = nil
         // An import opened for the first time since it was finished shows its recap.
-        let ready = imports.opened(s.path)
+        let ready = imports.opened(s.path) && recap
         guard s.path != SessionSummary.canonicalPath(session.dir) else {
-            if ready { showRecapRequest += 1 }
+            // Behind a project's page the session has no view yet: it shows the recap when it appears.
+            if ready { if onPage { recapOnOpen = true } else { showRecapRequest += 1 } }
             return
         }
         if let going = imports.session(at: s.path) {
@@ -383,7 +415,16 @@ final class AppModel: ObservableObject {
             meta.title = t
             Files.writeJSON(meta, to: URL(fileURLWithPath: s.path).appendingPathComponent("meta.json"))
         }
+        Project.refresh(sessionAt: URL(fileURLWithPath: s.path))
         refreshLibrary()
+    }
+
+    /// A session is about to go to the Trash. If it is the open one, a new one takes its place; a project's page stays.
+    func leave(_ dir: URL) {
+        guard SessionSummary.canonicalPath(dir) == SessionSummary.canonicalPath(session.dir) else { return }
+        let page = openProject
+        newSession()
+        openProject = page
     }
 
     /// Moves the session folder to the Trash (recoverable). The open session is replaced by a new one first.
@@ -393,8 +434,9 @@ final class AppModel: ObservableObject {
             if item.state != .finished { return }   // that cancels it, which moves it to the Trash
         }
         let url = URL(fileURLWithPath: s.path)
-        if s.path == SessionSummary.canonicalPath(session.dir) { newSession() }
+        leave(url)
         try? FileManager.default.trashItem(at: url, resultingItemURL: nil)
+        project(of: s)?.forget(session: s.id)
         refreshLibrary()
     }
 
@@ -443,6 +485,7 @@ final class AppModel: ObservableObject {
                 return
             }
             let got = try file.install()
+            Project.refresh(sessionAt: got.dir)
             refreshLibrary()
             let title = SessionSummary.load(dir: got.dir)?.displayTitle ?? file.meta.title
             if busy {
@@ -450,6 +493,7 @@ final class AppModel: ObservableObject {
                 return
             }
             guard let next = Session.open(dir: got.dir, review: true) else { throw SessionFile.Problem.damaged }
+            openProject = nil
             switchTo(next)
             if got.outcome == .separate { notice = Self.separateNotice(title) }
         } catch {
@@ -483,7 +527,16 @@ final class AppModel: ObservableObject {
     // MARK: Listening
 
     func toggleListening() {
-        if isListening { stopListening() } else { Task { await startListening() } }
+        if isListening { return stopListening() }
+        // On a project's page, Listen starts its next session.
+        if let p = shownProject {
+            // An empty session behind the page may have been prepared for this: opening another would throw its outline away.
+            // One that is an import with no lines yet isn't free.
+            if session.lines.isEmpty, !importingOpenSession, !session.recordedHere, !EpisodeAudio.exists(in: session.dir), !session.winding, !session.abandoned,
+               session.meta.project == nil || session.meta.project == p.id { openProject = nil } else { newSession() }
+            Project.put(sessionAt: session.dir, in: p.id)
+        }
+        Task { await startListening() }
     }
 
     /// Listen, or Record in podcast mode. The recording comes first and doesn't wait for speech recognition.
@@ -533,6 +586,7 @@ final class AppModel: ObservableObject {
         guard !ending, !importingOpenSession, !session.askHeld else { return }   // ignore key repeat
         askHintTask?.cancel()
         askHint = nil
+        openProject = nil   // what is heard and the answer show in the session
         if !transcriberIsOn {
             askStartedMic = true   // only to hear the question: it isn't recorded while the recording is paused
             useSessionLanguage()
@@ -703,7 +757,7 @@ final class AppModel: ObservableObject {
     }
 
     private func snap(_ dir: URL) {
-        let windows = NSApp.windows.filter { $0.isVisible && $0.contentView != nil && $0.frame.width > 400 }
+        let windows = NSApp.windows.filter { $0.isVisible && $0.contentView != nil && ($0.frame.width > 400 || $0.className.contains("Popover")) }
         guard let main = windows.first(where: { !$0.isSheet && $0.frame.width > 600 }) else { return }
         n += 1
         save(main, to: dir.appendingPathComponent(String(format: "f%05d.png", n)))

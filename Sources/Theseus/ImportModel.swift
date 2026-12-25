@@ -16,11 +16,13 @@ extension AppModel {
         imports.onEnd = { [weak self] s, finished in
             guard let self else { return }
             if finished, session === s, let fresh = Session.open(dir: s.dir, review: true) { replaceSession(with: fresh) }
+            Project.refresh(sessionAt: s.dir)   // it may have been put in one meanwhile
             refreshLibrary()
         }
         imports.onTrash = { [weak self] dir in
             guard let self else { return }
-            if SessionSummary.canonicalPath(session.dir) == SessionSummary.canonicalPath(dir) { newSession() }
+            if let s = SessionSummary.load(dir: dir) { project(of: s)?.forget(session: s.id) }
+            leave(dir)
             Task { self.refreshLibrary() }   // once it is gone
         }
         imports.onAllDone = { ready, stopped in ImportNotice.shared.tell(ready, stopped) }
@@ -37,6 +39,8 @@ extension AppModel {
 
     /// The open session is an import that isn't finished: nothing may be recorded into it or asked in it.
     var importingOpenSession: Bool { imports.isUnfinished(SessionSummary.canonicalPath(session.dir)) }
+    /// And it is what is on screen. On a project's page, Listen starts another session and Ask is about the project.
+    var importOnScreen: Bool { shownProject == nil && importingOpenSession }
 
     // MARK: Adding
 

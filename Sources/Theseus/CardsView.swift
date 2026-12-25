@@ -168,10 +168,13 @@ struct AskRow: View {
 
 struct CardView: View {
     let card: Card
-    @ObservedObject var session: Session
+    /// To pin and hide the card; nil for an answer on a project's page.
+    let session: Session?
     var startExpanded = false
     /// Shown inside another panel (map inspector, history): no pin or dismiss.
     var inline = false
+    /// Takes the card away for good (a project's page).
+    var remove: (() -> Void)? = nil
     @State private var showSources: Bool?
     @State private var hovering = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -187,13 +190,18 @@ struct CardView: View {
                 Spacer(minLength: 0)
                 if !inline {
                     // Always there, so hovering doesn't shift the line; also in the context menu.
-                    Button { session.setPinned(card.id, !card.pinned) } label: {
+                    Button { session?.setPinned(card.id, !card.pinned) } label: {
                         Label(card.pinned ? "Unpin" : "Pin", systemImage: card.pinned ? "pin.fill" : "pin").labelStyle(.iconOnly)
                     }
                     .help(card.pinned ? "Unpin" : "Pin: keep on screen")
                     .opacity(hovering || card.pinned ? 1 : 0)
-                    Button { session.dismiss(card.id) } label: { Label("Hide", systemImage: "eye.slash").labelStyle(.iconOnly) }
+                    Button { session?.dismiss(card.id) } label: { Label("Hide", systemImage: "eye.slash").labelStyle(.iconOnly) }
                         .help("Hide (it stays under All Cards)")
+                        .opacity(hovering ? 1 : 0)
+                }
+                if let remove {
+                    Button(action: remove) { Label("Remove…", systemImage: "trash").labelStyle(.iconOnly) }
+                        .help("Remove this answer")
                         .opacity(hovering ? 1 : 0)
                 }
             }
@@ -211,6 +219,7 @@ struct CardView: View {
                     .fixedSize(horizontal: false, vertical: true)
             }
             TrustLabel(card: card)
+            if let moments = card.moments, !moments.isEmpty { MomentButtons(moments: moments) }
             HStack(alignment: .firstTextBaseline, spacing: Space.small) {
                 if let about = card.reLine(in: language) {
                     Text(about).font(.caption).foregroundStyle(.secondary).lineLimit(2)
@@ -251,13 +260,17 @@ struct CardView: View {
         .cardFrame(card)
         .contextMenu {
             if !inline {
-                Button(card.pinned ? "Unpin" : "Pin") { session.setPinned(card.id, !card.pinned) }
-                Button("Hide") { session.dismiss(card.id) }
+                Button(card.pinned ? "Unpin" : "Pin") { session?.setPinned(card.id, !card.pinned) }
+                Button("Hide") { session?.dismiss(card.id) }
                 Divider()
             }
             Button("Copy") {
                 NSPasteboard.general.clearContents()
                 NSPasteboard.general.setString(card.plainText(in: language), forType: .string)
+            }
+            if let remove {
+                Divider()
+                Button("Remove…", role: .destructive, action: remove)
             }
         }
         .onHover { hovering = $0 }
@@ -267,7 +280,7 @@ struct CardView: View {
 private extension Card {
     /// What Copy puts on the clipboard.
     func plainText(in l: SessionLanguage) -> String {
-        ([kicker(in: l), l.shown(headline), l.shown(detail)] + sources.map { "\($0.title): \($0.url)" }).filter { !$0.isEmpty }.joined(separator: "\n")
+        ([kicker(in: l), l.shown(headline), l.shown(detail)] + (moments ?? []).map { "\($0.label(in: l)): “\($0.quote)”" } + sources.map { "\($0.title): \($0.url)" }).filter { !$0.isEmpty }.joined(separator: "\n")
     }
 }
 

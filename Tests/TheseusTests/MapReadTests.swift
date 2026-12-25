@@ -182,5 +182,10 @@ final class MapReadTests: SessionTestCase {
         await talk(s, "Tax")
         XCTAssertEqual(Array(claude.calls[n...]), [.whereNow, .points, .merge])
         XCTAssertEqual(s.mapState, .error)
+        // What was declined is kept with the map, and still is after the session is opened again.
+        await s.finish()
+        let saved = try XCTUnwrap(Files.readJSON(dir.appendingPathComponent("map.json"), as: ArgumentMap.self)?.unread)
+        XCTAssertTrue(saved.contains(6), "\(saved)")
+        XCTAssertFalse(saved.contains(1), "\(saved)")
     }
 }

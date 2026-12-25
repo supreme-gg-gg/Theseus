@@ -72,7 +72,16 @@ extension Prompts {
         ] as [String: Any],
     ]
 
-    static func triageSchema(listing: Bool) -> [String: Any] { listing ? listingTriageSchema : plainTriageSchema }
+    /// `earlier`: also ask whether someone referred to an earlier session of the project.
+    static func triageSchema(listing: Bool, earlier: Bool = false) -> [String: Any] {
+        var s = listing ? listingTriageSchema : plainTriageSchema
+        guard earlier else { return s }
+        var props = s["properties"] as? [String: Any] ?? [:]
+        props["earlier"] = ["type": "string"]
+        s["properties"] = props
+        s["required"] = (s["required"] as? [String] ?? []) + ["earlier"]
+        return s
+    }
 
     private static let plainTriageSchema: [String: Any] = [
         "type": "object",
@@ -355,7 +364,8 @@ extension Prompts {
         """
     }
 
-    static func directTask(question: String, cards: [Card], map: ArgumentMap) -> String {
+    /// `earlier`: what earlier sessions of the project have on it (`earlierForQuestion`).
+    static func directTask(question: String, cards: [Card], map: ArgumentMap, earlier: String = "") -> String {
         """
         <cards_already_shown>
         \(cardsAlreadyShown(cards))
@@ -364,7 +374,7 @@ extension Prompts {
         <argument_map>
         \(map.compactOutline)
         </argument_map>
-
+        \(earlier.isEmpty ? "" : "\n\(earlier)\n")
         A participant asked you directly: "\(question)"
 
         Answer it with exactly ONE card. Use kind "answer" unless another kind fits clearly better. If the question refers to something just said ("that", "what she said"), resolve it from the latest transcript lines.

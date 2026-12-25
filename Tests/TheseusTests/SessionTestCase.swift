@@ -5,7 +5,7 @@ import XCTest
 /// A stand-in for the Claude API: canned replies and errors, so the loop from new lines to a card, an answer or a
 /// map step runs for free, including when a call fails.
 final class StandInClaude {
-    enum Call: String { case triage, check, ask, map, whereNow, points, merge, tidy, refresh, note }
+    enum Call: String { case triage, check, ask, map, whereNow, points, merge, tidy, refresh, note, lookup, memory }
     /// What each kind of call gives, asked each time it is made.
     var reply: [Call: ([String: Any]) async throws -> [String: Any]] = [:]
     private(set) var calls: [Call] = []
@@ -15,7 +15,10 @@ final class StandInClaude {
     func install() {
         ClaudeClient.standIn = { [self] body in
             let call = Self.kind(body)
-            lock.withLock { calls.append(call); bodies.append(body) }   // an import makes several calls at once
+            lock.withLock {   // an import, or two questions, can call at the same moment
+                calls.append(call)
+                bodies.append(body)
+            }
             guard let r = reply[call] else { throw LLMError(kind: .api, message: "No reply set for \(call.rawValue)") }
             return try await r(body)
         }
@@ -33,6 +36,8 @@ final class StandInClaude {
         if fields.contains("check") { return .triage }
         if fields.contains("route") { return fields.contains("ops") ? .map : .whereNow }
         if fields.contains("show") { return .note }
+        if fields.contains("about_earlier") { return .lookup }
+        if fields.contains("found") { return .memory }
         if fields.isSuperset(of: ["topic_summary", "central_question"]) { return .points }
         return fields.contains("topic_summary") ? .merge : .tidy
     }
