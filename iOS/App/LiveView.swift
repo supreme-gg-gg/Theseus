@@ -22,7 +22,7 @@ struct LiveView: View {
                     topicsSection
                 }
                 .padding(Space.large)
-                .environment(\.sessionLanguage, session.language)   // the topic, cards and topic list; the bars stay in English
+                .sessionLanguage(session.language)   // the topic, cards and topic list; the bars stay in English
             } }
             .background(Color(.systemGroupedBackground))
             .scrollEdgeEffectStyle(.hard, for: .bottom)   // cards scroll under Ask without showing through its words
@@ -30,9 +30,9 @@ struct LiveView: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { toolbar }
         }
-        .sheet(item: $openCard) { CardDetailView(card: $0) { session.dismiss($0) }.environment(\.sessionLanguage, session.language) }
+        .sheet(item: $openCard) { CardDetailView(card: $0) { session.dismiss($0) }.sessionLanguage(session.language) }
         .sheet(item: $openTopic) {
-            TopicOutlineView(map: session.map, topic: $0, flagged: flagged).environment(\.sessionLanguage, session.language)
+            TopicOutlineView(map: session.map, topic: $0, flagged: flagged).sessionLanguage(session.language)
         }
         .sheet(isPresented: $typing) { TypeQuestionView(session: session) }
         .overlay {

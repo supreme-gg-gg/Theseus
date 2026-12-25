@@ -38,7 +38,7 @@ struct ArgumentMapPanel: View {
                         .padding(Space.medium)
                 }
             }
-            .environment(\.sessionLanguage, session.language)   // the map and a node's panel; the header stays in English
+            .sessionLanguage(session.language)   // the map and a node's panel; the header stays in English
         }
     }
 

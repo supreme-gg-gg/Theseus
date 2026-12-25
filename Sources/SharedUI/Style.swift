@@ -25,6 +25,23 @@ extension EnvironmentValues {
     @Entry var sessionLanguage: SessionLanguage = .english
 }
 
+extension View {
+    /// Marks where a session's content begins: its fixed wording is in the session's language from here down, and
+    /// a language written from right to left (Urdu) is laid out that way round.
+    func sessionLanguage(_ language: SessionLanguage) -> some View { modifier(SessionLanguageScope(language: language)) }
+}
+
+private struct SessionLanguageScope: ViewModifier {
+    let language: SessionLanguage
+    @Environment(\.layoutDirection) private var direction
+
+    func body(content: Content) -> some View {
+        content
+            .environment(\.sessionLanguage, language)
+            .environment(\.layoutDirection, language.rightToLeft ? .rightToLeft : direction)
+    }
+}
+
 extension Animation {
     /// `animation`, or none when the user asked for less motion.
     static func unlessReduced(_ reduceMotion: Bool, _ animation: Animation) -> Animation? { reduceMotion ? nil : animation }

@@ -88,7 +88,7 @@ struct ProjectPage: View {
             ForEach(answers.pending, id: \.self) { PendingCard(title: "Looking through earlier \(project.sessionsTitle.lowercased())", text: $0) }
             ForEach(answers.answers.reversed().prefix(showAll ? .max : Self.answersShown)) { c in
                 CardView(card: c, session: nil, inline: true, remove: { removing = c })
-                    .environment(\.sessionLanguage, SessionLanguage.of(c.question ?? ""))   // an answer is in its question's language
+                    .sessionLanguage(SessionLanguage.of(c.question ?? ""))   // an answer is in its question's language
             }
         }
     }

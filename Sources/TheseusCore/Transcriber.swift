@@ -102,6 +102,7 @@ final class Transcriber: ObservableObject {
         let module = SpeechTranscriber(locale: locale, transcriptionOptions: [],
                                        reportingOptions: live ? [.volatileResults, .fastResults] : [],
                                        attributeOptions: live ? [.audioTimeRange] : [.audioTimeRange, .transcriptionConfidence])
+        await ModelSetup.makeRoom(for: module)
         if let request = try await AssetInventory.assetInstallationRequest(supporting: [module]) {
             try await request.downloadAndInstall()   // first run in this language only: downloads its model
         }
@@ -688,7 +689,7 @@ final class Transcriber: ObservableObject {
             guard text[i].endsSentence else { return false }
             guard ".?!".contains(text[i]) else { return true }
             let before = text[..<i], after = text[text.index(after: i)...]
-            if let next = after.first, !next.isWhitespace, !"\"'”’)".contains(next), !next.isUnspaced, !next.isWide { return false }
+            if let next = after.first, !next.isWhitespace, !"\"'”’)".contains(next), !next.joinsUnspaced { return false }
             guard text[i] == "." else { return true }
             if after.isEmpty, before.last?.isNumber == true { return false }
             // A single capital letter: an initial or an abbreviation, but not the word "I".

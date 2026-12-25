@@ -107,16 +107,17 @@ enum ReplayText {
     }
 
     /// "Ben Shapiro: text" -> ("Ben Shapiro", "text"). A label is 1-4 words, starts with a capital letter (or a
-    /// letter of a script that has none, as in "主持人：") and is at most 32 characters.
+    /// letter of a script that has none, as in "主持人：" or "राहुल:") and is at most 32 characters.
     private static func label(_ line: String) -> (speaker: String?, text: String) {
         guard let colon = line.firstIndex(where: { $0 == ":" || $0 == "：" }) else { return (nil, line) }
         let name = line[..<colon].trimmingCharacters(in: .whitespaces)
         let words = name.split(separator: " ")
-        // Without capitals to go by, a name is short: "我觉得有三点：…" is a sentence, not a speaker.
-        let caseless = name.first?.isUnspaced == true
-        guard !name.isEmpty, name.count <= (caseless ? 8 : 32), (1...4).contains(words.count),
+        // A script without capitals ("राहुल:", "민수:", "احمد:"). Where it has no spaces either, a name is short:
+        // "我觉得有三点：…" is a sentence, not a speaker.
+        let caseless = name.first.map { $0.isLetter && !$0.isCased } ?? false
+        guard !name.isEmpty, name.count <= (name.first?.isUnspaced == true ? 8 : 32), (1...4).contains(words.count),
               name.first?.isUppercase == true || caseless,
-              !name.contains(where: { ".?!,\"。？！，".contains($0) }) else { return (nil, line) }
+              !name.contains(where: { ".?!,\"。？！，،؟۔।".contains($0) }) else { return (nil, line) }
         let rest = line[line.index(after: colon)...].trimmingCharacters(in: .whitespaces)
         return rest.isEmpty ? (nil, line) : (name, rest)
     }

@@ -39,6 +39,7 @@ struct TranscriptPanel: View {
                         Color.clear.frame(height: 1).id("bottom")
                     }
                     .padding(Space.medium)
+                    .sessionLanguage(session.language)   // lines read from the right in a right-to-left language
                 }
                 .onChange(of: session.lines.count) { withAnimation(.unlessReduced(reduceMotion, .default)) { proxy.scrollTo("bottom") } }
                 .onChange(of: transcriber.partial) { proxy.scrollTo("bottom") }
@@ -223,10 +224,13 @@ struct SettingsView: View {
                 Text("Changes apply the next time you press \(podcastMode ? "Record" : "Listen").").font(.caption).foregroundStyle(.secondary)
             }
             Section("Language") {
-                Picker("New sessions are in", selection: $language) {
-                    ForEach(SessionLanguage.tested) { Text($0.listName).tag($0.id) }
+                LabeledContent("New sessions are in") {
+                    Menu(SessionLanguage.saved(language).listName) {
+                        LanguageMenuItems(selection: Binding(get: { SessionLanguage.saved(language) }, set: { language = $0.id }))
+                    }
+                    .fixedSize()
                 }
-                Text("Theseus transcribes the session in this language and writes its cards and map in it. A session is in one language and keeps the one it started in. The speech model for a language downloads the first time. “Hey Theseus” works in English only: in other languages, hold ⌃⌥Space or type.")
+                Text("Theseus transcribes the session in this language and writes its cards and map in it. A session is in one language and keeps the one it started in. The speech model for a language downloads the first time. Experimental languages haven’t been tried in real conversations, and most have had only a short test. “Hey Theseus” works in English only: in other languages, hold ⌃⌥Space or type.")
                     .font(.caption).foregroundStyle(.secondary)
             }
             Section("Podcast") {

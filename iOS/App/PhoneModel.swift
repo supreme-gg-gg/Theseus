@@ -79,6 +79,8 @@ final class PhoneModel: ObservableObject {
             .store(in: &cancellables)
         refreshLibrary()
         refreshKey()
+        // Settings lists the languages the recognizer on this iPhone supports.
+        Task { await LanguageChoices.shared.load() }
         // Debug builds: `-replay <file>` starts a chat that plays a transcript in (the Simulator has no speech recognition).
         #if DEBUG
         // `-receive <file>`: open a .theseus file as AirDrop would.

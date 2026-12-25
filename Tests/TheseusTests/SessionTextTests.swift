@@ -158,7 +158,7 @@ final class SessionTextTests: XCTestCase {
 
     /// A language's table has every string, with the same blanks to fill in as the English.
     func testEveryStringHasChineseWording() throws {
-        let table = try XCTUnwrap(SessionText.wording[zh.id])
+        let table = try XCTUnwrap(SessionText.wording["zh-Hans"])
         func blanks(_ s: String) -> [String] {
             let r = try! NSRegularExpression(pattern: #"%(\.\d+)?[a-zA-Z@]"#)
             return r.matches(in: s, range: NSRange(s.startIndex..., in: s)).map { String(s[Range($0.range, in: s)!]) }
@@ -223,6 +223,6 @@ final class SessionTextTests: XCTestCase {
         }
         XCTAssertEqual(CardKind.factCheck.rawValue, "fact_check")
         XCTAssertEqual(SessionLanguage.chinese.listName, "Chinese (Mandarin), experimental")
-        XCTAssertEqual(SessionLanguage.english.listName, "English")
+        XCTAssertEqual(SessionLanguage.english.listName, "English (US)")
     }
 }

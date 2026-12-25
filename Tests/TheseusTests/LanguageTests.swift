@@ -278,9 +278,9 @@ final class LanguageTests: XCTestCase {
         XCTAssertEqual(SessionLanguage.saved("tlh"), .english, "a language this version doesn't know")
         for name in ["zh", "zh-Hans", "zh-CN", "chinese", "Chinese"] { XCTAssertEqual(SessionLanguage.matching(name), .chinese, name) }
         XCTAssertEqual(SessionLanguage.matching("en"), .english)
-        XCTAssertNil(SessionLanguage.matching("fr"))
-        XCTAssertEqual(Set(SessionLanguage.tested.map(\.id)).count, SessionLanguage.tested.count)
-        XCTAssertEqual(SessionLanguage.tested.filter { $0.writtenAs == nil }, [.english], "only English goes without the language line")
+        XCTAssertNil(SessionLanguage.matching("tlh"))
+        XCTAssertEqual(Set(SessionLanguage.all.map(\.id)).count, SessionLanguage.all.count)
+        XCTAssertTrue(SessionLanguage.all.filter { $0.writtenAs == nil }.allSatisfy { $0.family == "English" }, "only English goes without the language line")
     }
 
     func testAnEnglishSessionIsSavedAsBefore() throws {

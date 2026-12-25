@@ -10,7 +10,7 @@ struct PhoneCardView: View {
         VStack(alignment: .leading, spacing: Space.small) {
             CardKicker(card: card)
             if let q = card.question {
-                Text("“\(q)”").font(.caption).foregroundStyle(.secondary).lineLimit(2)
+                Text(language.quoted(q)).font(.caption).foregroundStyle(.secondary).lineLimit(2)
             }
             Text(language.shown(card.headline)).font(.headline).fixedSize(horizontal: false, vertical: true)
             if !card.detail.isEmpty {
@@ -62,7 +62,7 @@ struct CardDetailView: View {
                     VStack(alignment: .leading, spacing: Space.small) {
                         CardKicker(card: card)
                         if let q = card.question {
-                            Text("“\(q)”").font(.subheadline).foregroundStyle(.secondary)
+                            Text(language.quoted(q)).font(.subheadline).foregroundStyle(.secondary)
                         }
                         Text(language.shown(card.headline)).font(.title3.weight(.semibold))
                         Text(language.shown(card.detail)).font(.body)
@@ -78,7 +78,7 @@ struct CardDetailView: View {
                     Section(language[.earlierSessions]) {
                         ForEach(moments) { m in
                             VStack(alignment: .leading, spacing: 2) {
-                                Text("\(m.speaker.map { "\($0): " } ?? "")“\(m.quote)”").font(.subheadline)
+                                Text("\(m.speaker.map { "\($0): " } ?? "")\(language.quoted(m.quote))").font(.subheadline)
                                 Text("\(m.title) · \(Moment.time(m.seconds))").font(.caption).foregroundStyle(.secondary)
                             }
                         }

@@ -117,7 +117,7 @@ struct MomentButtons: View {
                 .buttonStyle(.bordered)
                 .controlSize(.small)
                 .disabled(s == nil)
-                .help(s == nil ? "This session is no longer in the library" : "\(m.speaker.map { "\($0): " } ?? "")“\(m.quote)”")
+                .help(s == nil ? "This session is no longer in the library" : "\(m.speaker.map { "\($0): " } ?? "")\(language.quoted(m.quote))")
                 .popover(isPresented: Binding(get: { preview == m }, set: { if !$0 { preview = nil } })) {
                     MomentPreview(moment: m, title: s?.displayTitle ?? m.title) { preview = nil; app.open(m) }
                 }
@@ -168,7 +168,7 @@ private struct MomentPreview: View {
         VStack(alignment: .leading, spacing: Space.small) {
             Text(title).font(.headline).lineLimit(2)
             Text("\(moment.date.formatted(language.dated(Date.FormatStyle(date: .abbreviated, time: .omitted)))) · \(Moment.time(moment.seconds))").font(.caption).foregroundStyle(.secondary)
-            Text("\(moment.speaker.map { "\($0): " } ?? "")“\(moment.quote)”").font(.callout).fixedSize(horizontal: false, vertical: true)
+            Text("\(moment.speaker.map { "\($0): " } ?? "")\(language.quoted(moment.quote))").font(.callout).fixedSize(horizontal: false, vertical: true)
             Button("Stop Listening and Open", action: open)
                 .controlSize(.small)
                 .help("Opens that session. This one is finished as if you had pressed End, and you can continue it.")

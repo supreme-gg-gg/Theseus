@@ -9,8 +9,9 @@ import Foundation
 // still "fact_check", the map's root is still labelled "Discussion", and `SessionLanguage.shown` swaps the words in
 // when they are drawn. So a session reads the same to the engine whatever its language.
 //
-// To add a language, add its table to `wording` below. A string it leaves out is shown in English.
-// `testEveryStringHasChineseWording` lists what a table is missing.
+// To add a language, add its table to `wording` below (the tables are in the Wording files beside this one) and name
+// it in the language's entry (`SessionLanguage.wording`). A string a table leaves out is shown in English.
+// `testEveryTableHasEveryString` lists what a table is missing.
 
 /// One piece of fixed wording. `english` is what it says; `wording` has the other languages.
 /// `%d` and `%@` are filled in by `SessionLanguage.text(_:_:)`.
@@ -52,6 +53,8 @@ enum SessionText: CaseIterable {
     case verdictSupported, verdictDisputed, verdictMixed, verdictUnclear, verdictNone
     // Punctuation between pieces: "Ben, earlier: “…”", "Agreed: one; two", " (tangent)", "“…”. Then the detail."
     case comma, colon, semicolon, inBrackets, afterQuote
+    // Something that was said, in the quotation marks of the language: “…”, „…“, « … », 「…」.
+    case quoted
 
     var english: String {
         switch self {
@@ -209,11 +212,20 @@ enum SessionText: CaseIterable {
         case .semicolon: "; "
         case .inBrackets: " (%@)"
         case .afterQuote: ". "
+        case .quoted: "“%@”"
         }
     }
 
-    /// The other languages, by `SessionLanguage.id`. English is `english` above.
-    static let wording: [String: [SessionText: String]] = ["zh-Hans": chinese]
+    /// The other languages, by `SessionLanguage.wording`. English is `english` above. Regions that write alike share
+    /// a table; one that differs in a few words is its neighbour's table with those words replaced.
+    static let wording: [String: [SessionText: String]] = [
+        "zh-Hans": chinese, "zh-Hant": chineseTraditional, "yue-Hant": chineseHongKong, "yue-Hans": chinese,
+        "ja": japanese, "ko": korean,
+        "de": german, "de-CH": german.mapValues { $0.replacingOccurrences(of: "ß", with: "ss") },
+        "es": spanish, "fr": french, "it": italian, "pt-BR": portuguese, "pt-PT": portugueseOfPortugal,
+        "hi": hindi, "bn": bengali, "gu": gujarati, "kn": kannada, "ml": malayalam, "mr": marathi, "ne": nepali,
+        "pa": punjabi, "ta": tamil, "te": telugu, "ur": urdu,
+    ]
 
     /// Simplified Chinese. Short, because most of these sit on one line of a card or a map node.
     private static let chinese: [SessionText: String] = [
@@ -286,7 +298,7 @@ enum SessionText: CaseIterable {
         .verdictSupported: "证据支持", .verdictDisputed: "证据不符", .verdictMixed: "证据不一", .verdictUnclear: "尚不明确",
         .verdictNone: "不适用",
 
-        .comma: "，", .colon: "：", .semicolon: "；", .inBrackets: "（%@）", .afterQuote: "。",
+        .comma: "，", .colon: "：", .semicolon: "；", .inBrackets: "（%@）", .afterQuote: "。", .quoted: "“%@”",
     ]
 
     /// What the engine writes into a session in English and saves: shown in the session's language, never saved in it.
@@ -296,11 +308,22 @@ enum SessionText: CaseIterable {
 }
 
 extension SessionLanguage {
-    /// A piece of fixed wording in this language, or in English when the language has none for it.
-    subscript(_ text: SessionText) -> String { SessionText.wording[id]?[text] ?? text.english }
+    /// This language's table of wording, or nil when it is labelled in English.
+    private var table: [SessionText: String]? { wording.flatMap { SessionText.wording[$0] } }
 
-    /// The same with its number or words filled in: `text(.sources, 3)` is "3 sources".
-    func text(_ text: SessionText, _ values: CVarArg...) -> String { String(format: self[text], arguments: values) }
+    /// A piece of fixed wording in this language, or in English when the language has none for it.
+    subscript(_ text: SessionText) -> String { table?[text] ?? text.english }
+
+    /// The same with its number or words filled in: `text(.sources, 3)` is "3 sources". A whole number is written
+    /// plainly in every language (line 1234 is "L1234", as the transcript numbers it); a fraction takes the
+    /// language's decimal mark ("0,12" in German).
+    func text(_ text: SessionText, _ values: CVarArg...) -> String {
+        let format = self[text]
+        return String(format: format, locale: format.contains("%.") ? dateLocale : nil, arguments: values)
+    }
+
+    /// Something that was said, in this language's quotation marks.
+    func quoted(_ said: String) -> String { text(.quoted, said) }
 
     /// A count with the wording for one or for several: "1 gap", "3 gaps".
     func count(_ n: Int, _ one: SessionText, _ several: SessionText) -> String { text(n == 1 ? one : several, n) }
@@ -309,13 +332,20 @@ extension SessionLanguage {
     /// "No reliable answer found" card, the map's "Discussion" and "Earlier topics") come out in this language;
     /// everything else, which is all the models wrote, is returned as it is.
     func shown(_ saved: String) -> String {
-        guard SessionText.wording[id] != nil, let text = SessionText.saved[saved] else { return saved }
+        guard table != nil, let text = SessionText.saved[saved] else { return saved }
         return self[text]
     }
 
-    /// Dates and times beside that wording are written the same way: in this language when it has wording of its own.
-    /// nil for English, whose dates stay as the system writes them.
-    var dateLocale: Locale? { SessionText.wording[id] == nil ? nil : locale }
+    /// Dates, times and numbers beside that wording are written the same way: in this language when it has wording of
+    /// its own, always with the digits 0 to 9, as the cards and the transcript have them. nil for English, whose
+    /// dates stay as the system writes them.
+    var dateLocale: Locale? {
+        guard table != nil else { return nil }
+        guard locale.numberingSystem.identifier != "latn" else { return locale }
+        var parts = Locale.Components(locale: locale)
+        parts.numberingSystem = Locale.NumberingSystem("latn")
+        return Locale(components: parts)
+    }
 
     /// A date format as it is, or in this language when the language has wording of its own.
     func dated(_ style: Date.FormatStyle) -> Date.FormatStyle { dateLocale.map { style.locale($0) } ?? style }
@@ -323,7 +353,7 @@ extension SessionLanguage {
     /// A speaker as the transcript shows them: the name they were given, else "Speaker 2" in this language.
     func speakerName(_ raw: String, names: [String: String]?) -> String {
         if let name = names?[raw] { return name }
-        guard SessionText.wording[id] != nil, let n = Session.detectedSpeaker(raw) else { return raw }
+        guard table != nil, let n = Session.detectedSpeaker(raw) else { return raw }
         return text(.speaker, n)
     }
 }
