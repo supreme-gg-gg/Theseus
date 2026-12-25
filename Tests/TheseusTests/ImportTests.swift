@@ -180,6 +180,19 @@ final class ImportTests: SessionTestCase {
         XCTAssertEqual(other.session.map.nodes.first { $0.type == .root }?.label, "Should cities cap the rent?")
     }
 
+    func testOnlyALongTopicIsAskedToBeSplit() async throws {
+        await (try runner([line(1), line(2)])).run()
+        let split = "too much for one"
+        func merges() -> [String] { claude.calls.indices.filter { claude.calls[$0] == .merge }.map { text(claude.bodies[$0]) } }
+        try FileManager.default.removeItem(at: out)
+        let slow = talk.map { TimedUtterance(text: $0.text, start: $0.start * 4, end: $0.start * 4 + 36, speaker: $0.speaker) }   // 12 minutes a topic
+        await (try runner(slow)).run()
+        XCTAssertEqual(merges().filter { $0.contains(split) }.count, 3)
+        try FileManager.default.removeItem(at: out)
+        await (try runner()).run()
+        XCTAssertEqual(merges().filter { $0.contains(split) }.count, 3, "three minutes a topic isn't long")
+    }
+
     // MARK: Stop and carry on
 
     /// The app is killed while the `n`th call of a kind runs: whatever is on disk then is all there is.
@@ -342,11 +355,17 @@ final class ImportTests: SessionTestCase {
     }
 
     func testRepliesThatStayUselessStopIt() async throws {
-        claude.reply[.tidy] = { _ in StandInClaude.json("not json") }
+        for kind in [StandInClaude.Call.merge, .tidy, .triage] { claude.reply[kind] = { _ in StandInClaude.json("not json") } }
         let r = try runner()
         await r.run()
-        guard case .stopped(.failed) = r.status else { return XCTFail("\(r.status)") }
-        XCTAssertEqual(claude.count(.tidy), ImportRunner.uselessReplies)
+        XCTAssertEqual(r.status, .finished, "tidying and claims can be done without")
+        XCTAssertEqual(r.state.read.values.reduce(0, +), length)
+        XCTAssertEqual(claude.count(.tidy), 2)
+        claude.reply[.points] = { _ in StandInClaude.json("not json") }
+        try FileManager.default.removeItem(at: out)
+        let other = try runner()
+        await other.run()
+        guard case .stopped(.failed) = other.status else { return XCTFail("\(other.status)") }
     }
 
     func testOnlyTheLineClaudeDeclinesIsLeftOut() async throws {

@@ -108,6 +108,12 @@ final class ImportRunner: ObservableObject {
     private let pace = EngineProfile.mac
     /// A topic is read this many words at a time (about two minutes), with this many from before for context.
     static let readWords = 300, contextWords = 400
+    /// How often the talk is searched for a claim worth checking. Each look can list one, so a live session's pace on Quiet
+    /// (75 s, sooner when someone sounds unsure) missed good ones: 19 claims in 36 minutes, against 29.
+    static let lookSeconds = 40.0, lookWords = 50
+    /// A topic with more talk than this is asked to be split, minutes. Live it gets several tidies on the way; here only one,
+    /// which otherwise folds half an hour into ten points.
+    static let longTopic = 10.0
     /// Topics worked on at once.
     static let topicsAtOnce = 6
     static let askForQuestion = "(not set yet: return one, the question that covers the topics discussed at length, at most 15 words)"
@@ -228,7 +234,8 @@ final class ImportRunner: ObservableObject {
 
     /// Makes a call until it works: a lost connection or a busy server is waited out, longer each time. Throws what
     /// waiting can't fix, and `.refusal`, which the caller deals with.
-    private func untilItWorks<T>(_ call: () async throws -> T) async throws -> T {
+    /// `needed`: without it the import can't go on. Otherwise a reply that stays useless is thrown to the caller too.
+    private func untilItWorks<T>(needed: Bool = true, _ call: () async throws -> T) async throws -> T {
         var failures = 0, useless = 0
         while true {
             try await hold()
@@ -241,7 +248,7 @@ final class ImportRunner: ObservableObject {
                 if e.kind == .refusal { throw e }
                 if let problem = ImportProblem(e) { throw problem }
                 if e.kind == .format || e.kind == .cutOff { useless += 1 }
-                if useless >= Self.uselessReplies { throw ImportProblem.failed(e.message) }
+                if useless >= (needed ? Self.uselessReplies : 2) { throw needed ? ImportProblem.failed(e.message) : e }
                 failures += 1
                 if !paused { status = .waiting(e.message) }
                 try await wait(Self.waitAfter(failures))
@@ -447,17 +454,25 @@ final class ImportRunner: ObservableObject {
         guard session.map.subtree(topic).count >= 3 else { return }
         let lines = state.topicLines[topic] ?? []
         let text = lines.map { session.importFormat(session.lines[$0 - 1]) }.joined(separator: "\n")
+        let minutes = lines.reduce(0) { $0 + said[$1 - 1].end - said[$1 - 1].start } / 60
+        let long = minutes < Self.longTopic ? "" : """
+
+
+            This topic holds \(Int(minutes)) minutes of talk, too much for one. Before anything else, split off each subject in it that \
+            was discussed for several minutes on its own (a war, a country, a policy), and keep here what belongs to none of them. The \
+            size budget is for each of the topics that come of it, so don't fold a main position away to fit all of them in one.
+            """
         do {
-            let (reply, call) = try await untilItWorks {
+            let (reply, call) = try await untilItWorks(needed: false) {
                 try await session.importCall("merge", line: lines.last ?? said.count, as: MapMergeDTO.self, system: Prompts.mapMergeSystem(outline: session.meta.outline),
-                                             input: .task(Prompts.mapMergeTask(map: session.map, topic: topic, lines: text)),
+                                             input: .task(Prompts.mapMergeTask(map: session.map, topic: topic, lines: text) + long),
                                              schema: Prompts.mapMergeSchema, effort: .medium, maxTokens: ReplyLimit.merge)
             }
             let changed = session.importEdit("merge:\(topic)", upTo: said.count) {
                 $0.applyingMerge(reply, topic: topic, atLine: said.count, maxGaps: pace.gapsPerTopic).withoutDrawer()
             }
             session.importLog(call, changed)
-        } catch let e as LLMError where e.kind == .refusal {}   // the points are there, only not tidied
+        } catch is LLMError {}   // declined, or never a usable reply: the points are there, only not tidied
     }
 
     // MARK: 4. The last pass
@@ -471,12 +486,12 @@ final class ImportRunner: ObservableObject {
                 if !ArgumentMap.validQuestion(session.map.centralQuestion) { shown.centralQuestion = Self.askForQuestion }
                 let before = session.map
                 do {
-                    let (reply, call) = try await untilItWorks {
+                    let (reply, call) = try await untilItWorks(needed: false) {
                         try await session.importCall("tidy", line: said.count, as: MapTidyDTO.self, system: Prompts.mapTidySystem(outline: session.meta.outline),
                                                      input: .task(Prompts.mapTidyTask(map: shown)), schema: Prompts.mapTidySchema, effort: .medium, maxTokens: ReplyLimit.tidy)
                     }
                     session.importLog(call, session.importEdit("global", upTo: said.count) { $0.withoutDrawer().applying(reply) })
-                } catch let e as LLMError where e.kind == .refusal {}
+                } catch is LLMError {}
                 state.tidyPasses += session.map == before ? 3 : 1   // nothing more to tidy
                 try save()
             }
@@ -495,11 +510,10 @@ final class ImportRunner: ObservableObject {
 
     // MARK: Claims worth checking, alongside
 
-    /// Looks as often as a live session on Quiet does, and lists what it finds. Nothing is looked up.
+    /// Lists what is worth checking, as a live session on Quiet does. Nothing is looked up.
     private func listClaims() async throws {
-        guard let quiet = Proactivity.quiet.pacing else { return }
         try await timing("claims") {
-            while let upTo = try await nextStep(after: state.looked, seconds: quiet.cooldown, words: quiet.minWords) {
+            while let upTo = try await nextStep(after: state.looked, seconds: Self.lookSeconds, words: Self.lookWords) {
                 try await look(upTo)
             }
         }
@@ -510,7 +524,7 @@ final class ImportRunner: ObservableObject {
         let text = { (lines: ArraySlice<TranscriptLine>) in lines.map { self.session.importFormat($0) }.joined(separator: "\n") }
         let hedge = new.last { Session.hedge.firstMatch(in: $0.text, range: NSRange($0.text.startIndex..., in: $0.text)) != nil }?.text
         do {
-            let (reply, call) = try await untilItWorks {
+            let (reply, call) = try await untilItWorks(needed: false) {
                 let task = Prompts.triageTask(newLines: text(new), cards: [], listed: session.claims.suffix(20).map(\.text), map: session.map, hedge: hedge)
                 let input = PromptInput(intro: "Full transcript of the discussion so far:",
                                         stableBlocks: stride(from: 0, to: cut, by: block).map { text(session.lines[$0..<($0 + block)]) },
@@ -525,7 +539,7 @@ final class ImportRunner: ObservableObject {
                 outcome = session.list(claim, label: reply.label, important: reply.priority == "high", atLine: upTo) ? "listed" : "listed before"
             }
             session.importLog(call, outcome)
-        } catch let e as LLMError where e.kind == .refusal {}
+        } catch is LLMError {}
         state.looked = upTo
         try save()
     }
@@ -545,7 +559,7 @@ final class ImportRunner: ObservableObject {
         let unread = state.transcribed && state.walked == said.count
             ? state.topicLines.map { words($0.value) - words(Array($0.value.prefix(state.read[$0.key] ?? 0))) }.max() ?? 0 : Int(length)
         let toRead = topicsLeft == 0 && toWalk == 0 ? 0 : Double(unread) / Double(Self.readWords) * 3 + 20
-        let claims = max(toTranscribe, left(after: state.looked) / 80 * 3.5)
+        let claims = max(toTranscribe, left(after: state.looked) / Self.lookSeconds * 3)
         let seconds = max(claims, toWalk + toRead + (state.tidyPasses == 0 ? 6 : 0))
         secondsLeft = seconds
         let worked = workedBefore + (task == nil ? 0 : Date().timeIntervalSince(startedAt))
