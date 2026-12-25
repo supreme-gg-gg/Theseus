@@ -220,6 +220,8 @@ struct SessionMeta: Codable, Identifiable, Hashable {
     var proactivity: Proactivity
     /// Names the user gave detected speakers, e.g. "Speaker 1" -> "Ben".
     var speakerNames: [String: String]? = nil
+    /// The name of the audio file it was made from (Import.swift). nil: it was held live.
+    var importedFrom: String? = nil
 }
 
 enum WorkState: Equatable { case idle, working, error }

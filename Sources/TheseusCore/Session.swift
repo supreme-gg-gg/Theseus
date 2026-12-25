@@ -550,9 +550,9 @@ final class Session: ObservableObject {
 
     /// Makes a model call, times it and counts its cost. Every call ends in one `log`: a failed one here, any other
     /// by the caller, once it knows what came of the reply.
-    private func timed<T>(_ step: String, _ client: ClaudeClient,
+    private func timed<T>(_ step: String, _ client: ClaudeClient, line: Int? = nil,
                           _ body: (ClaudeClient) async throws -> (T, Usage, String)) async throws -> (T, CallRecord) {
-        var call = CallRecord(step: step, line: lines.count, startedAt: clock.now(), requestModel: client.model)
+        var call = CallRecord(step: step, line: line ?? lines.count, startedAt: clock.now(), requestModel: client.model)
         let started = Date()
         onEvent?(.callStarted(kind: step, atLine: call.line))
         func answered(_ u: Usage, by model: String) {
@@ -616,8 +616,9 @@ final class Session: ObservableObject {
         objectWillChange.send()
     }
 
-    /// The day this is being said, for the prompts: a session continued on another day is about that day.
-    private var talkDate: Date { continued?.at ?? meta.createdAt }
+    /// The day this is being said, for the prompts: a session continued on another day is about that day. An imported
+    /// recording stays on the day it was recorded, also when one of its claims is checked later.
+    var talkDate: Date { meta.importedFrom == nil ? continued?.at ?? meta.createdAt : meta.createdAt }
 
     private static let transcriptIntro = "Full transcript of the discussion so far:"
     /// Unprompted cards use this effort. The cache refresh has to match it.
@@ -1168,13 +1169,14 @@ final class Session: ObservableObject {
     /// Save the map, log what changed (with the old values, so it can be undone), tell listeners.
     /// `from`: the first of the lines just read that is on the active topic.
     /// Returns what changed in a few words, for the call log: "2 added, 1 changed, 0 folded".
-    private func commitMap(_ before: ArgumentMap, source: String, route: String?, from: Int? = nil) -> String {
+    /// `upTo`: the last line read, when that isn't the newest (an import).
+    private func commitMap(_ before: ArgumentMap, source: String, route: String?, from: Int? = nil, upTo: Int? = nil) -> String {
         let changes = ArgumentMap.changes(from: before, to: map)
         func count(_ kind: String) -> Int { changes.filter { $0["change"] as? String == kind }.count }
         let oldParent = Dictionary(before.nodes.map { ($0.id, $0.parent) }, uniquingKeysWith: { a, _ in a })
         for n in map.nodes where n.type == .thread && oldParent[n.id] != n.parent { settledAt[n.id] = clock.now() }
         if !changes.isEmpty || route != nil {
-            var entry: [String: Any] = ["at": ISO8601DateFormatter().string(from: clock.now()), "line": lines.count,
+            var entry: [String: Any] = ["at": ISO8601DateFormatter().string(from: clock.now()), "line": upTo ?? lines.count,
                                         "source": source, "changes": changes]
             if let route {
                 entry["route"] = route; entry["active_topic"] = map.activeTopic ?? ""
@@ -1187,7 +1189,7 @@ final class Session: ObservableObject {
             }
         }
         saveMap()
-        onEvent?(.map(map, upToLine: lines.count))
+        onEvent?(.map(map, upToLine: upTo ?? lines.count))
         return "\(count("add")) added, \(count("update")) changed, \(count("archive")) folded"
     }
 
@@ -1497,6 +1499,58 @@ final class Session: ObservableObject {
         saveMeta()
     }
     nonisolated private static func newId() -> String { "card-" + UUID().uuidString.prefix(8).lowercased() }
+}
+
+// MARK: - Import
+
+/// What reading a recording needs of its session (`ImportRunner`, which decides what is read when). The scheduler, the
+/// wake phrase and cards have no part in it.
+extension Session {
+    /// Lines of the recording, each at the time it was said.
+    func importLines(_ said: [TimedUtterance]) {
+        for u in said {
+            let line = TranscriptLine(n: lines.count + 1, at: meta.createdAt.addingTimeInterval(u.start), text: u.text, source: .replay, speaker: u.speaker)
+            lines.append(line)
+            saved(Files.appendLine(line, to: dir.appendingPathComponent("transcript.jsonl")), "the transcript")
+            onEvent?(.line(line))
+        }
+    }
+
+    /// Carrying on with an import: the lines and the map as the import noted them down.
+    func importRestore(_ said: [TimedUtterance], map noted: ArgumentMap) {
+        lines = []
+        try? FileManager.default.removeItem(at: dir.appendingPathComponent("transcript.jsonl"))
+        importLines(said)
+        // A line that was only half written when the app stopped would spoil the next one.
+        for name in ["calls.jsonl", "map-edits.jsonl"] {
+            let url = dir.appendingPathComponent(name)
+            if let last = (try? Data(contentsOf: url))?.last, last != 0x0A { Files.append("\n", to: url) }
+        }
+        map = noted
+        saveMap()
+    }
+
+    /// One call on the map model, `line` being the last line it reads. The caller logs what came of it (`importLog`).
+    func importCall<T: Decodable>(_ step: String, line: Int, as: T.Type, system: String, input: PromptInput, schema: [String: Any],
+                                  effort: Effort, maxTokens: Int) async throws -> (T, CallRecord) {
+        let (data, call) = try await timed(step, config.map(), line: line) {
+            try await $0.structured(system: system, input: input, schema: schema, effort: effort, maxTokens: maxTokens)
+        }
+        guard let reply = try? JSONDecoder().decode(T.self, from: data) else { throw invalid(call, "The \(step) reply came back as invalid JSON.") }
+        return (reply, call)
+    }
+
+    func importLog(_ call: CallRecord, _ outcome: String, dropped: [MapDrop] = []) { log(call, outcome, dropped: dropped.map(\.rawValue)) }
+
+    /// Changes the map as it is now (other topics may have changed while a call ran) and saves it. Returns what changed.
+    @discardableResult
+    func importEdit(_ source: String, route: String? = nil, from: Int? = nil, upTo: Int, _ edit: (ArgumentMap) -> ArgumentMap) -> String {
+        let before = map
+        map = edit(before)
+        return commitMap(before, source: source, route: route, from: from, upTo: upTo)
+    }
+
+    func importFormat(_ line: TranscriptLine) -> String { format(line) }
 }
 
 // MARK: - Clock and events
