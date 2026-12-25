@@ -660,7 +660,7 @@ final class AppModel: ObservableObject {
     }
 
     private func snap(_ dir: URL) {
-        let windows = NSApp.windows.filter { $0.isVisible && $0.contentView != nil && $0.frame.width > 400 }
+        let windows = NSApp.windows.filter { $0.isVisible && $0.contentView != nil && ($0.frame.width > 400 || $0.className.contains("Popover")) }
         guard let main = windows.first(where: { !$0.isSheet && $0.frame.width > 600 }) else { return }
         n += 1
         save(main, to: dir.appendingPathComponent(String(format: "f%05d.png", n)))

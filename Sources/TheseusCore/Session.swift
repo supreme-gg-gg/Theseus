@@ -948,9 +948,16 @@ final class Session: ObservableObject {
     /// The project this session is in and what can be looked through; nil without one, or before it has other sessions.
     private var earlierSessions: (project: Project, index: ProjectIndex)? {
         guard let project = Project.find(meta.project) else { return nil }
-        let index = project.searchable(project.index, except: meta.id)
+        var saved = project.index
+        // Never built, or by an older version: built now, once, as this is asked for every few seconds.
+        if saved.entries.isEmpty, indexBuiltFor != project.id {
+            indexBuiltFor = project.id
+            saved = project.sync(with: SessionSummary.all(in: Self.root))
+        }
+        let index = project.searchable(saved, except: meta.id)
         return index.entries.isEmpty ? nil : (project, index)
     }
+    private var indexBuiltFor: String?
 
     /// The cards that rest on this session and the web. What was said in earlier sessions stays out of the map and the
     /// checks, or it could show up as said today.

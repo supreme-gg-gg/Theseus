@@ -10,12 +10,15 @@ final class StandInClaude {
     var reply: [Call: ([String: Any]) async throws -> [String: Any]] = [:]
     private(set) var calls: [Call] = []
     private(set) var bodies: [[String: Any]] = []
+    private let lock = NSLock()
 
     func install() {
         ClaudeClient.standIn = { [self] body in
             let call = Self.kind(body)
-            calls.append(call)
-            bodies.append(body)
+            lock.withLock {   // two questions can be sent at the same moment
+                calls.append(call)
+                bodies.append(body)
+            }
             guard let r = reply[call] else { throw LLMError(kind: .api, message: "No reply set for \(call.rawValue)") }
             return try await r(body)
         }

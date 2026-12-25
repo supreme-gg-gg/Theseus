@@ -133,6 +133,19 @@ final class ProjectMemoryTests: SessionTestCase {
         XCTAssertEqual(s.cards.first { $0.question == "What did we say after it?" }?.moments?.map(\.line), [22])
     }
 
+    func testAnIndexFromAnOlderVersionIsBuiltAgainDuringASession() async throws {
+        var old = project.index
+        old.version = nil
+        Files.writeJSON(old, to: project.dir.appendingPathComponent("index.json"))
+        XCTAssertTrue(project.index.entries.isEmpty)
+        claude.reply[.lookup] = { _ in Self.picks(self.capsPick) }
+        claude.reply[.ask] = { _ in Self.answerCard([("A6", "Rent caps made owners sell")]) }
+        let s = today()
+        s.ask("What did we say about rent caps?")
+        await settle(s)
+        XCTAssertEqual(s.cards.first?.moments?.count, 1)
+    }
+
     func testASessionWithoutAMapIsNotClaimedToBeSearched() throws {
         let two = library.appendingPathComponent("two")
         Files.writeJSON(ArgumentMap(), to: two.appendingPathComponent("map.json"))

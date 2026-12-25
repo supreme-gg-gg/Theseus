@@ -101,6 +101,11 @@ struct LineRow: View {
                         .font(.caption.weight(.semibold))
                         .foregroundStyle(Color.speaker(speakerID ?? speaker))
                         .help("Rename this speaker")
+                        .task {
+                            guard TestLaunch.shows("name-speaker"), line.n == 1 else { return }
+                            try? await Task.sleep(for: .seconds(2))
+                            newName = speaker; renaming = true
+                        }
                         .popover(isPresented: $renaming) {
                             VStack(alignment: .leading, spacing: Space.medium) {
                                 HStack {

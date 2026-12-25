@@ -123,6 +123,11 @@ struct MomentButtons: View {
                 }
             }
         }
+        .task {
+            guard TestLaunch.shows("moment-preview") else { return }
+            try? await Task.sleep(for: .seconds(2))
+            preview = moments.first
+        }
     }
 }
 

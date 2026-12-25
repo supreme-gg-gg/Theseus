@@ -35,7 +35,7 @@ struct RootView: View {
         } message: {
             Text("The project and its answers go to the Trash. Its sessions stay in your list.")
         }
-        // `--show recap|outline|export|settings|ask|researching|project|add-sessions|new-project|moment` opens that on launch, for screenshots with `--record-frames`.
+        // `--show recap|outline|export|settings|ask|researching|project|add-sessions|new-project|moment|moment-preview|name-speaker` opens that on launch, for screenshots with `--record-frames`.
         .task {
             guard let i = CommandLine.arguments.firstIndex(of: "--show"), i + 1 < CommandLine.arguments.count else { return }
             try? await Task.sleep(for: .seconds(1))
