@@ -20,9 +20,9 @@ struct RecapConnections: Equatable {
     var waiting = false
 
     /// nil outside a project, in one with nothing earlier to come back to, and when the session is kept out of its memory.
-    init?(session: String, in project: Project?, library: URL = Session.root) {
+    init?(session: String, in project: Project?, index known: ProjectIndex? = nil, library: URL = Session.root) {
         guard let project, project.remembers(session) else { return nil }
-        let index = project.index
+        let index = known ?? project.index
         guard let own = index.entries.first(where: { $0.session == session }), index.entries.contains(where: { $0.date < own.date && project.remembers($0.session) }) else { return nil }
         (self.session, self.project) = (session, project)
         let all = ProjectConnections(project: project)

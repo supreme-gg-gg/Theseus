@@ -12,9 +12,10 @@ final class RecapLinks: ObservableObject {
     /// For a recording (ProjectTour.swift), which can't press the buttons.
     static weak var onScreen: RecapLinks?
 
-    func load(_ session: String?, _ project: Project?) {
+    func load(_ session: String?, _ project: Project?, library: [SessionSummary]) {
         if TestLaunch.isOn { Self.onScreen = self }
-        connections = session.flatMap { RecapConnections(session: $0, in: project.flatMap { Project.find($0.id) }) }
+        let current = project.flatMap { Project.find($0.id) }
+        connections = session.flatMap { RecapConnections(session: $0, in: current, index: current?.sync(with: library)) }
         let now = connections?.items ?? []
         shown = shown.compactMap { s in now.first { $0.id == s.id } ?? (removed[s.id] != nil ? s : nil) }
         if now.contains(where: { i in !shown.contains { $0.id == i.id } }) { shown = now + shown.filter { removed[$0.id] != nil } }
@@ -27,7 +28,7 @@ final class RecapLinks: ObservableObject {
     private func change(_ app: AppModel, _ change: (inout ProjectConnections) -> Void) {
         guard let c = connections else { return }
         app.connect(in: c.project, change)
-        load(c.session, c.project)
+        load(c.session, c.project, library: app.library)
     }
 }
 

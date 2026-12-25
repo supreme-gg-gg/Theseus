@@ -263,8 +263,8 @@ struct RecapView: View {
         }
         .frame(minWidth: 640, idealWidth: 720, minHeight: 520, idealHeight: 760)
         .sheet(item: $exporting) { EpisodeExportView(target: $0) }
-        .onAppear { links.load(session, project) }
-        .onReceive(app.filer.$saves.dropFirst()) { _ in links.load(session, project) }   // they are often found while the recap is open
+        .onAppear { links.load(session, project, library: app.library) }
+        .onReceive(app.filer.$saves.dropFirst()) { _ in links.load(session, project, library: app.library) }   // they are often found while the recap is open
     }
 
     private func copy() {

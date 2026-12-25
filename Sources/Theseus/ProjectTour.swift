@@ -44,7 +44,10 @@ extension AppModel {
         case "close": projectSheet = nil
         case "topic": mapTopic.send(n)
         case "session": if let s = sessions.dropFirst(n).first { open(s) }
-        case "recap": if let s = sessions.dropFirst(n).first { open(s); showRecapRequest += 1 }
+        case "recap":
+            guard let s = sessions.dropFirst(n).first else { return }
+            open(s)
+            Task { try? await Task.sleep(for: .seconds(0.7)); showRecapRequest += 1 }   // once its view is there to hear it
         case "confirm", "remove", "undo":
             guard let l = RecapLinks.onScreen, let i = l.shown.dropFirst(n).first else { return }
             step == "confirm" ? l.confirm(i, with: self) : step == "remove" ? l.remove(i, with: self) : l.undo(i, with: self)
