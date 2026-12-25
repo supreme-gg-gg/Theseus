@@ -23,7 +23,8 @@ struct TheseusApp: App {
         WindowGroup("Theseus") {
             RootView()
                 .environmentObject(app)
-                .frame(minWidth: 1150, minHeight: 700)
+                // Any narrower and the sidebar, with the buttons above it, is pushed off the left edge.
+                .frame(minWidth: 1280, minHeight: 700)
                 // A .theseus file (AirDrop, Finder) opens in this window, not in a new one.
                 .handlesExternalEvents(preferring: ["*"], allowing: ["*"])
                 .onOpenURL { app.receive($0) }
@@ -39,7 +40,7 @@ struct TheseusApp: App {
             CommandGroup(after: .newItem) {
                 Button("New Session") { app.newSession() }
                     .keyboardShortcut("n", modifiers: [.command, .shift])
-                Button("Import Recording…") { app.pickRecordings() }
+                Button("Import Recordings…") { app.pickRecordings() }
                     .keyboardShortcut("i", modifiers: [.command, .shift])
                 Button("Show Imports") { app.showsImports = true }
                     .disabled(app.imports.items.isEmpty)

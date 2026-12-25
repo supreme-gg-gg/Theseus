@@ -78,9 +78,22 @@ struct ArgumentMapPanel: View {
     }
 
     private var emptyState: some View {
-        ContentUnavailableView(app.importingOpenSession ? "The map is on its way" : "The map builds itself as you talk", systemImage: "point.3.connected.trianglepath.dotted",
-                               description: Text(app.importingOpenSession ? "First the topics appear, then the positions taken in each and the main reasons for and against." :
-                                                 "Topics, the positions taken and the main reasons for and against appear here. Add an outline to see which topics are still to come."))
+        ContentUnavailableView {
+            Label(app.importingOpenSession ? "The map is on its way" : "The map builds itself as you talk", systemImage: "point.3.connected.trianglepath.dotted")
+        } description: {
+            Text(app.importingOpenSession ? "First the topics appear, then the positions taken in each and the main reasons for and against." :
+                 "Topics, the positions taken and the main reasons for and against appear here. Add an outline to see which topics are still to come.")
+        } actions: {
+            // Nothing is open yet, so this is where someone with a recording looks.
+            if session.lines.isEmpty, !app.isListening, !app.importingOpenSession {
+                VStack(spacing: Space.small) {
+                    Button("Import Recordings…") { app.pickRecordings() }
+                        .help("Choose one or several audio files (⇧⌘I)")
+                    Text("Or drop audio files on the window.").font(.callout).foregroundStyle(.secondary)
+                }
+                .padding(.top, Space.medium)
+            }
+        }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 }

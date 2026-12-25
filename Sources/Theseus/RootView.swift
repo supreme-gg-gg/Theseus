@@ -14,7 +14,7 @@ struct RootView: View {
         NavigationSplitView(columnVisibility: $columns) {
             SessionSidebar(session: app.session)
                 .safeAreaBar(edge: .bottom) { ImportsBox(app: app, queue: app.imports) }
-                .navigationSplitViewColumnWidth(min: 220, ideal: 260, max: 360)
+                .navigationSplitViewColumnWidth(min: 240, ideal: 260, max: 360)
         } detail: {
             SessionView(session: app.session, transcriber: app.transcriber)
                 .id(app.session.dir.path)

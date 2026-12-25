@@ -74,7 +74,7 @@ Sessions are stored in `~/Documents/Theseus Sessions/`. Relaunching within 30 mi
 
 A discussion you recorded earlier, such as a voice memo or a podcast episode, becomes an ordinary session: the transcript with speakers, the argument map, the recap and a list of claims worth checking. It is Mac only; share the session to open it on your iPhone.
 
-1. **Add it.** Drag one or more audio files onto the Theseus window, choose **File → Import Recording… (⇧⌘I)**, or right-click a file in Finder and choose **Open With → Theseus**. Theseus never becomes the app that opens your audio files by itself.
+1. **Add it.** Press **Import Recordings** (the waveform with a plus) above the sidebar, **Import Recordings…** in an empty session, or **⇧⌘I**, and choose one or several audio files (hold **⌘** to choose more than one). Or drag the files onto the Theseus window, or right-click a file in Finder and choose **Open With → Theseus**. Theseus never becomes the app that opens your audio files by itself.
 2. **Check the sheet.** It shows the title and when it was recorded, which you can change, and about how long it will take and cost. The date matters: claims are checked as of that day.
 
    <img src="images/import-sheet.png" alt="The import sheet: title, recorded date, length, and the likely time and cost" width="480">

@@ -17,7 +17,7 @@ private struct ImportsRecordings: ViewModifier {
             .dropDestination(for: URL.self) { urls, _ in app.addFiles(urls) } isTargeted: { targeted = $0 }
             .overlay {
                 if targeted {
-                    Label("Import Recording", systemImage: "waveform.badge.plus")
+                    Label("Import Recordings", systemImage: "waveform.badge.plus")
                         .font(.title2)
                         .padding(Space.large)
                         .glassEffect(.regular, in: .rect(cornerRadius: Corner.card))

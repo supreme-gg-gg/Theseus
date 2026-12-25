@@ -59,6 +59,10 @@ struct SessionSidebar: View {
         }
         .toolbar {
             ToolbarItem {
+                Button { app.pickRecordings() } label: { Label("Import Recordings", systemImage: "waveform.badge.plus") }
+                    .help("Import recordings: choose one or several audio files (⇧⌘I)")
+            }
+            ToolbarItem {
                 Button { app.newSession() } label: { Label("New Session", systemImage: "square.and.pencil") }
                     .help("New session (⇧⌘N)")
             }

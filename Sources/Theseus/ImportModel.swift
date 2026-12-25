@@ -44,12 +44,12 @@ extension AppModel {
         (try? url.resourceValues(forKeys: [.contentTypeKey]).contentType ?? UTType(filenameExtension: url.pathExtension))?.conforms(to: .audio) ?? false
     }
 
-    /// File > Import Recording…
+    /// Import Recordings: in the File menu, above the sidebar, and in an empty session.
     func pickRecordings() {
         let panel = NSOpenPanel()
         panel.allowedContentTypes = [.audio]
         panel.allowsMultipleSelection = true
-        panel.message = "Choose one or more recordings of a discussion."
+        panel.message = "Choose one or more recordings. Hold ⌘ to choose several."
         panel.prompt = "Import"
         guard panel.runModal() == .OK else { return }
         addFiles(panel.urls)
