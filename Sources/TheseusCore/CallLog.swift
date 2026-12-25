@@ -3,7 +3,7 @@ import Foundation
 /// One model call, as one line of `calls.jsonl` in the session folder: what it was for, what it cost and what came of it.
 /// The names are OpenTelemetry's for generative AI (github.com/open-telemetry/semantic-conventions-genai), so a trace
 /// exporter could send them as they are. The `theseus.` ones are ours. No transcript text, no key.
-struct CallRecord: Encodable, Sendable {
+struct CallRecord: Codable, Sendable {
     /// What the call was for: triage, search, proactive, refresh, ask, map, merge, tidy, reasoning.
     var step: String
     /// The newest transcript line when it began.
@@ -53,6 +53,27 @@ struct CallRecord: Encodable, Sendable {
         try c.encode((usage.cost * 1_000_000).rounded() / 1_000_000, forKey: .cost)
         try c.encodeIfPresent(errorType, forKey: .errorType)
         try c.encodeIfPresent(errorMessage, forKey: .errorMessage)
+    }
+}
+
+extension CallRecord {
+    /// Reads a line back, for a run that is carried on (`theseus import`).
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: Key.self)
+        self.init(step: try c.decode(String.self, forKey: .step), line: try c.decode(Int.self, forKey: .line),
+                  startedAt: try c.decode(Date.self, forKey: .startedAt), requestModel: try c.decode(String.self, forKey: .requestModel))
+        seconds = try c.decode(Double.self, forKey: .seconds)
+        responseModel = try c.decodeIfPresent(String.self, forKey: .responseModel)
+        usage.cacheRead = try c.decode(Int.self, forKey: .cacheRead)
+        usage.cacheWrite = try c.decode(Int.self, forKey: .cacheWrite)
+        usage.input = try c.decode(Int.self, forKey: .input) - usage.cacheRead - usage.cacheWrite
+        usage.output = try c.decode(Int.self, forKey: .output)
+        usage.searches = try c.decode(Int.self, forKey: .searches)
+        usage.cost = try c.decode(Double.self, forKey: .cost)
+        outcome = try c.decode(String.self, forKey: .outcome)
+        dropped = try c.decodeIfPresent([String].self, forKey: .dropped) ?? []
+        errorType = try c.decodeIfPresent(String.self, forKey: .errorType)
+        errorMessage = try c.decodeIfPresent(String.self, forKey: .errorMessage)
     }
 }
 
