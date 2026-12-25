@@ -200,15 +200,15 @@ enum SessionText: CaseIterable {
     private static let chinese: [SessionText: String] = [
         .factCheck: "事实核查", .data: "数据", .research: "研究", .news: "新闻", .definition: "定义", .answer: "回答",
         .youAsked: "你的提问",
-        .supported: "属实", .disputed: "不实", .mixed: "部分属实", .unclear: "无法确定",
+        .supported: "证据支持", .disputed: "证据不符", .mixed: "证据不一", .unclear: "尚不明确",
 
         .couldntVerify: "未能核实，请谨慎参考",
         .noWebSearch: "未联网搜索，直接作答",
         .re: "关于“%@”",
         .source: "%d 个来源", .sources: "%d 个来源", .sourcesHeading: "来源",
-        .confidence: "可信度", .high: "高", .medium: "中", .low: "低", .time: "时间",
+        .confidence: "把握", .high: "高", .medium: "中", .low: "低", .time: "时间",
 
-        .answering: "正在回答", .researching: "正在核查", .unverifiedCard: "未核实：%@",
+        .answering: "正在回答", .researching: "正在查资料", .unverifiedCard: "未核实：%@",
 
         .noReliableAnswer: "未找到可靠的答案",
         .couldntFinish: "这个问题没能答完",
@@ -221,7 +221,7 @@ enum SessionText: CaseIterable {
 
         .worthChecking: "值得核查", .notCheckedYet: "尚未核查", .checking: "正在核查…",
         .checkedNoAnswer: "已核查，暂无明确结论",
-        .check: "核查", .checkNamed: "核查：%@", .showAll: "显示全部 %d 项", .showFewer: "收起", .toCheck: "%d 条待核查",
+        .check: "核查", .checkNamed: "核查：%@", .showAll: "显示全部 %d 项", .showFewer: "收起", .toCheck: "%d 项待核查",
 
         .reasoning: "推理", .doesntFollow: "推论不成立", .unstatedAssumption: "隐含假设",
         .conflictsWithEarlier: "前后矛盾", .numbersDontAddUp: "数字对不上",
@@ -230,34 +230,34 @@ enum SessionText: CaseIterable {
         .agreed: "已有共识", .contested: "有争议", .unresolved: "尚无定论", .notExplored: "未探讨",
         .discussingNow: "正在讨论", .notDiscussedYet: "尚未讨论", .offTrack: "偏题", .tangent: "题外话",
         .forSide: "支持", .against: "反对", .openQuestion: "待解答的问题", .notRaisedYet: "尚未提及",
-        .gap: "%d 处空白", .gaps: "%d 处空白",
+        .gap: "%d 处未谈到", .gaps: "%d 处未谈到",
 
         .discussion: "讨论", .earlierTopics: "较早的话题", .speaker: "说话人 %d",
 
         .cardAboutThis: "有相关卡片", .claimNotChecked: "事实性说法，尚未核查",
         .supportedByEvidence: "有证据支持", .disputedByEvidence: "与证据不符", .mixedEvidence: "证据不一",
         .firstSaid: "最早提到：“%@”",
-        .pointFoldedIn: "已并入 %d 个相关观点", .pointsFoldedIn: "已并入 %d 个相关观点",
+        .pointFoldedIn: "已并入 %d 个相关要点", .pointsFoldedIn: "已并入 %d 个相关要点",
         .checkThisClaim: "核查这一说法", .checkThisClaimQuestion: "核查这一说法：%@",
 
         .currentTopic: "当前话题", .cards: "卡片", .earlierTopicsHeading: "较早的话题",
-        .points: "观点", .noPointsYet: "暂无观点。", .evidence: "证据", .question: "问题", .point: "观点", .discussed: "已讨论",
-        .showAllPoints: "显示全部观点", .showAllPointsCount: "显示全部 %d 个观点",
+        .points: "要点", .noPointsYet: "暂无要点。", .evidence: "证据", .question: "问题", .point: "要点", .discussed: "已讨论",
+        .showAllPoints: "显示全部要点", .showAllPointsCount: "显示全部 %d 个要点",
         .waitingForTalk: "等待对话开始…", .findingTopic: "正在识别话题…",
         .noCardsInChat: "本次对话没有卡片。", .noMap: "没有话题图", .tooShortToMap: "对话太短，未能生成话题图。",
 
         .minutes: "%d 分钟", .topic: "%d 个话题", .topics: "%d 个话题", .checkedCount: "核查 %d 项", .aboutCost: "约 $%.2f",
-        .pointUnsettled: "仍有 %d 个观点未有定论", .pointsUnsettled: "仍有 %d 个观点未有定论",
+        .pointUnsettled: "仍有 %d 个要点尚无定论", .pointsUnsettled: "仍有 %d 个要点尚无定论",
         .questionUnexplored: "%d 个问题无人探讨", .questionsUnexplored: "%d 个问题无人探讨",
         .worthPickingUp: "，值得下次继续讨论。",
         .plannedNotDiscussed: "计划讨论但未谈到", .checkedDuringTalk: "讨论中核查的内容",
-        .reasoningToRevisit: "值得再推敲的推理", .notExploredItem: "未探讨：%@", .fromLine: "始于 L%d",
+        .reasoningToRevisit: "待推敲的推理", .notExploredItem: "未探讨：%@", .fromLine: "始于 L%d",
         .nothingMapped: "本次讨论未整理出话题。", .noTopicsMapped: "本次对话未整理出话题。",
 
         .centralQuestion: "核心问题：", .topicsHeading: "话题", .tangentLower: "题外话", .offTrackLower: "偏题",
         .plannedNotDiscussedLower: "计划讨论但未谈到：", .checkedHeading: "已核查", .sourceLink: "来源",
-        .verdictSupported: "属实", .verdictDisputed: "不实", .verdictMixed: "部分属实", .verdictUnclear: "无法确定",
-        .verdictNone: "无结论",
+        .verdictSupported: "证据支持", .verdictDisputed: "证据不符", .verdictMixed: "证据不一", .verdictUnclear: "尚不明确",
+        .verdictNone: "不适用",
 
         .comma: "，", .colon: "：", .semicolon: "；", .inBrackets: "（%@）", .afterQuote: "。",
     ]

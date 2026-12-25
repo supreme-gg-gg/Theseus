@@ -171,7 +171,7 @@ final class SessionTextTests: XCTestCase {
     }
 
     func testAChineseSessionReadsInChinese() {
-        XCTAssertEqual(card(.factCheck, .disputed).kicker(in: zh), "事实核查 · 不实")
+        XCTAssertEqual(card(.factCheck, .disputed).kicker(in: zh), "事实核查 · 证据不符")
         XCTAssertEqual(card(.answer, .na, origin: .direct).kicker(in: zh), "你的提问")
         XCTAssertEqual(card(.factCheck, .mixed, about: "房租降了 5%").reLine(in: zh), "关于“房租降了 5%”")
         XCTAssertEqual(note(.hiddenPremise).kicker(in: zh), "推理 · 隐含假设")
@@ -186,11 +186,11 @@ final class SessionTextTests: XCTestCase {
 
         let r = recap(zh)
         XCTAssertEqual(r.stats, "12 分钟 · 3 个话题 · 核查 2 项")
-        XCTAssertEqual(r.followUp, "仍有 4 个观点未有定论，1 个问题无人探讨，值得下次继续讨论。")
+        XCTAssertEqual(r.followUp, "仍有 4 个要点尚无定论，1 个问题无人探讨，值得下次继续讨论。")
         let md = r.markdown
         for line in ["**核心问题：**Do rent caps work?", "## 话题", "- 已有共识：Supply matters", "- 有争议：Caps cut building；Berlin shows it works",
                      "#### Lunch（题外话）", "### Parking（偏题）", "**计划讨论但未谈到：**Housing benefit；Zoning", "## 已核查",
-                     "- **Rents fell 3%, not 5%**（不实） · L4 · [来源](https://example.org/a)", "## 值得再推敲的推理",
+                     "- **Rents fell 3%, not 5%**（证据不符） · L4 · [来源](https://example.org/a)", "## 待推敲的推理",
                      "· L7：“it worked in Berlin so it works everywhere”。The step"] {
             XCTAssertTrue(md.contains(line), "missing: \(line)\n\(md)")
         }
