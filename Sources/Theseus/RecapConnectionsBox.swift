@@ -21,8 +21,8 @@ final class RecapLinks: ObservableObject {
         if now.contains(where: { i in !shown.contains { $0.id == i.id } }) { shown = now + shown.filter { removed[$0.id] != nil } }
     }
 
-    func remove(_ i: RecapConnections.Item, with app: AppModel) { change(app) { [self] c in removed[i.id] = c.remove(i.id) } }
-    func undo(_ i: RecapConnections.Item, with app: AppModel) { change(app) { [self] c in c.restore(i.link, themes: removed.removeValue(forKey: i.id) ?? []) } }
+    func remove(_ i: RecapConnections.Item, with app: AppModel) { change(app) { [self] c in removed[i.id] = c.remove(i.links.map(\.id)) } }
+    func undo(_ i: RecapConnections.Item, with app: AppModel) { change(app) { [self] c in c.restore(i.links, themes: removed.removeValue(forKey: i.id) ?? []) } }
     func confirm(_ i: RecapConnections.Item, with app: AppModel) { change(app) { $0.confirm(i.id) } }
 
     private func change(_ app: AppModel, _ change: (inout ProjectConnections) -> Void) {
@@ -40,6 +40,9 @@ struct RecapConnectionsBox: View {
     @ObservedObject var filer: ProjectFiler
     @Environment(\.sessionLanguage) private var language
     @Environment(\.dismiss) private var dismiss
+    /// More than a few would push the recap itself off the screen.
+    @State private var all = false
+    private static let few = 5
 
     var body: some View {
         if let c = links.connections, !links.shown.isEmpty || c.waiting { box(c) }
@@ -55,9 +58,13 @@ struct RecapConnectionsBox: View {
                     Text(language.text(c.themes == 1 ? .inOneTheme : .inThemes, c.themes, c.project.name)).font(.callout).foregroundStyle(.secondary)
                 }
             }
-            ForEach(links.shown) { i in
+            ForEach(all ? links.shown : Array(links.shown.prefix(Self.few))) { i in
                 Divider()
                 if links.removed[i.id] != nil { gone(i) } else { row(i, in: c.project) }
+            }
+            if links.shown.count > Self.few {
+                Divider()
+                Button(all ? language[.showFewer] : language.text(.showAll, links.shown.count)) { all.toggle() }.buttonStyle(.link)
             }
         }
         .padding(Space.large)
@@ -69,11 +76,20 @@ struct RecapConnectionsBox: View {
         HStack(alignment: .top, spacing: Space.medium) {
             VStack(alignment: .leading, spacing: Space.small) {
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(i.link.title(in: language)).font(.caption.weight(.semibold)).foregroundStyle(.secondary)
+                    // That both are about the subject below is what the box says already.
+                    if i.link.kind != .alsoDiscussed { Text(i.link.title(in: language)).font(.caption.weight(.semibold)).foregroundStyle(.secondary) }
                     Text(i.subject).font(.headline).fixedSize(horizontal: false, vertical: true)
                 }
-                side(i.earlier)
-                side(i.later, name: language[project.podcast ? .thisEpisode : .thisConversation])
+                let here = language[project.podcast ? .thisEpisode : .thisConversation]
+                if i.quoted {
+                    side(i.earlier[0])
+                    side(i.later[0], name: here)
+                } else {
+                    WrappingRow(spacing: Space.small) {
+                        ForEach(i.earlier) { button($0) }
+                        ForEach(i.later) { button($0, name: here) }
+                    }
+                }
             }
             Spacer(minLength: 0)
             if i.asks {
@@ -85,9 +101,13 @@ struct RecapConnectionsBox: View {
         }
     }
 
+    private func button(_ m: Moment, name: String? = nil) -> some View {
+        MomentButton(moment: m, name: name, opening: { dismiss() }).fixedSize()
+    }
+
     private func side(_ m: Moment, name: String? = nil) -> some View {
         VStack(alignment: .leading, spacing: 3) {
-            MomentButton(moment: m, name: name, opening: { dismiss() }).fixedSize()
+            button(m, name: name)
             Text("\(m.speaker.map { $0 + language[.colon] } ?? "")“\(m.quote)”")
                 .font(.callout)
                 .foregroundStyle(.secondary)

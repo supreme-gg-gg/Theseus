@@ -118,8 +118,8 @@ enum SessionText: CaseIterable {
         case .connectionsConversations: "Connections to Earlier Conversations"
         case .thisEpisode: "This episode"
         case .thisConversation: "This conversation"
-        case .inOneTheme: "Part of %d theme in %@"
-        case .inThemes: "Part of %d themes in %@"
+        case .inOneTheme: "Added to %d theme in %@"
+        case .inThemes: "Added to %d themes in %@"
         case .sameSubject: "Same Subject"
         case .samePoint: "Same Point"
         case .otherSide: "Other Side"
@@ -271,7 +271,7 @@ enum SessionText: CaseIterable {
 
         .connectionsEpisodes: "与往期节目的联系", .connectionsConversations: "与以往对话的联系",
         .thisEpisode: "本集", .thisConversation: "本次对话",
-        .inOneTheme: "属于“%2$@”的 %1$d 个主题", .inThemes: "属于“%2$@”的 %1$d 个主题",
+        .inOneTheme: "已加入 %d 个主题，所属项目：%@", .inThemes: "已加入 %d 个主题，所属项目：%@",
         .sameSubject: "同一话题", .samePoint: "观点相同", .otherSide: "观点相反", .picksUp: "接续此前的问题",
         .changeOfMind: "看法改变", .changeOfMindAsk: "看法改变了？",
         .lookingForConnections: "正在与以往的内容比较…", .notComparedYet: "尚未与以往的内容比较。打开项目页面时，Theseus 会再试一次。",

@@ -160,7 +160,7 @@ struct MomentButton: View {
 }
 
 /// Views side by side at their own size, going on to the next row when one is full.
-private struct WrappingRow: Layout {
+struct WrappingRow: Layout {
     var spacing: CGFloat
 
     func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {

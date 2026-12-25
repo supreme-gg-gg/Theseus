@@ -301,6 +301,7 @@ The map and card design is in [docs/design.md](docs/design.md).
 | `ProjectFiling.swift` | Connecting a finished session to the earlier ones: links, themes, and the checks on each. |
 | `ProjectThemes.swift` | A theme's page, put together from the links; where it stands, which Opus writes; and when filing runs (`ProjectFiler`). |
 | `AlsoIn.swift` | Which topics of a session's map other sessions of its project discuss too. |
+| `RecapConnections.swift` | What a session came back to, for its recap, and which kinds of connection people see. |
 | `ProjectModel.swift`, `ProjectView.swift`, `ProjectThemesView.swift` | Mac: projects in the app's state, the project page, its themes, its sheets and menus, and the moment buttons. |
 | `ProjectCommands.swift` | The `project` command. |
 | `ArgumentMapView.swift` (Mac), `SharedUI/MapCanvas.swift` | The map panel and node inspector; the tree layout, collapse rules and pan/zoom canvas shared with the phone. |

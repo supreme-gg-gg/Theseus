@@ -254,11 +254,12 @@ final class ProjectFilingTests: SessionTestCase {
         XCTAssertFalse(r.waiting)
         XCTAssertEqual(r.themes, 1)
         XCTAssertEqual(r.items.map { $0.link.title(in: .english) }, ["A Change of Mind?", "Picks Up", "Same Subject"], "what asks something first")
-        XCTAssertEqual([r.items[1].earlier.quote, r.items[1].later.quote], [asked, answer], "in the order it was said")
+        XCTAssertEqual([r.items[1].earlier[0].quote, r.items[1].later[0].quote], [asked, answer], "in the order it was said")
         XCTAssertNil(recap("one"), "it is in the later one's recap")
 
         let md = r.markdown(in: .english)
         XCTAssertTrue(md.contains("- **Picks Up**: Rent caps\n  - Ep 1 · 0:10: Ana: “\(asked)”\n  - This episode · 0:10: Ana: “\(answer)”\n"), md)
+        XCTAssertTrue(md.contains("\n- Rent caps (Ep 1 · 0:10; This episode · 0:10)\n"), md)
         XCTAssertFalse(md.contains("Change of Mind"), "not before it is confirmed")
         XCTAssertFalse(md.contains("Rent caps work"), "the claim is shown nowhere")
         XCTAssertEqual(RecapConnections(session: "two", in: Project.find(project.id), library: library)?.items.map(\.link.kind), [.alsoDiscussed], "the kinds that passed no test wait")
@@ -269,14 +270,34 @@ final class ProjectFilingTests: SessionTestCase {
         XCTAssertTrue(try XCTUnwrap(recap("two")).markdown(in: .english).contains("**A Change of Mind**"))
     }
 
+    func testASubjectHasOneRowInTheRecap() async throws {
+        let asked = "Who would pay for the repairs then"
+        try await fileTwo(subjects: [subject(round, "N1", sell, "A1")])
+        var c = connections
+        var second = c.links[0]
+        second.id = "link-second"
+        second.earlier.moment.line = 2
+        second.earlier.moment.quote = asked
+        c.links.append(second)
+        c.save(to: project)
+        let item = try XCTUnwrap(recap("two")?.items.first)
+        XCTAssertEqual(recap("two")?.items.count, 1)
+        XCTAssertEqual(item.earlier.map(\.quote), [sell, asked])
+        XCTAssertEqual(item.later.map(\.quote), [round], "the same moment once")
+        let before = c, held = c.remove(item.links.map(\.id))
+        XCTAssertTrue(c.themes.isEmpty, "Remove takes the whole row")
+        c.restore(item.links, themes: held)
+        XCTAssertEqual(c, before)
+    }
+
     func testRemovingAConnectionCanBeUndone() async throws {
         try await fileTwo(subjects: [subject(round, "N1", sell, "A1")])
         let before = connections, l = before.links[0]
         var c = before
-        let held = c.remove(l.id)
+        let held = c.remove([l.id])
         XCTAssertTrue(c.themes.isEmpty)
-        XCTAssertTrue(c.remove(l.id).isEmpty, "only once")
-        c.restore(l, themes: held)
+        XCTAssertTrue(c.remove([l.id]).isEmpty, "only once")
+        c.restore([l], themes: held)
         XCTAssertEqual(c, before)
     }
 
