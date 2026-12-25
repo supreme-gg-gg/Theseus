@@ -13,12 +13,15 @@ struct RootView: View {
     var body: some View {
         NavigationSplitView(columnVisibility: $columns) {
             SessionSidebar(session: app.session)
+                .safeAreaBar(edge: .bottom) { ImportsBox(app: app, queue: app.imports) }
                 .navigationSplitViewColumnWidth(min: 220, ideal: 260, max: 360)
         } detail: {
             SessionView(session: app.session, transcriber: app.transcriber)
                 .id(app.session.dir.path)
         }
         .sheet(item: $app.exporting) { EpisodeExportView(target: $0) }
+        .importsRecordings(app)
+        .onChange(of: app.showsImports) { _, shown in if shown, columns == .detailOnly { columns = .all } }
         // `--show recap|outline|export|settings|ask|researching` opens that on launch, for screenshots with `--record-frames`.
         .task {
             guard let i = CommandLine.arguments.firstIndex(of: "--show"), i + 1 < CommandLine.arguments.count else { return }
@@ -77,12 +80,13 @@ struct SessionView: View {
             RecapView(recap: session.recap, cost: session.estimatedCost,
                       episode: app.isListening ? nil : app.openEpisode,
                       shareTitle: app.needsEndToShare ? "End and Share…" : "Share Session…",
-                      share: session.lines.isEmpty || app.ending ? nil : {
+                      share: session.lines.isEmpty || app.ending || app.importingOpenSession ? nil : {
                           if app.canEnd { showRecap = false }   // End shows the finished recap, with Share in it
                           app.shareOpenSession()
                       })
         }
         .onChange(of: app.showRecapRequest) { showRecap = true }
+        .onAppear { if app.recapOnOpen { app.recapOnOpen = false; showRecap = true } }
         .onChange(of: app.showOutlineRequest) { showOutline = true }
         .navigationTitle(windowTitle)
         .toolbar { toolbar }
@@ -113,8 +117,8 @@ struct SessionView: View {
             }
             .labelStyle(.titleAndIcon)
             .buttonStyle(.glassProminent)
-            .disabled(app.ending)
-            .help(app.listenCommand + " (⌘L)")
+            .disabled(app.ending || app.importingOpenSession)
+            .help(app.importingOpenSession ? "You can listen once this recording is imported" : app.listenCommand + " (⌘L)")
         }
         ToolbarSpacer(.fixed, placement: .navigation)
         ToolbarItem(placement: .navigation) {

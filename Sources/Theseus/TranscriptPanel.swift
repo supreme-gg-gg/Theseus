@@ -18,7 +18,7 @@ struct TranscriptPanel: View {
                         ForEach(session.lines) { line in
                             LineRow(line: line, start: session.meta.createdAt,
                                     speaker: line.speaker.map { session.displayName($0) }, speakerID: line.speaker,
-                                    rename: line.speaker.map { raw in { session.nameSpeaker(raw, as: $0) } })
+                                    rename: line.speaker.map { raw in { session.nameSpeaker(raw, as: $0) } }, imported: session.meta.importedFrom != nil && line.source == .replay)
                                 .id(line.n)
                         }
                         if !transcriber.partial.isEmpty {
@@ -31,7 +31,8 @@ struct TranscriptPanel: View {
                     }
                     .padding(Space.medium)
                 }
-                .onChange(of: session.lines.count) { withAnimation(.unlessReduced(reduceMotion, .default)) { proxy.scrollTo("bottom") } }
+                .onChange(of: session.lines.count) { if session.meta.importedFrom != nil, session.linesAddedHere == 0 { return }   // an import is read from the start
+                    withAnimation(.unlessReduced(reduceMotion, .default)) { proxy.scrollTo("bottom") } }
                 .onChange(of: transcriber.partial) { proxy.scrollTo("bottom") }
             }
             if showDeveloper {
@@ -57,6 +58,8 @@ struct LineRow: View {
     var speakerID: String? = nil
     /// Renames this line's speaker everywhere in the session.
     var rename: ((String) -> Void)? = nil
+    /// From an imported recording: where the line came from needs no saying.
+    var imported = false
     @State private var renaming = false
     @State private var newName = ""
 
@@ -93,7 +96,7 @@ struct LineRow: View {
 
     private var meta: String {
         var s = line.elapsed(since: start)
-        if line.source != .mic { s += " · \(line.source.rawValue)" }
+        if line.source != .mic, !imported { s += " · \(line.source.rawValue)" }
         if line.ask { s += " · asked Theseus" }
         return s
     }

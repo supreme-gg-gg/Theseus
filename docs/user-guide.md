@@ -6,6 +6,7 @@ Everything the Mac and iPhone apps do, and how to use it. For a quick look, star
 - [Set up the iPhone app](#set-up-the-iphone-app)
 - [Card levels](#card-levels)
 - [Using the Mac app](#using-the-mac-app)
+- [Import a recording](#import-a-recording)
 - [Podcast mode](#podcast-mode)
 - [Using the iPhone app](#using-the-iphone-app)
 - [Privacy](#privacy)
@@ -68,6 +69,26 @@ On the Mac, change it at any time in the menu beside **Cards**. On the iPhone, i
 - **Share:** In the recap, the Session menu, or by right-clicking a session: AirDrop the whole session to your iPhone or another Mac and continue it there.
 
 Sessions are stored in `~/Documents/Theseus Sessions/`. Relaunching within 30 minutes of the last line carries on the same session. Otherwise a new one starts, and pressing Listen on a past session continues it.
+
+## Import a recording
+
+A discussion you recorded earlier, such as a voice memo or a podcast episode, becomes an ordinary session: the transcript with speakers, the argument map, the recap and a list of claims worth checking. It is Mac only; share the session to open it on your iPhone.
+
+1. **Add it.** Drag one or more audio files onto the Theseus window, choose **File → Import Recording… (⇧⌘I)**, or right-click a file in Finder and choose **Open With → Theseus**. Theseus never becomes the app that opens your audio files by itself.
+2. **Check the sheet.** It shows the title and when it was recorded, which you can change, and about how long it will take and cost. The date matters: claims are checked as of that day.
+3. **Press Import.** The box at the bottom of the sidebar shows how far it is and how long it has left. Click it for the list of all imports, with **Pause**, **Cancel**, **Open**, **Try Again** and **Remove**.
+
+What to expect:
+
+- **Keep working.** Imports run one at a time in the background. You can open other sessions, or open one that is being imported to read its transcript while the map fills in. It can't be recorded into, or asked anything, until it is ready.
+- **Listening comes first.** When you press Listen, imports pause, and they go on when you stop.
+- **Close the window** and imports go on; click Theseus in the Dock to bring the window back. **Quit** and they carry on where they were when you open Theseus again. The Mac doesn't fall asleep by itself while it imports, but closing the lid still pauses the work.
+- **One notification** tells you when everything is ready. A finished import opens on its recap.
+- **Claims aren't checked for you.** They are listed under **Worth Checking**, and each one you press **Check** on costs about 7 cents, as in a live session.
+- **If something goes wrong,** the list says what. A lost connection is waited out. A missing key, no credit, a file that was moved or one with no speech stops that import until you press **Try Again** or **Remove**.
+- **Your file is only read.** Theseus doesn't copy, change or upload it. Cancelling moves the unfinished session to the Trash and leaves the recording alone.
+
+It works best with clear speech in English and up to 4 voices. Voices are told apart as Speaker 1, Speaker 2, …, and about one line in seven gets the wrong one. Click a name in the transcript to rename it.
 
 ## Podcast mode
 

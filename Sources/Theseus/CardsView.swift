@@ -9,6 +9,7 @@ import SwiftUI
 struct CardsColumn: View {
     @ObservedObject var session: Session
     let transcriber: Transcriber
+    @EnvironmentObject private var app: AppModel
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @AppStorage("maxVisibleCards") private var maxVisible = 4
     @State private var showHistory = false
@@ -58,9 +59,9 @@ struct CardsColumn: View {
                                 .transition(.asymmetric(insertion: .move(edge: .top).combined(with: .opacity), removal: .opacity))
                         }
                         if visible.isEmpty && session.pendingQuestions.isEmpty && session.checkingClaim == nil && session.claims.isEmpty {
-                            EmptyCardsHint()
+                            EmptyCardsHint(imported: session.meta.importedFrom != nil)
                         }
-                        ClaimList(session: session)
+                        ClaimList(session: session).disabled(app.importingOpenSession)
                     }
                     .padding(Space.medium)
                     .animation(.unlessReduced(reduceMotion, .spring(duration: 0.35)), value: visible.map(\.id))
@@ -106,6 +107,8 @@ struct AskRow: View {
                     } icon: { Image(systemName: "waveform").foregroundStyle(.tint) }
                         .labelStyle(.symbolAndText)
                         .font(.subheadline.weight(.semibold))
+                } else if app.importingOpenSession {
+                    ImportingLine(queue: app.imports)
                 } else if session.askArmedUntil != nil {
                     Label { Text("Listening for your question…") } icon: { Image(systemName: "ear").foregroundStyle(.tint) }
                         .labelStyle(.symbolAndText)
@@ -128,6 +131,7 @@ struct AskRow: View {
                 .textFieldStyle(.roundedBorder)
                 .controlSize(.large)
                 .focused($focused)
+                .disabled(app.importingOpenSession)
                 .help("Type a question (⌘K), or hold ⌃⌥Space while you say it")
                 .onSubmit {
                     let q = question.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -246,10 +250,12 @@ private extension Card {
 }
 
 struct EmptyCardsHint: View {
+    var imported = false
     var body: some View {
         VStack(alignment: .leading, spacing: Space.small) {
             Text("No cards yet").font(.headline)
-            Text("Theseus checks claims and numbers as you talk. To ask directly, hold ⌃⌥Space while you speak, say “Hey Theseus, …”, or type below.")
+            Text(imported ? "Theseus looks nothing up while it imports a recording. Claims worth checking are listed here, and you choose which to check." :
+                 "Theseus checks claims and numbers as you talk. To ask directly, hold ⌃⌥Space while you speak, say “Hey Theseus, …”, or type below.")
                 .font(.callout).foregroundStyle(.secondary)
         }
         .padding(Space.small)
