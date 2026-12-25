@@ -704,7 +704,7 @@ final class AppModel: ObservableObject {
         // Always the window's own size: while Mission Control shrinks the window, the window server's picture shrinks
         // too, and frames of different sizes don't make a video.
         let width = Int(window.frame.width * window.backingScaleFactor), height = Int(window.frame.height * window.backingScaleFactor)
-        guard let cg = (screenIsLocked ? nil : window.parent.flatMap { composited(window, over: $0) } ?? composited(window)) ?? cached(window),
+        guard let cg = (screenIsLocked ? nil : together(window) ?? composited(window)) ?? cached(window),
               let ctx = CGContext(data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: 0,
                                   space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue)
         else { return nil }
@@ -735,11 +735,14 @@ final class AppModel: ObservableObject {
         return unsafeBitCast(f, to: Capture.self)(.null, 1 << 3, UInt32(window.windowNumber), 1 | 1 << 3)?.takeRetainedValue()
     }
 
-    /// A popover with the window it belongs to behind it: its glass is nearly black in a picture of its own.
-    private func composited(_ window: NSWindow, over parent: NSWindow) -> CGImage? {
+    /// A window as people see it: the main window with its open sheet or popover, and a popover with the window it
+    /// belongs to behind it, as its glass is nearly black in a picture of its own. nil: it has neither.
+    private func together(_ window: NSWindow) -> CGImage? {
+        let front = window.sheets + (window.childWindows ?? []).filter(\.isVisible)
+        guard let behind = window.isSheet ? nil : window.parent ?? (front.isEmpty ? nil : window) else { return nil }
         typealias Capture = @convention(c) (CGRect, CFArray, UInt32) -> Unmanaged<CGImage>?
-        var ids: [UnsafeRawPointer?] = [window, parent].map { UnsafeRawPointer(bitPattern: UInt($0.windowNumber)) }
-        guard !window.isSheet, let screen = NSScreen.screens.first, let list = CFArrayCreate(nil, &ids, ids.count, nil),
+        var ids: [UnsafeRawPointer?] = ((behind === window ? front : [window]) + [behind]).map { UnsafeRawPointer(bitPattern: UInt($0.windowNumber)) }
+        guard let screen = NSScreen.screens.first, let list = CFArrayCreate(nil, &ids, ids.count, nil),
               let f = dlsym(UnsafeMutableRawPointer(bitPattern: -2), "CGWindowListCreateImageFromArray") else { return nil }
         var area = window.frame
         area.origin.y = screen.frame.maxY - area.maxY   // from the top of the main screen

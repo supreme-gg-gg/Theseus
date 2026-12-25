@@ -78,6 +78,8 @@ A discussion you recorded earlier, such as a voice memo or a podcast episode, be
 2. **Check the sheet.** It shows the title and when it was recorded, which you can change, and about how long it will take and cost. The date matters: claims are checked as of that day.
 3. **Press Import.** The box at the bottom of the sidebar shows how far it is and how long it has left. Click it for the list of all imports, with **Pause**, **Cancel**, **Open**, **Try Again** and **Remove**.
 
+![An import on its way: the box at the bottom of the sidebar, and the list it opens](images/import-recording.png)
+
 What to expect:
 
 - **Keep working.** Imports run one at a time in the background. You can open other sessions, or open one that is being imported to read its transcript while the map fills in. It can't be recorded into, or asked anything, until it is ready.
