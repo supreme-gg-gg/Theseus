@@ -183,7 +183,7 @@ A project is a folder too, next to the sessions: `~/Documents/Theseus Projects/<
 | `index.json` | What it remembers of each session. Rebuilt when a session changes |
 | `answers.json` | Questions asked on its page, with their answers |
 | `links.json` | Connections between two moments in different sessions, including removed ones, so they stay removed |
-| `themes.json` | Themes: a name, the topics in it, where it stands and the moments that was written from; and which sessions are filed, with their line counts |
+| `themes.json` | Themes: a name, the topics in it, where it stands and the moments that was written from; and which sessions are filed, with their line counts, and the version that made the connections: a newer one compares the sessions again |
 | `usage.json`, `calls.jsonl` | Cost and model calls of those questions, as for a session. Filing is charged to the session that was filed |
 
 ## Cost and credentials
