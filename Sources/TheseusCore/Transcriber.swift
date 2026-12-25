@@ -12,6 +12,8 @@ struct TimedUtterance: Sendable, Codable {
     var text: String
     var start: Double   // seconds into the recording
     var end: Double
+    /// "Speaker 1", when the voices were told apart (`Recording`).
+    var speaker: String? = nil
 }
 
 /// One spoken word of an audio file and where the recognizer heard it. The times run on from word to word, pauses
@@ -730,8 +732,9 @@ final class Transcriber: ObservableObject {
         return out
     }
 
-    /// The finalized phrases of a recording as the recognizer gives them.
-    nonisolated private static func phrases(in url: URL, progress: @escaping @Sendable (Double) -> Void = { _ in }) async throws
+    /// The finalized phrases of a recording as the recognizer gives them. `onPhrase` gets each one as it is ready.
+    nonisolated static func phrases(in url: URL, progress: @escaping @Sendable (Double) -> Void = { _ in },
+                                    onPhrase: @escaping @Sendable (AttributedString, Double, Double) -> Void = { _, _, _ in }) async throws
         -> [(text: AttributedString, start: Double, end: Double)] {
         let module = try await makeModule(live: false)
         let file = try AVAudioFile(forReading: url)
@@ -742,6 +745,7 @@ final class Transcriber: ObservableObject {
             var out: [(text: AttributedString, start: Double, end: Double)] = []
             for try await r in module.results where r.isFinal {
                 out.append((r.text, r.range.start.seconds, r.range.end.seconds))
+                onPhrase(r.text, r.range.start.seconds, r.range.end.seconds)
                 progress(min(1, r.range.end.seconds / length))
             }
             return out
@@ -764,7 +768,7 @@ final class Transcriber: ObservableObject {
     nonisolated static func merge(_ parts: [TimedUtterance], pause: Double = 0.6, maxWords: Int = 45) -> [TimedUtterance] {
         var out: [TimedUtterance] = []
         for p in parts {
-            if var last = out.last, p.start - last.end < pause, last.text.wordCount + p.text.wordCount <= maxWords {
+            if var last = out.last, last.speaker == p.speaker, p.start - last.end < pause, last.text.wordCount + p.text.wordCount <= maxWords {
                 last.text += " " + p.text
                 last.end = p.end
                 out[out.count - 1] = last
