@@ -124,6 +124,12 @@ final class ProjectFilingTests: SessionTestCase {
         XCTAssertEqual(out.links.first?.later.moment.speaker, "Ben")
     }
 
+    func testNobodyIsShownArguingAgainstThemselves() async throws {
+        let out = try await fileTwo(links: [link("other_side", round, "N1", "for", sell, "A1", "against")])
+        XCTAssertEqual(out.links.map(\.kind), [.changedMind])
+        XCTAssertEqual(out.links.map(\.state), [.waiting])
+    }
+
     func testPickingUpNeedsAQuestionThatWasLeftOpen() async throws {
         let answer = "The city pays for the repairs", asked = "Who would pay for the repairs then"
         let out = try await fileTwo(links: [link("picks_up", answer, "N2", "answers", asked, "A2", "asks", question: "made-up"),
@@ -132,16 +138,16 @@ final class ProjectFilingTests: SessionTestCase {
     }
 
     func testFilingAgainReplacesWhatItFoundButNotWhatWasRemoved() async throws {
-        let both = [link("other_side", round, "N1", "for", sell, "A1", "against")]
+        let both = [link("changed_mind", round, "N1", "for", sell, "A1", "against")]
         try await fileTwo(subjects: [subject(round, "N1", sell, "A1")], links: both)
         var c = connections
         XCTAssertEqual(c.links.count, 2)
-        let i = try XCTUnwrap(c.links.firstIndex { $0.kind == .otherSide })
+        let i = try XCTUnwrap(c.links.firstIndex { $0.kind == .changedMind })
         c.links[i].state = .removed
         c.filed["two"] = 1   // continued since
         c.save(to: project)
         _ = try await fileNext()
-        XCTAssertEqual(connections.links.filter { $0.kind == .otherSide }.map(\.state), [.removed])
+        XCTAssertEqual(connections.links.filter { $0.kind == .changedMind }.map(\.state), [.removed])
         XCTAssertEqual(connections.links.filter { $0.kind == .alsoDiscussed }.count, 1)
         XCTAssertEqual(connections.themes.map(\.topics.count), [2])
     }

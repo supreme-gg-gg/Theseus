@@ -252,7 +252,7 @@ struct ProjectFiling {
         for l in dto.links ?? [] {
             let about = text(l.claim)
             func drop(_ why: String) { out.dropped.append("\(l.kind ?? "link"): \(why): \(about)") }
-            guard let kind = l.kind.flatMap(ProjectLink.Kind.init), kind != .alsoDiscussed, !about.isEmpty else { drop("no kind"); continue }
+            guard var kind = l.kind.flatMap(ProjectLink.Kind.init), kind != .alsoDiscussed, !about.isEmpty else { drop("no kind"); continue }
             guard let p = passage(l.other_ref), let a = here.moment(ref: l.ref ?? "", quote: l.quote ?? ""),
                   let b = there.moment(ref: l.other_ref ?? "", quote: l.other_quote ?? "") else { drop("quote not found"); continue }
             // The kind has to follow from what each side says about the same claim.
@@ -262,6 +262,8 @@ struct ProjectFiling {
             case .otherSide, .changedMind: guard sides == ["for", "against"] else { drop("the two sides don't differ"); continue }
             default: break
             }
+            // Nobody argues against themselves: that is a change of mind, which waits to be confirmed.
+            if kind == .otherSide, let who = a.speaker, who == b.speaker { kind = .changedMind }
             var ends = (LinkEnd(topic: Self.topic(of: a.line, in: mine, map: maps[Self.own]), point: Self.point(at: a.line, in: maps[Self.own]), moment: a),
                         LinkEnd(topic: Self.topic(of: b.line, in: p, map: maps[p.letter]), point: Self.point(at: b.line, in: maps[p.letter]), moment: b))
             if kind == .changedMind {
