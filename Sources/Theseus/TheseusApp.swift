@@ -23,8 +23,7 @@ struct TheseusApp: App {
         WindowGroup("Theseus") {
             RootView()
                 .environmentObject(app)
-                // Any narrower and the sidebar, with the buttons above it, is pushed off the left edge.
-                .frame(minWidth: 1280, minHeight: 700)
+                .frame(minWidth: 1150, minHeight: 700)
                 // A .theseus file (AirDrop, Finder) opens in this window, not in a new one.
                 .handlesExternalEvents(preferring: ["*"], allowing: ["*"])
                 .onOpenURL { app.receive($0) }

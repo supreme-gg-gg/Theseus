@@ -64,9 +64,9 @@ struct SessionView: View {
     var body: some View {
         HSplitView {
             CardsColumn(session: session, transcriber: transcriber)
-                .frame(minWidth: 330, idealWidth: 370, maxWidth: 520)
+                .frame(minWidth: 300, idealWidth: 370, maxWidth: 520)
             ArgumentMapPanel(session: session)
-                .frame(minWidth: 420, maxWidth: .infinity)
+                .frame(minWidth: 340, maxWidth: .infinity)
                 .layoutPriority(1)
             // A plain pane, not `.inspector`: in this window (macOS 27.0) an inspector's layout never settles and
             // AppKit stops the app ("more Update Constraints in Window passes than there are views").
@@ -75,6 +75,9 @@ struct SessionView: View {
                     .frame(minWidth: 240, idealWidth: 300, maxWidth: 420)
             }
         }
+        // Keeps the panes from starting under the sidebar. There its width was counted twice, and in a small window the
+        // sidebar and its buttons were pushed off the left edge.
+        .padding(.leading, 1)
         .sheet(isPresented: $showOutline) { OutlineSheet(session: session) }
         .sheet(isPresented: $showRecap) {
             RecapView(recap: session.recap, cost: session.estimatedCost,
