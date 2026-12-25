@@ -73,7 +73,8 @@ struct ThemePage: Identifiable, Hashable {
 
     init(_ theme: Theme, links: [ProjectLink], index: ProjectIndex, files: [String: SessionFile]) {
         func has(_ e: LinkEnd) -> Bool { theme.topics.contains(.init(session: e.session, topic: e.topic)) }
-        // A change of mind nobody confirmed isn't used anywhere.
+        // Only that two episodes discuss the same subject is said on screen. How two points relate (the other kinds) was
+        // wrong too often in tests to show, so their words are used and the relation isn't. A change of mind isn't used at all.
         // A point made in one of its topics, and in another part of an episode it came up in, belongs here with both ends.
         let own = links.filter { l in
             l.state == .shown && (has(l.later) && has(l.earlier) || l.kind != .alsoDiscussed && (has(l.later) || has(l.earlier))
@@ -93,12 +94,10 @@ struct ThemePage: Identifiable, Hashable {
         self.said = said.sorted { ($0.moment.date, $0.moment.line) < ($1.moment.date, $1.moment.line) }
 
         var open: [Question] = [], evidence: [Checked] = []
-        let answered = Set(own.filter { $0.kind == .picksUp }.compactMap { l in l.earlier.point.map { "\(l.earlier.session) \($0)" } })
         for e in sessions {
             guard let f = files[e.session] else { continue }
             let nodes = theme.topics.filter { $0.session == e.session }.flatMap { f.map.ownPoints(of: $0.topic) }
             open += f.map.stillOpen.filter { $0.type == .question && nodes.contains($0.id) }.map { Question(id: "\(e.session) \($0.id)", text: $0.label) }
-                .filter { !answered.contains($0.id) }
             let cards = f.checked.byNode(f.map)
             evidence += nodes.flatMap { cards[$0] ?? [] }.map { Checked(card: $0, session: e.name) }
         }
