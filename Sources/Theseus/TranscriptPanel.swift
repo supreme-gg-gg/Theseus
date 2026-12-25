@@ -3,6 +3,7 @@ import SwiftUI
 struct TranscriptPanel: View {
     @ObservedObject var session: Session
     @ObservedObject var transcriber: Transcriber
+    @EnvironmentObject private var app: AppModel
     @State private var typed = ""
     @AppStorage("showDeveloper") private var showDeveloper = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -41,6 +42,7 @@ struct TranscriptPanel: View {
                 TextField("Type a line as if spoken…", text: $typed)
                     .textFieldStyle(.roundedBorder)
                     .padding(Space.medium)
+                    .disabled(app.importingOpenSession)
                     .onSubmit {
                         session.addUtterance(typed, source: .typed)
                         typed = ""
