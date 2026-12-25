@@ -676,6 +676,7 @@ final class Transcriber: ObservableObject {
         engine?.inputNode.removeTap(onBus: 0)
         engine?.stop()
         engine = nil
+        speakers?.endSegment()
         for lane in lanes {
             lane.continuation.finish()
             let analyzer = lane.analyzer

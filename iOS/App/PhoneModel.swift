@@ -262,6 +262,7 @@ final class PhoneModel: ObservableObject {
         replayTask?.cancel()
         replayTask = nil
         transcriber.stop()
+        transcriber.resetSpeakers()   // the speaker model leaves memory now; the next session loads it again
         PhoneAudio.deactivate()
         UIApplication.shared.isIdleTimerDisabled = false
         session.stopStartingWork()
