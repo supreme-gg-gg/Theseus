@@ -449,7 +449,7 @@ final class Transcriber: ObservableObject {
                             text = Words.tidy(String(heard.characters)).trimmingCharacters(in: .whitespaces)
                             from = lane.committedThrough
                         }
-                        if r.start.isNumeric, r.end.isNumeric, r.end.seconds - from >= Self.longResult {
+                        if self.language.cutsLongResults, r.start.isNumeric, r.end.isNumeric, r.end.seconds - from >= Self.longResult {
                             self.takeLongResult(heard, lane: lane, until: r.end.seconds)
                             lane.lastChange = Date()
                             self.lastHeardAt = Date()
@@ -497,7 +497,8 @@ final class Transcriber: ObservableObject {
     /// A finalized result that covers this many seconds is the recognizer handing over a long stretch at once: several
     /// sentences, few full stops, and often two speakers. It does that in Chinese, 15 to 20 seconds at a time; in
     /// English it finalizes sentence by sentence and a result this long is rare. Such a result is not held back for
-    /// a pause or a sentence end: it becomes lines at once, one for each speaker's turn.
+    /// a pause or a sentence end: it becomes lines at once, one for each speaker's turn. English is left out
+    /// (`SessionLanguage.cutsLongResults`), so its lines are made as they always were.
     nonisolated static let longResult = 10.0
 
     /// A result cut into phrases at its pauses. The recognizer's times run on from word to word with the pauses
@@ -804,7 +805,7 @@ final class Transcriber: ObservableObject {
     nonisolated static func transcribeFile(_ url: URL, language: SessionLanguage = .english) async throws -> [TimedUtterance] {
         merge(try await phrases(in: url, language: language).flatMap { p -> [TimedUtterance] in
             // A long stretch handed over at once is cut at its pauses; `merge` joins what was said without a real one.
-            if p.end - p.start >= longResult { return cutAtPauses(p.text) }
+            if language.cutsLongResults, p.end - p.start >= longResult { return cutAtPauses(p.text) }
             let text = Words.tidy(String(p.text.characters)).trimmingCharacters(in: .whitespacesAndNewlines)
             return text.isEmpty ? [] : [TimedUtterance(text: text, start: p.start, end: p.end)]
         })

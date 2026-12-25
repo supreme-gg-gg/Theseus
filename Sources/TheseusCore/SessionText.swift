@@ -204,7 +204,7 @@ enum SessionText: CaseIterable {
 
         .couldntVerify: "未能核实，请谨慎参考",
         .noWebSearch: "未联网搜索，直接作答",
-        .re: "关于：“%@”",
+        .re: "关于“%@”",
         .source: "%d 个来源", .sources: "%d 个来源", .sourcesHeading: "来源",
         .confidence: "可信度", .high: "高", .medium: "中", .low: "低", .time: "时间",
 
@@ -285,6 +285,13 @@ extension SessionLanguage {
         guard SessionText.wording[id] != nil, let text = SessionText.saved[saved] else { return saved }
         return self[text]
     }
+
+    /// Dates and times beside that wording are written the same way: in this language when it has wording of its own.
+    /// nil for English, whose dates stay as the system writes them.
+    var dateLocale: Locale? { SessionText.wording[id] == nil ? nil : locale }
+
+    /// A date format as it is, or in this language when the language has wording of its own.
+    func dated(_ style: Date.FormatStyle) -> Date.FormatStyle { dateLocale.map { style.locale($0) } ?? style }
 
     /// A speaker as the transcript shows them: the name they were given, else "Speaker 2" in this language.
     func speakerName(_ raw: String, names: [String: String]?) -> String {

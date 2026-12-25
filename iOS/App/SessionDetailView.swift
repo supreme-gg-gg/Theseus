@@ -99,7 +99,7 @@ struct RecapView: View {
             Section {
                 VStack(alignment: .leading, spacing: Space.small) {
                     Text(recap.title).font(.title2.weight(.bold))
-                    Text("\(recap.date.formatted(date: .abbreviated, time: .shortened)) · \(recap.stats)\(cost.map { $0 > 0 ? " · " + language.text(.aboutCost, $0) : "" } ?? "")")
+                    Text("\(recap.date.formatted(language.dated(Date.FormatStyle(date: .abbreviated, time: .shortened)))) · \(recap.stats)\(cost.map { $0 > 0 ? " · " + language.text(.aboutCost, $0) : "" } ?? "")")
                         .font(.subheadline).foregroundStyle(.secondary)
                     if !recap.centralQuestion.isEmpty && recap.centralQuestion != recap.title && recap.centralQuestion != "Discussion" {
                         Text(recap.centralQuestion).font(.body).padding(.top, 4)

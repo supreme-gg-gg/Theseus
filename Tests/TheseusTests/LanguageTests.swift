@@ -61,6 +61,9 @@ final class LanguageTests: XCTestCase {
         XCTAssertEqual(Words.join("Rents went up.", "Then they fell."), "Rents went up. Then they fell.")
         XCTAssertEqual(Words.firstWords("one two three four", 3), "one two three")
         XCTAssertNil(Words.firstWords("one two three", 3))
+        // The one rule made for another recognizer's habits is off in English.
+        XCTAssertFalse(SessionLanguage.english.cutsLongResults)
+        XCTAssertTrue(SessionLanguage.chinese.cutsLongResults)
     }
 
     func testEnglishPromptsAreSentUnchanged() {

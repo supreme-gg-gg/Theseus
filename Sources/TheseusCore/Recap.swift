@@ -208,8 +208,9 @@ struct Recap {
 
     /// Plain Markdown, for copying into notes or show notes.
     var markdown: String {
-        let df = DateFormatter(); df.dateStyle = .medium; df.timeStyle = .short
         let l = language
+        let df = DateFormatter(); df.dateStyle = .medium; df.timeStyle = .short
+        if let locale = l.dateLocale { df.locale = locale }
         // "**Central question:** …": a space after the bold part where the language's colon doesn't bring its own.
         func bold(_ t: SessionText) -> String { "**\(l[t])**" + (l[.colon].hasSuffix(" ") ? " " : "") }
         func list(_ t: SessionText, _ items: [String]) -> String {

@@ -24,9 +24,12 @@ struct SessionLanguage: Identifiable, Hashable, Sendable {
     var sumNotes = false
     /// Offered, but not yet tried in enough real conversations: the apps say so where the language is chosen.
     var experimental = false
+    /// A stretch the recognizer hands over all at once (`Transcriber.longResult`) is cut at its pauses into
+    /// speaker turns. Off for English only, whose lines are made exactly as they were before other languages.
+    var cutsLongResults = true
 
     static let english = SessionLanguage(id: "en", name: "English", recognizer: "en-US", writtenAs: nil,
-                                         wakePhrase: true, doubtPhrases: true, sumNotes: true)
+                                         wakePhrase: true, doubtPhrases: true, sumNotes: true, cutsLongResults: false)
     static let chinese = SessionLanguage(id: "zh-Hans", name: "Chinese (Mandarin)", recognizer: "zh-CN",
                                          writtenAs: "Simplified Chinese (Mandarin)", experimental: true)
 

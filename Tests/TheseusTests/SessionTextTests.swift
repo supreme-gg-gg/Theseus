@@ -173,7 +173,7 @@ final class SessionTextTests: XCTestCase {
     func testAChineseSessionReadsInChinese() {
         XCTAssertEqual(card(.factCheck, .disputed).kicker(in: zh), "事实核查 · 不实")
         XCTAssertEqual(card(.answer, .na, origin: .direct).kicker(in: zh), "你的提问")
-        XCTAssertEqual(card(.factCheck, .mixed, about: "房租降了 5%").reLine(in: zh), "关于：“房租降了 5%”")
+        XCTAssertEqual(card(.factCheck, .mixed, about: "房租降了 5%").reLine(in: zh), "关于“房租降了 5%”")
         XCTAssertEqual(note(.hiddenPremise).kicker(in: zh), "推理 · 隐含假设")
         XCTAssertEqual(zh.count(1, .source, .sources), "1 个来源")
         XCTAssertEqual(zh.shown("Discussion"), "讨论")

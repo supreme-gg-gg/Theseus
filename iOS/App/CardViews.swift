@@ -73,7 +73,7 @@ struct CardDetailView: View {
                 }
                 Section {
                     if card.unsearched != true { LabeledContent(language[.confidence], value: card.confidence.title(in: language)) }
-                    LabeledContent(language[.time], value: card.createdAt.formatted(date: .omitted, time: .shortened))
+                    LabeledContent(language[.time], value: card.createdAt.formatted(language.dated(Date.FormatStyle(date: .omitted, time: .shortened))))
                 }
             }
             .navigationBarTitleDisplayMode(.inline)

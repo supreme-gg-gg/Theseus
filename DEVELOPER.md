@@ -234,7 +234,7 @@ Everything else goes by the script the text is written in, with no list of langu
 | Sentences | `Transcriber.sentenceEnd` | Any mark Unicode calls a sentence end, with the guards for "2.5" and "U.S." kept. |
 | Joining | `Words.join`, `Words.tidy` | No space between stretches of writing that takes none, and none before a number or a comma inside it. |
 | Quotes in notes | `ReasoningRules.words` | Character by character where there are no spaces, with Traditional folded to Simplified and full-width forms to half-width. |
-| Long results | `Transcriber.longResult` | In English the recognizer finalizes sentence by sentence. In Chinese it hands over 15 to 20 seconds at once, with few full stops and often two speakers. A result of 10 s or more is cut at its pauses and becomes one line for each speaker's turn, straight away. |
+| Long results | `Transcriber.longResult` | In English the recognizer finalizes sentence by sentence. In Chinese it hands over 15 to 20 seconds at once, with few full stops and often two speakers. A result of 10 s or more is cut at its pauses and becomes one line for each speaker's turn, straight away. English alone leaves this off (`cutsLongResults`), so its lines are made as they were before there were other languages. |
 
 **To add a language**, add its entry and its table of wording, and test it. None of this needs new code unless a test shows a rule above is wrong for it.
 
