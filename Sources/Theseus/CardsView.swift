@@ -41,7 +41,7 @@ struct CardsColumn: View {
                         .buttonStyle(.borderless)
                         .help("All cards and notes (\(session.cards.count + session.notes.count))")
                         .popover(isPresented: $showHistory, arrowEdge: .bottom) {
-                            CardHistory(session: session).sessionLanguage(session.language)
+                            CardHistory(session: session).environment(\.sessionLanguage, session.language)
                         }
                     }
                 }
@@ -67,7 +67,7 @@ struct CardsColumn: View {
                     .padding(Space.medium)
                     .animation(.unlessReduced(reduceMotion, .spring(duration: 0.35)), value: visible.map(\.id))
                 }
-                .sessionLanguage(session.language)   // the cards, notes and claims; the header and Ask stay in English
+                .environment(\.sessionLanguage, session.language)   // the cards, notes and claims; the header and Ask stay in English
                 Divider()
                 AskRow(session: session, transcriber: transcriber)
             }
@@ -94,45 +94,17 @@ struct LanguagePicker: View {
     @ObservedObject var session: Session
     var listening: Bool
     @AppStorage(SessionLanguage.defaultsKey) private var preferred = SessionLanguage.english.id
-
-    var body: some View {
-        Menu("Language") {
-            LanguageMenuItems(selection: Binding(get: { session.lines.isEmpty ? SessionLanguage.saved(preferred) : session.language },
-                                                 set: { preferred = $0.id; session.setLanguage($0) }))
-        }
-        .disabled(!session.lines.isEmpty || listening)
-        .help("The language this session is spoken in. Theseus transcribes it and writes its cards and map in it. It is chosen before the session starts.")
-    }
-}
-
-/// The languages to choose from, as the items of a menu: the settled ones, then the experimental ones under their
-/// own heading, where a language spoken in several regions is a submenu of them. Only languages the recognizer on
-/// this Mac supports are listed (`LanguageChoices`).
-struct LanguageMenuItems: View {
-    @Binding var selection: SessionLanguage
+    /// The languages the recognizer on this Mac supports.
     @ObservedObject private var choices = LanguageChoices.shared
 
     var body: some View {
-        let list = SessionLanguage.grouped(choices.list(with: selection))
-        ForEach(list.settled) { item($0, title: $0.name) }
-        if !list.experimental.isEmpty {
-            Section("Experimental") {
-                ForEach(list.experimental, id: \.family) { group in
-                    if group.languages.count == 1, let only = group.languages.first {
-                        item(only, title: only.name)
-                    } else {
-                        Menu(group.family) {
-                            ForEach(group.languages) { item($0, title: $0.variant ?? $0.name) }
-                        }
-                    }
-                }
-            }
+        let current = session.lines.isEmpty ? SessionLanguage.saved(preferred) : session.language
+        Picker("Language", selection: Binding(get: { current }, set: { preferred = $0.id; session.setLanguage($0) })) {
+            ForEach(choices.list(with: current)) { Text($0.listName).tag($0) }
         }
-    }
-
-    /// One language, with a tick when it is the one chosen.
-    private func item(_ language: SessionLanguage, title: String) -> some View {
-        Toggle(title, isOn: Binding(get: { selection == language }, set: { if $0 { selection = language } }))
+        .pickerStyle(.menu)
+        .disabled(!session.lines.isEmpty || listening)
+        .help("The language this session is spoken in. Theseus transcribes it and writes its cards and map in it. It is chosen before the session starts.")
     }
 }
 

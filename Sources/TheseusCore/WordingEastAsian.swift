@@ -1,8 +1,7 @@
 import Foundation
 
-// The fixed wording of a session (`SessionText`) in Japanese, Korean and Traditional Chinese.
-// Written by Claude and not yet read by a native speaker. Traditional Chinese follows the Simplified table that
-// was reviewed, word for word, with Taiwan's terms; Hong Kong's is that table with the few words that differ there.
+// The fixed wording of a session (`SessionText`) in Japanese and Korean.
+// Written by Claude and not yet read by a native speaker.
 
 extension SessionText {
     static let japanese: [SessionText: String] = [
@@ -158,90 +157,4 @@ extension SessionText {
 
         .comma: ", ", .colon: ": ", .semicolon: "; ", .inBrackets: " (%@)", .afterQuote: ". ", .quoted: "“%@”",
     ]
-
-    /// Traditional Chinese as written in Taiwan.
-    static let chineseTraditional: [SessionText: String] = [
-        .factCheck: "事實查核", .data: "數據", .research: "研究", .news: "新聞", .definition: "定義", .answer: "回答",
-        .youAsked: "你的提問",
-        .supported: "證據支持", .disputed: "證據不符", .mixed: "證據不一", .unclear: "尚不明確",
-
-        .couldntVerify: "未能查證，請謹慎參考",
-        .noWebSearch: "未上網搜尋，直接作答",
-        .re: "關於「%@」",
-        .source: "%d 個來源", .sources: "%d 個來源", .sourcesHeading: "來源",
-        .confidence: "把握", .high: "高", .medium: "中", .low: "低", .time: "時間",
-
-        .answering: "正在回答", .researching: "正在查資料", .unverifiedCard: "未查證：%@",
-
-        .noReliableAnswer: "未找到可靠的答案",
-        .couldntFinish: "這個問題沒能答完",
-        .searchedNoAnswer: "Theseus 搜尋後仍未找到可信的答案。",
-        .foundNoAnswer: "Theseus 未能找到可信的答案。",
-        .cantReachClaude: "Theseus 無法連線到 Claude。請檢查網路後再問一次。",
-        .keyNotAccepted: "Claude 未接受 API 金鑰。請在設定（Settings）中檢查後再問一次。",
-        .declined: "Claude 拒絕回答這個問題。",
-        .askAgain: "請再問一次。",
-
-        // Cards that rest on earlier sessions of a project.
-        .fromEarlier: "先前談到", .earlierSessions: "以往的討論", .episodeNumber: "第 %@ 集",
-        .notInEpisodes: "往期節目中未找到", .notInConversations: "以往的對話中未找到",
-        .notFoundUnread: "未找到，但有部分內容無法讀取",
-        .notAmongTopics: "已查看%@的話題和要點，沒有找到。",
-        .oneEpisode: "僅有的 1 集節目", .severalEpisodes: " %d 集節目",
-        .oneConversation: "僅有的 1 次對話", .severalConversations: " %d 次對話",
-        .couldBeMissed: "一帶而過的內容可能會漏掉。",
-        .partUnread: "%@有部分內容無法讀取，也許就在其中。", .andMore: "%@等，另有 %d 次",
-
-        .worthChecking: "值得查核", .notCheckedYet: "尚未查核", .checking: "正在查核…",
-        .checkedNoAnswer: "已查核，暫無明確結論",
-        .check: "查核", .checkNamed: "查核：%@", .showAll: "顯示全部 %d 項", .showFewer: "收合", .toCheck: "%d 項待查核",
-
-        .reasoning: "推理", .doesntFollow: "推論不成立", .unstatedAssumption: "隱含假設",
-        .conflictsWithEarlier: "前後矛盾", .numbersDontAddUp: "數字對不上",
-        .earlier: "先前", .now: "現在", .reasoningNote: "推理提示",
-
-        .agreed: "已有共識", .contested: "有爭議", .unresolved: "尚無定論", .notExplored: "未探討",
-        .discussingNow: "正在討論", .notDiscussedYet: "尚未討論", .offTrack: "離題", .tangent: "題外話",
-        .forSide: "支持", .against: "反對", .openQuestion: "待解答的問題", .notRaisedYet: "尚未提及",
-        .gap: "%d 處未談到", .gaps: "%d 處未談到",
-
-        .discussion: "討論", .earlierTopics: "較早的話題", .speaker: "說話者 %d",
-
-        .cardAboutThis: "有相關卡片", .claimNotChecked: "事實性說法，尚未查核",
-        .supportedByEvidence: "有證據支持", .disputedByEvidence: "與證據不符", .mixedEvidence: "證據不一",
-        .firstSaid: "最早提到：「%@」",
-        .pointFoldedIn: "已併入 %d 個相關要點", .pointsFoldedIn: "已併入 %d 個相關要點",
-        .checkThisClaim: "查核這個說法", .checkThisClaimQuestion: "查核這個說法：%@",
-
-        .currentTopic: "目前話題", .cards: "卡片", .earlierTopicsHeading: "較早的話題",
-        .points: "要點", .noPointsYet: "暫無要點。", .evidence: "證據", .question: "問題", .point: "要點", .discussed: "已討論",
-        .showAllPoints: "顯示全部要點", .showAllPointsCount: "顯示全部 %d 個要點",
-        .waitingForTalk: "等待對話開始…", .findingTopic: "正在辨識話題…",
-        .noCardsInChat: "本次對話沒有卡片。", .noMap: "沒有話題圖", .tooShortToMap: "對話太短，未能產生話題圖。",
-
-        .minutes: "%d 分鐘", .topic: "%d 個話題", .topics: "%d 個話題", .checkedCount: "查核 %d 項", .aboutCost: "約 $%.2f",
-        .pointUnsettled: "仍有 %d 個要點尚無定論", .pointsUnsettled: "仍有 %d 個要點尚無定論",
-        .questionUnexplored: "%d 個問題無人探討", .questionsUnexplored: "%d 個問題無人探討",
-        .worthPickingUp: "，值得下次繼續討論。",
-        .plannedNotDiscussed: "計畫討論但未談到", .checkedDuringTalk: "討論中查核的內容",
-        .reasoningToRevisit: "待推敲的推理", .notExploredItem: "未探討：%@", .fromLine: "始於 L%d",
-        .nothingMapped: "本次討論未整理出話題。", .noTopicsMapped: "本次對話未整理出話題。",
-
-        .centralQuestion: "核心問題：", .topicsHeading: "話題", .tangentLower: "題外話", .offTrackLower: "離題",
-        .plannedNotDiscussedLower: "計畫討論但未談到：", .checkedHeading: "已查核", .sourceLink: "來源",
-        .verdictSupported: "證據支持", .verdictDisputed: "證據不符", .verdictMixed: "證據不一", .verdictUnclear: "尚不明確",
-        .verdictNone: "不適用",
-
-        .comma: "，", .colon: "：", .semicolon: "；", .inBrackets: "（%@）", .afterQuote: "。", .quoted: "「%@」",
-    ]
-
-    /// Traditional Chinese as written in Hong Kong, for Cantonese sessions: the labels are in standard written
-    /// Chinese, as Hong Kong's apps and newspapers are, with Hong Kong's terms where they differ from Taiwan's.
-    static let chineseHongKong: [SessionText: String] = chineseTraditional.merging([
-        .cantReachClaude: "Theseus 無法連接 Claude。請檢查網絡後再問一次。",
-        .keyNotAccepted: "Claude 未接受 API 密鑰。請在設定（Settings）中檢查後再問一次。",
-        .showFewer: "收起", .speaker: "講者 %d",
-        .findingTopic: "正在識別話題…", .tooShortToMap: "對話太短，未能生成話題圖。",
-        .plannedNotDiscussed: "計劃討論但未談到", .plannedNotDiscussedLower: "計劃討論但未談到：",
-    ]) { _, hongKong in hongKong }
 }

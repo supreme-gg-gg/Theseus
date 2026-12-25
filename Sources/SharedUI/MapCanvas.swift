@@ -116,10 +116,6 @@ struct MapCanvas: View {
     var opensOnFirstTopic = false
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    /// The direction the session's language is written in. The tree itself always grows from left to right, so
-    /// that panning, fitting and following work on the same coordinates in every language; the text inside a node
-    /// keeps its own direction.
-    @Environment(\.layoutDirection) private var direction
     /// 1 at the standard text size. Capped: past 1.6x a node is wider than a phone.
     @ScaledMetric(relativeTo: .body) private var rawTextScale: CGFloat = 1
     private var textScale: CGFloat { min(1.6, max(1, rawTextScale)) }
@@ -153,7 +149,6 @@ struct MapCanvas: View {
                                         hasCard: withCards.contains(id),
                                         canCollapse: p.childCount > 0 && p.node.type != .root,
                                         toggle: { toggle(id, isCollapsed) })
-                                .environment(\.layoutDirection, direction)
                                 .frame(width: p.frame.width, height: p.frame.height)
                                 .position(x: p.frame.midX, y: p.frame.midY)
                                 .onTapGesture { selected = (selected == id ? nil : id) }
@@ -201,7 +196,6 @@ struct MapCanvas: View {
             .onChange(of: layout.size) { _, _ in layoutChanged(layout) }
             .onChange(of: selected) { _, new in if let new { center(new, layout) } }
         }
-        .environment(\.layoutDirection, .leftToRight)
     }
 
     /// A calm camera. Within a topic it only moves when the current node is out of view. When the talk

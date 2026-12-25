@@ -33,7 +33,7 @@ enum Outline {
         var found: String?
         line.enumerateSubstrings(in: line.startIndex..., options: .bySentences) { sentence, _, _, stop in
             let s = (sentence ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
-            if let last = s.last(where: { !"\"”’')」』）".contains($0) }), "?？؟".contains(last) { found = s; stop = true }
+            if let last = s.last(where: { !"\"”’')」』）".contains($0) }), "?？".contains(last) { found = s; stop = true }
         }
         guard var q = found else { return nil }
         // "Main question: …": a few words and a colon, with the question after it.

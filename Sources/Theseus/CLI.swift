@@ -21,7 +21,7 @@ enum CLI {
       theseus replay <file> [options]
           <file>                .txt/.md (one utterance per line; a line that starts with [ask] is a question
                                 asked with the Ask button) or an audio file
-          --language L          the language of the talk: en (default), or any that `theseus languages` lists
+          --language L          the language of the talk: en (default) | zh | fr | de | ja | ko | es (`theseus languages`)
           --out DIR             where to write the run (default: runs/<name>-<timestamp>); replaces a previous run there
           --force               replace --out even if it isn't a previous run
           --model M             research model (default: claude-opus-5-5)
@@ -53,7 +53,7 @@ enum CLI {
           --speakers adds "Speaker n:" labels; --language as for replay.
 
       theseus languages
-          Lists every language a session can be held in: its id for --language, its name, the recognizer's locale,
+          Lists the languages a session can be held in: its id for --language, its name, the recognizer's locale,
           whether the recognizer on this Mac supports it and whether its speech model is installed. No model calls.
 
       theseus episode <session-dir> [-o episode.m4a] [--start S] [--end S] [--as-recorded]
@@ -157,7 +157,8 @@ enum CLI {
     static func language(_ o: Options) throws -> SessionLanguage {
         guard let name = o.value("language") else { return .english }
         guard let l = SessionLanguage.matching(name) else {
-            throw LLMError(kind: .api, message: "Unknown --language \(name). `theseus languages` lists them: an id (zh-Hans, es-MX), a bare code (zh, es) or the start of a name (spanish).")
+            let known = SessionLanguage.tested.map { "\($0.id) (\($0.name))" }.joined(separator: ", ")
+            throw LLMError(kind: .api, message: "Unknown --language \(name). Use one of: \(known).")
         }
         return l
     }
@@ -165,12 +166,11 @@ enum CLI {
     /// `theseus languages`: what a session can be held in, and what this Mac's recognizer makes of each.
     static func languages() async -> Int32 {
         let supported = Set(await ModelSetup.supportedLanguages())
-        print("id        name                           recognizer  labels   on this Mac")
-        for l in SessionLanguage.all {
+        print("id        name                 recognizer  on this Mac")
+        for l in SessionLanguage.tested {
             let state = !supported.contains(l) ? "not supported" : await ModelSetup.speechModelInstalled(l) ? "model installed" : "model downloads on first use"
-            let labels = l.wording == nil ? "English" : "own"
-            print(l.id.padding(toLength: 10, withPad: " ", startingAt: 0) + l.name.padding(toLength: 31, withPad: " ", startingAt: 0)
-                  + l.recognizer.padding(toLength: 12, withPad: " ", startingAt: 0) + labels.padding(toLength: 9, withPad: " ", startingAt: 0) + state)
+            print(l.id.padding(toLength: 10, withPad: " ", startingAt: 0) + l.name.padding(toLength: 21, withPad: " ", startingAt: 0)
+                  + l.recognizer.padding(toLength: 12, withPad: " ", startingAt: 0) + state)
         }
         let kept = await ModelSetup.keptModels()
         print("\nSpeech models kept for this app: \(kept.locales.isEmpty ? "none" : kept.locales.joined(separator: ", ")) (the system allows \(kept.limit) at a time; Theseus gives one back when another language needs the room).")

@@ -2,9 +2,10 @@ import Foundation
 import XCTest
 @testable import Theseus
 
-/// Every language a session can be held in: its entry, its table of wording, and the text rules in its script.
-/// English (US) and Chinese (Mandarin) are pinned in LanguageTests and SessionTextTests; these cover the rest.
-final class AllLanguagesTests: XCTestCase {
+/// The languages added after English and Chinese (French, German, Japanese, Korean, Spanish): their entries, their
+/// tables of wording, and the text rules in their scripts. English and Chinese (Mandarin) are pinned in
+/// LanguageTests and SessionTextTests.
+final class AddedLanguagesTests: XCTestCase {
     private func language(_ name: String) -> SessionLanguage { SessionLanguage.matching(name)! }
 
     private func blanks(_ s: String) -> [String] {
@@ -14,85 +15,42 @@ final class AllLanguagesTests: XCTestCase {
 
     // MARK: The list
 
-    func testEveryEntryIsWhole() {
-        let all = SessionLanguage.all
-        XCTAssertEqual(Set(all.map(\.id)).count, all.count, "ids are saved with sessions and must differ")
+    func testTheListIsTheSevenOffered() {
+        let all = SessionLanguage.tested
+        XCTAssertEqual(all.map(\.id), ["en", "zh-Hans", "fr-FR", "de-DE", "ja-JP", "ko-KR", "es-ES"], "the order the pickers list them in")
+        XCTAssertEqual(all.map(\.listName), ["English", "Chinese (Mandarin), experimental", "French, experimental", "German, experimental",
+                                             "Japanese, experimental", "Korean, experimental", "Spanish, experimental"])
         XCTAssertEqual(Set(all.map(\.recognizer)).count, all.count, "one entry for each recognizer locale")
-        XCTAssertEqual(Set(all.map(\.name)).count, all.count)
-        XCTAssertEqual(all.filter { !$0.experimental }, [.english], "everything but English (US) is marked experimental")
+        XCTAssertEqual(all.filter { !$0.experimental }, [.english], "everything but English is marked experimental")
         for l in all {
             XCTAssertEqual(SessionLanguage.saved(l.id), l)
             XCTAssertEqual(SessionLanguage.matching(l.id), l)
             XCTAssertEqual(SessionLanguage.matching(l.recognizer), l)
             XCTAssertEqual(SessionLanguage.matching(l.name), l)
-            XCTAssertEqual(l.listName, l == .english ? "English (US)" : "\(l.name), experimental")
-            if let key = l.wording { XCTAssertNotNil(SessionText.wording[key], "\(l.name) names a table that isn't there: \(key)") }
+            if l != .english { XCTAssertNotNil(SessionText.wording[l.id], "\(l.name) has no table of wording") }
         }
-        XCTAssertEqual(Set(all.compactMap(\.wording)), Set(SessionText.wording.keys), "a table no language uses")
-        // The ids of the first two languages are in saved sessions.
-        XCTAssertEqual(SessionLanguage.english.id, "en")
-        XCTAssertEqual(SessionLanguage.chinese.id, "zh-Hans")
-        XCTAssertEqual(SessionLanguage.chinese.recognizer, "zh-CN")
+        XCTAssertEqual(Set(all.map(\.id)).subtracting(["en"]), Set(SessionText.wording.keys), "a table no language uses")
+        // A bare code or a name on the command line.
+        XCTAssertEqual(["es", "de", "fr", "ja", "ko", "zh", "en", "spanish", "German"].map { language($0).id },
+                       ["es-ES", "de-DE", "fr-FR", "ja-JP", "ko-KR", "zh-Hans", "en", "es-ES", "de-DE"])
+        // A session saved in a language this version doesn't offer opens as English (its content is unchanged).
+        XCTAssertEqual(SessionLanguage.saved("it-IT"), .english)
+        XCTAssertNil(SessionLanguage.matching("it"))
     }
 
-    func testABareCodeIsTheFirstOfItsFamily() {
-        XCTAssertEqual(language("es").id, "es-ES")
-        XCTAssertEqual(language("es-MX").name, "Spanish (Mexico)")
-        XCTAssertEqual(language("spanish (mex").id, "es-MX")
-        XCTAssertEqual(language("de").id, "de-DE")
-        XCTAssertEqual(language("fr").id, "fr-FR")
-        XCTAssertEqual(language("pt").id, "pt-BR")
-        XCTAssertEqual(language("zh"), .chinese)
-        XCTAssertEqual(language("en"), .english)
-        XCTAssertEqual(language("ur").id, "ur-IN")
-        XCTAssertEqual(language("cantonese").id, "zh-HK")
-    }
-
-    func testEnglishOfOtherRegionsIsEnglish() {
-        let regions = SessionLanguage.all.filter { $0.family == "English" && $0 != .english }
-        XCTAssertEqual(regions.count, 8)
-        for l in regions {
-            XCTAssertNil(l.writtenAs, "the prompts are sent as for English (US)")
-            XCTAssertNil(l.wording)
-            XCTAssertNil(l.dateLocale)
-            XCTAssertEqual([l.wakePhrase, l.doubtPhrases, l.sumNotes, l.cutsLongResults], [true, true, true, false], l.name)
-            XCTAssertEqual(Prompts.inLanguage("system", l), "system")
-        }
-    }
-
-    func testOtherLanguagesAreNamedInThePrompts() {
-        for l in SessionLanguage.all where l.family != "English" {
+    func testAddedLanguagesAreNamedInThePrompts() {
+        for l in SessionLanguage.tested where l != .english {
             let name = try! XCTUnwrap(l.writtenAs, l.name)
             XCTAssertTrue(Prompts.inLanguage("system", l).contains("held in \(name)"), l.name)
             XCTAssertEqual([l.wakePhrase, l.doubtPhrases, l.sumNotes, l.cutsLongResults], [false, false, false, true], l.name)
         }
-        XCTAssertEqual(Prompts.inLanguage("system", .chinese), Prompts.inLanguage("system", SessionLanguage(id: "x", name: "x", recognizer: "zh-CN", writtenAs: "Simplified Chinese (Mandarin)")))
-    }
-
-    func testMenusGroupRegionsUnderTheirLanguage() {
-        let list = SessionLanguage.grouped(SessionLanguage.all)
-        XCTAssertEqual(list.settled, [.english])
-        XCTAssertEqual(list.experimental.map(\.family), list.experimental.map(\.family).sorted(), "families in order of name")
-        let spanish = list.experimental.first { $0.family == "Spanish" }!
-        XCTAssertEqual(spanish.languages.compactMap(\.variant), ["Spain", "Chile", "Mexico", "US"], "the one a bare code means comes first")
-        XCTAssertEqual(list.experimental.first { $0.family == "Chinese" }!.languages.compactMap(\.variant), ["Mandarin", "Mandarin, Taiwan"])
-        XCTAssertEqual(list.experimental.first { $0.family == "English" }!.languages.count, 8)
-        XCTAssertEqual(list.experimental.first { $0.family == "Urdu" }!.languages.map(\.name), ["Urdu"])
-        XCTAssertNil(language("urdu").variant)
-        XCTAssertEqual(list.experimental.flatMap(\.languages).count + 1, SessionLanguage.all.count)
-        // A device that supports only some of them lists only those.
-        let few = SessionLanguage.grouped([.english, language("ja"), language("es-MX")])
-        XCTAssertEqual(few.experimental.map(\.family), ["Japanese", "Spanish"])
+        XCTAssertEqual(Prompts.inLanguage("system", .english), "system", "English prompts are sent as they are")
     }
 
     @MainActor func testAPickerKeepsTheLanguageInUse() {
         let choices = LanguageChoices()
         XCTAssertEqual(choices.list(with: .english), [.english])
-        XCTAssertEqual(choices.list(with: language("ur")), [.english, language("ur")], "a session from another device keeps its language in the list")
-    }
-
-    func testOnlyUrduIsRightToLeft() {
-        XCTAssertEqual(SessionLanguage.all.filter(\.rightToLeft).map(\.id), ["ur-IN"])
+        XCTAssertEqual(choices.list(with: language("ko")), [.english, language("ko")], "a session from another device keeps its language in the list")
     }
 
     // MARK: The tables
@@ -119,13 +77,8 @@ final class AllLanguagesTests: XCTestCase {
 
     /// A table is in its own script: a table pasted under the wrong name, or left in English, fails here.
     func testEveryTableIsInItsOwnScript() {
-        let scripts: [String: ClosedRange<UInt32>] = [
-            "zh-Hans": 0x4E00...0x9FFF, "zh-Hant": 0x4E00...0x9FFF, "yue-Hant": 0x4E00...0x9FFF, "yue-Hans": 0x4E00...0x9FFF,
-            "ja": 0x3040...0x9FFF, "ko": 0xAC00...0xD7A3, "hi": 0x0900...0x097F, "mr": 0x0900...0x097F, "ne": 0x0900...0x097F,
-            "bn": 0x0980...0x09FF, "pa": 0x0A00...0x0A7F, "gu": 0x0A80...0x0AFF, "ta": 0x0B80...0x0BFF, "te": 0x0C00...0x0C7F,
-            "kn": 0x0C80...0x0CFF, "ml": 0x0D00...0x0D7F, "ur": 0x0600...0x06FF,
-        ]
-        let latin: Set<String> = ["de", "de-CH", "es", "fr", "it", "pt-BR", "pt-PT"]
+        let scripts: [String: ClosedRange<UInt32>] = ["zh-Hans": 0x4E00...0x9FFF, "ja-JP": 0x3040...0x9FFF, "ko-KR": 0xAC00...0xD7A3]
+        let latin: Set<String> = ["de-DE", "es-ES", "fr-FR"]
         XCTAssertEqual(Set(scripts.keys).union(latin), Set(SessionText.wording.keys))
         let words: [SessionText] = [.factCheck, .supported, .disputed, .agreed, .contested, .discussion, .sourcesHeading, .reasoning, .tangent]
         for (key, table) in SessionText.wording {
@@ -143,12 +96,10 @@ final class AllLanguagesTests: XCTestCase {
                 XCTAssertLessThan(same.count, 12, "\(key) is still English in: \(same)")
             }
         }
-        // Tables that share a script differ: Hindi, Marathi and Nepali; the two Portugueses; the Chineses.
-        for (a, b) in [("hi", "mr"), ("hi", "ne"), ("mr", "ne"), ("pt-BR", "pt-PT"), ("zh-Hans", "zh-Hant"), ("zh-Hant", "yue-Hant"), ("es", "it")] {
+        // Tables that share a script differ.
+        for (a, b) in [("es-ES", "fr-FR"), ("es-ES", "de-DE"), ("fr-FR", "de-DE")] {
             XCTAssertNotEqual(SessionText.wording[a], SessionText.wording[b], "\(a) and \(b)")
         }
-        XCTAssertFalse(SessionText.wording["de-CH"]!.values.contains { $0.contains("ß") })
-        XCTAssertTrue(SessionText.wording["de"]!.values.contains { $0.contains("ß") } || SessionText.wording["de"] == SessionText.wording["de-CH"])
     }
 
     /// A verdict says what the evidence does. The four differ, and the card's word and the recap's word agree.
@@ -164,10 +115,9 @@ final class AllLanguagesTests: XCTestCase {
         }
     }
 
-    /// Numbers are filled in with the digits 0 to 9 in every language, a count keeps its number, and the wording
-    /// for one and for several is used for one and for several.
+    /// A count keeps its number, and the wording for one and for several is used for one and for several.
     func testCountsAndNumbers() {
-        for l in SessionLanguage.all {
+        for l in SessionLanguage.tested {
             for (one, several) in [(SessionText.source, SessionText.sources), (.topic, .topics), (.gap, .gaps), (.pointFoldedIn, .pointsFoldedIn),
                                    (.pointUnsettled, .pointsUnsettled), (.questionUnexplored, .questionsUnexplored)] {
                 XCTAssertTrue(l.count(1, one, several).contains("1"), "\(l.name): \(l.count(1, one, several))")
@@ -183,7 +133,7 @@ final class AllLanguagesTests: XCTestCase {
             XCTAssertEqual(l.quoted("x").count, l.quoted("").count + 1, l.name)
         }
         // Where the language writes one and several differently, the table does.
-        for name in ["de", "es", "fr", "it", "pt"] {
+        for name in ["de", "es", "fr"] {
             let l = language(name)
             XCTAssertNotEqual(l.text(.topic, 1).replacingOccurrences(of: "1", with: ""), l.text(.topics, 1).replacingOccurrences(of: "1", with: ""), l.name)
         }
@@ -191,10 +141,8 @@ final class AllLanguagesTests: XCTestCase {
         XCTAssertEqual(SessionLanguage.english.text(.aboutCost, 0.12), "about $0.12")
         XCTAssertEqual(SessionLanguage.chinese.text(.aboutCost, 0.12), "约 $0.12")
         XCTAssertEqual(SessionLanguage.chinese.dateLocale, Locale(identifier: "zh-CN"), "Chinese dates are written as before")
-        // Nepali's own digits are not used: the cards and the transcript have 0 to 9.
-        XCTAssertEqual(language("ne").text(.aboutCost, 0.5), "लगभग $0.50")
         let day = Date(timeIntervalSince1970: 1_800_000_000)
-        for l in SessionLanguage.all where l.wording != nil {
+        for l in SessionLanguage.tested where l != .english {
             let written = day.formatted(l.dated(.dateTime.day().month().year()))
             XCTAssertTrue(written.contains("2027"), "\(l.name): \(written)")
         }
@@ -206,27 +154,14 @@ final class AllLanguagesTests: XCTestCase {
         XCTAssertEqual(SessionLanguage.chinese.quoted("房租降了"), "“房租降了”")
         XCTAssertEqual(language("de").quoted("Mieten"), "„Mieten“")
         XCTAssertEqual(language("fr").quoted("loyers"), "«\u{00A0}loyers\u{00A0}»")
-        XCTAssertEqual(language("ur").quoted("کرایہ"), "”کرایہ“", "nothing invisible is added around what is filled in")
         XCTAssertEqual(language("ja").quoted("家賃"), "「家賃」")
-        XCTAssertEqual(language("zh-TW").quoted("房租"), "「房租」")
-        for l in SessionLanguage.all { XCTAssertTrue(l.text(.re, "x").contains(l.quoted("x")), "\(l.name): \(l.text(.re, "x"))") }
-    }
-
-    /// Odia has no table: its labels are English, and the models are still told to write Odia.
-    func testALanguageWithoutATableIsLabelledInEnglish() {
-        let odia = language("odia")
-        XCTAssertNil(odia.wording)
-        XCTAssertEqual(odia[.factCheck], "Fact check")
-        XCTAssertEqual(odia.text(.sources, 3), "3 sources")
-        XCTAssertEqual(odia.shown("Discussion"), "Discussion")
-        XCTAssertEqual(odia.speakerName("Speaker 2", names: nil), "Speaker 2")
-        XCTAssertNil(odia.dateLocale)
-        XCTAssertTrue(Prompts.inLanguage("system", odia).contains("held in Odia"))
-        XCTAssertTrue(odia.experimental)
+        XCTAssertEqual(language("ko").quoted("월세"), "“월세”")
+        XCTAssertEqual(language("es").quoted("alquileres"), "“alquileres”")
+        for l in SessionLanguage.tested { XCTAssertTrue(l.text(.re, "x").contains(l.quoted("x")), "\(l.name): \(l.text(.re, "x"))") }
     }
 
     func testWhatTheEngineSavedIsShownInTheLanguage() {
-        for l in SessionLanguage.all where l.wording != nil {
+        for l in SessionLanguage.tested where l != .english {
             XCTAssertNotEqual(l.shown("Earlier topics"), "Earlier topics", l.name)
             XCTAssertNotEqual(l.shown("No reliable answer found"), "No reliable answer found", l.name)
             XCTAssertEqual(l.shown("Rent caps"), "Rent caps", "what the models wrote is left alone")
@@ -242,10 +177,6 @@ final class AllLanguagesTests: XCTestCase {
     func testWordsAreCountedInEveryScript() {
         // Written with spaces: what the spaces separate, whatever the letters.
         XCTAssertEqual("저는 찬성합니다. 아이슬란드의 실험에서는 생산성이 높아졌습니다.".wordCount, 6, "Korean is wide but spaced")
-        XCTAssertEqual("मेरे ख़याल से हाँ। आइसलैंड छोटा देश है।".wordCount, 8)
-        XCTAssertEqual("میرے خیال میں ہاں۔ آئس لینڈ چھوٹا ملک ہے۔".wordCount, 9)
-        XCTAssertEqual("আমার মনে হয় হ্যাঁ।".wordCount, 4)
-        XCTAssertEqual("நான் ஆதரிக்கிறேன். ஐஸ்லாந்து சிறிய நாடு.".wordCount, 5)
         XCTAssertEqual("Die Viertagewoche senkt die Arbeitslosenversicherungsbeiträge nicht.".wordCount, 6, "a compound is one word")
         XCTAssertEqual("¿Deberían adoptarla las empresas? Creo que sí.".wordCount, 7)
         XCTAssertEqual("C'est l'expérience islandaise qui l'a montré.".wordCount, 6)
@@ -253,27 +184,20 @@ final class AllLanguagesTests: XCTestCase {
         let japanese = "今日は週休3日制について話したいと思います。企業は導入すべきでしょうか。"
         XCTAssertEqual(japanese.split(whereSeparator: \.isWhitespace).count, 1)
         XCTAssertTrue((12...28).contains(japanese.wordCount), "\(japanese.wordCount) words")
-        let cantonese = "我覺得香港嘅樓價仲會跌，因為利息仲好高。"
-        XCTAssertTrue((8...18).contains(cantonese.wordCount), "\(cantonese.wordCount) words")
-        // Kana and Chinese characters join without a space; Hangul and Indian scripts don't.
+        // Kana and Chinese characters join without a space; Hangul and Latin letters don't.
         for c in "あカ漢語" { XCTAssertTrue(c.isUnspaced && c.joinsUnspaced, String(c)) }
-        for c in "한글कاகతಕമગਪবa" { XCTAssertFalse(c.isUnspaced || c.joinsUnspaced, String(c)) }
+        for c in "한글aéß" { XCTAssertFalse(c.isUnspaced || c.joinsUnspaced, String(c)) }
         XCTAssertTrue(Character("한").isWide, "Hangul takes two columns")
         XCTAssertEqual("한국".columns, 4)
-        XCTAssertEqual("हिंदी".columns, 2, "a letter with its vowel signs is one column")
         XCTAssertTrue("한국".isLabel)
-        XCTAssertTrue("काम".isLabel == ("काम".columns >= 3))
     }
 
     func testJoiningKeepsOrDropsTheSpaceByScript() {
         XCTAssertEqual(Words.join("저는", "찬성합니다"), "저는 찬성합니다", "Korean keeps its spaces")
         XCTAssertEqual(Words.join("生産性は", "変わりません"), "生産性は変わりません")
-        XCTAssertEqual(Words.join("मेरे ख़याल से", "हाँ"), "मेरे ख़याल से हाँ")
-        XCTAssertEqual(Words.join("میرے خیال میں", "ہاں"), "میرے خیال میں ہاں")
         XCTAssertEqual(Words.join("Ich bin", "dafür"), "Ich bin dafür")
         XCTAssertEqual(Words.tidy("직원 약 2500명이 근무 시간을 줄였는데"), "직원 약 2500명이 근무 시간을 줄였는데", "the recognizer's Korean comes back as it was")
         XCTAssertEqual(Words.tidy("公務員 2500人が労働時間を減らしました 。"), "公務員2500人が労働時間を減らしました。")
-        XCTAssertEqual(Words.tidy("लगभग 2500 कर्मचारियों ने"), "लगभग 2500 कर्मचारियों ने")
         XCTAssertEqual(Words.firstWords("저는 찬성합니다 정말로 그렇습니다", 2), "저는 찬성합니다")
         XCTAssertEqual(String(Words.fitting("주 4일 근무제를 도입해야 할까요", columns: 12)), "주 4일")
     }
@@ -282,19 +206,13 @@ final class AllLanguagesTests: XCTestCase {
 
     func testSentencesEndAtEachScriptsMarks() {
         func head(_ text: String) -> String? { Transcriber.sentenceEnd(in: text).map { String(text[...$0]) } }
-        XCTAssertEqual(head("मेरे ख़याल से हाँ। आइसलैंड के एक प्रयोग में"), "मेरे ख़याल से हाँ।", "the danda of Hindi, Marathi, Nepali, Bengali and Punjabi")
-        XCTAssertEqual(head("আমার মনে হয় হ্যাঁ। আইসল্যান্ডের একটি পরীক্ষায়"), "আমার মনে হয় হ্যাঁ।")
-        XCTAssertEqual(head("میرے خیال میں ہاں۔ آئس لینڈ کے ایک تجربے میں"), "میرے خیال میں ہاں۔", "the Urdu full stop")
-        XCTAssertEqual(head("کیا کمپنیوں کو اسے اپنانا چاہیے؟ میرے خیال میں"), "کیا کمپنیوں کو اسے اپنانا چاہیے؟", "the Urdu question mark")
         XCTAssertEqual(head("企業は導入すべきでしょうか。私は賛成です"), "企業は導入すべきでしょうか。")
         XCTAssertEqual(head("기업들이 도입해야 할까요? 저는 찬성합니다"), "기업들이 도입해야 할까요?")
         XCTAssertEqual(head("저는 찬성합니다. 아이슬란드의 실험에서는"), "저는 찬성합니다.")
-        XCTAssertEqual(head("நான் ஆதரிக்கிறேன். ஐஸ்லாந்து சிறிய நாடு"), "நான் ஆதரிக்கிறேன்.")
         XCTAssertEqual(head("¿Deberían adoptarla las empresas? Creo que sí"), "¿Deberían adoptarla las empresas?")
         XCTAssertEqual(head("Ich bin dafür. In Island haben etwa 2500 Beschäftigte"), "Ich bin dafür.")
+        XCTAssertEqual(head("Je suis pour. En Islande, environ 2500 agents"), "Je suis pour.")
         XCTAssertNil(head("Das sind etwa 2,5 Prozent und dann stieg es"), "a decimal comma ends nothing")
-        XCTAssertNil(head("लगभग 2.5 प्रतिशत और फिर बढ़ गया"), "nor a decimal point between digits")
-        XCTAssertNil(head("میرے خیال میں، ہاں"), "nor the Urdu comma")
     }
 
     // MARK: Quotes, by script
@@ -311,15 +229,6 @@ final class AllLanguagesTests: XCTestCase {
     }
 
     func testAQuoteIsFoundInEveryScript() {
-        let hindi = lines([("प्रिया", "लेकिन आइसलैंड छोटा देश है।"), ("राहुल", "मेरे पड़ोसी की कंपनी ने यह आज़माया और बंद हो गई, इसलिए यह कहीं नहीं चल सकता।")])
-        XCTAssertEqual(found("मेरे पड़ोसी की कंपनी ने यह आज़माया और बंद हो गई इसलिए यह कहीं नहीं चल सकता", in: hindi), 2)
-        XCTAssertEqual(found("“मेरे पड़ोसी की कंपनी ने यह आज़माया और बंद हो गई, इसलिए यह कहीं नहीं चल सकता।”", in: hindi), 2, "quote marks and the danda don't matter")
-        XCTAssertNil(found("मेरे पड़ोसी की कंपनी ने यह आज़माया और बहुत सफल रही", in: hindi), "not what was said")
-
-        let urdu = lines([("احمد", "میرے پڑوسی کی کمپنی نے یہ آزمایا اور بند ہو گئی، اس لیے یہ کہیں نہیں چل سکتا۔")])
-        XCTAssertEqual(found("میرے پڑوسی کی کمپنی نے یہ آزمایا اور بند ہو گئی اس لیے یہ کہیں نہیں چل سکتا", in: urdu), 1)
-        XCTAssertNil(found("میرے پڑوسی کی کمپنی نے یہ آزمایا اور کامیاب رہی", in: urdu))
-
         let korean = lines([("민수", "제 이웃 회사가 해 봤는데 망했습니다. 그러니까 어디에서도 안 됩니다.")])
         XCTAssertEqual(found("제 이웃 회사가 해 봤는데 망했습니다 그러니까 어디에서도 안 됩니다", in: korean), 1)
         XCTAssertNil(found("제 이웃 회사가 해 봤는데 성공했습니다 그러니까 어디에서나 됩니다", in: korean))
@@ -332,33 +241,28 @@ final class AllLanguagesTests: XCTestCase {
         let german = lines([("Anna", "Die Firma meines Nachbarn hat es probiert und ging pleite, also funktioniert es nirgends.")])
         XCTAssertEqual(found("die firma meines nachbarn hat es probiert und ging pleite also funktioniert es nirgends", in: german), 1)
         XCTAssertNil(found("Die Firma meines Nachbarn hat es probiert und war erfolgreich", in: german))
-
-        let tamil = lines([("அருண்", "என் பக்கத்து நிறுவனம் இதை முயன்று மூடப்பட்டது, அதனால் இது எங்கும் வேலை செய்யாது.")])
-        XCTAssertEqual(found("என் பக்கத்து நிறுவனம் இதை முயன்று மூடப்பட்டது அதனால் இது எங்கும் வேலை செய்யாது", in: tamil), 1)
     }
 
     // MARK: Transcripts and outlines
 
     func testSpeakersAreReadInScriptsWithoutCapitals() {
         let said = ReplayText.utterances("""
-        राहुल: मेरे ख़याल से हाँ।
         민수: 저는 찬성합니다.
-        احمد: میرے خیال میں ہاں۔
         健太：賛成です。
-        அருண்: ஆம்.
-        [ask] فاطمہ: پومودورو تکنیک کیا ہے؟
+        [ask] 지현: 포모도로 기법이 뭐예요?
         Ana María: Creo que sí.
+        Élodie: Je suis pour.
         aber: das stimmt nicht.
         """)
-        XCTAssertEqual(said.map(\.speaker), ["राहुल", "민수", "احمد", "健太", "அருண்", "فاطمہ", "Ana María", nil])
-        XCTAssertEqual(said.map(\.ask), [false, false, false, false, false, true, false, false])
-        XCTAssertEqual(said[5].text, "پومودورو تکنیک کیا ہے؟")
-        XCTAssertEqual(ReplayText.utterances("क्या यह सच है? हाँ: बिल्कुल।").map(\.speaker), [nil], "a sentence is not a speaker")
+        XCTAssertEqual(said.map(\.speaker), ["민수", "健太", "지현", "Ana María", "Élodie", nil])
+        XCTAssertEqual(said.map(\.ask), [false, false, true, false, false, false])
+        XCTAssertEqual(said[2].text, "포모도로 기법이 뭐예요?")
+        XCTAssertEqual(ReplayText.utterances("정말 그럴까요? 네: 그렇습니다.").map(\.speaker), [nil], "a sentence is not a speaker")
     }
 
     func testAnOutlinesQuestionIsFoundInEveryScript() {
-        XCTAssertEqual(Outline.question(in: "پہلے قیمت کی بات۔ کیا کمپنیوں کو اسے اپنانا چاہیے؟ پھر تنخواہ۔"), "کیا کمپنیوں کو اسے اپنانا چاہیے؟")
-        XCTAssertEqual(Outline.question(in: "पहले दाम। क्या कंपनियों को इसे अपनाना चाहिए? फिर तनख़्वाह।"), "क्या कंपनियों को इसे अपनाना चाहिए?")
+        XCTAssertEqual(Outline.question(in: "먼저 비용. 기업들이 도입해야 할까요? 그다음 급여."), "기업들이 도입해야 할까요?")
+        XCTAssertEqual(Outline.question(in: "D’abord le prix. Les entreprises doivent-elles l’adopter ? Ensuite le salaire."), "Les entreprises doivent-elles l’adopter ?")
         XCTAssertEqual(Outline.question(in: "まず価格。企業は導入すべきでしょうか？次に給料。"), "企業は導入すべきでしょうか？")
         XCTAssertEqual(Outline.question(in: "Erst der Preis. Sollten Firmen sie einführen? Dann das Gehalt."), "Sollten Firmen sie einführen?")
         XCTAssertEqual(Outline.question(in: "Primero el precio. ¿Deberían adoptarla las empresas? Luego el sueldo."), "¿Deberían adoptarla las empresas?")
@@ -369,10 +273,8 @@ final class AllLanguagesTests: XCTestCase {
     func testTheLanguageOfATypedQuestion() {
         let asked = [
             "Was haben wir über die Mietpreisbremse gesagt?": "de-DE", "¿Qué dijimos sobre el alquiler?": "es-ES",
-            "Qu’avons-nous dit sur les loyers ?": "fr-FR", "Cosa abbiamo detto sugli affitti?": "it-IT",
-            "O que dissemos sobre aluguel?": "pt-BR", "किराये पर हमने क्या कहा था?": "hi-IN", "भाड्याबद्दल आपण काय बोललो?": "mr-IN",
-            "کرائے پر ہم نے کیا کہا تھا؟": "ur-IN", "家賃について何を話しましたか": "ja-JP", "Priya 가 뭐라고 했어?": "ko-KR",
-            "ভাড়া নিয়ে আমরা কী বলেছিলাম?": "bn-IN", "வாடகை பற்றி என்ன சொன்னோம்?": "ta-IN", "房租管制我們聊過什麼": "zh-TW",
+            "Qu’avons-nous dit sur les loyers ?": "fr-FR", "家賃について何を話しましたか": "ja-JP", "Priya 가 뭐라고 했어?": "ko-KR",
+            "房租管制我们聊过什么": "zh-Hans", "What did we say about rent control?": "en",
         ]
         for (question, id) in asked { XCTAssertEqual(SessionLanguage.of(question).id, id, question) }
         for short in ["Priya?", "nuclear?", "ok", "Ben on nuclear?", "Tesla Model 3 range?"] { XCTAssertEqual(SessionLanguage.of(short), .english, short) }
@@ -386,8 +288,7 @@ final class AllLanguagesTests: XCTestCase {
         XCTAssertEqual(detail(language("de"), 1, podcast: false), "Unter den Themen und Hauptpunkten des einen durchsuchten Gesprächs kommt es nicht vor.")
         XCTAssertEqual(detail(language("es"), 2, podcast: false), "No está entre los temas y puntos principales de las 2 conversaciones revisadas.")
         XCTAssertEqual(detail(language("ja"), 12, podcast: true), "調べた 12 回分の話題と主な論点の中にはありません。")
-        XCTAssertEqual(detail(language("hi"), 1, podcast: true), "खोजे गए एकमात्र एपिसोड के विषयों और मुख्य बिंदुओं में यह नहीं है।")
-        for l in SessionLanguage.all where l.wording != nil {
+        for l in SessionLanguage.tested where l != .english {
             for n in [1, 4] {
                 for podcast in [true, false] {
                     let text = detail(l, n, podcast: podcast)
@@ -402,10 +303,9 @@ final class AllLanguagesTests: XCTestCase {
         let day = Date(timeIntervalSince1970: 1_797_000_000)
         XCTAssertEqual(Moment.name(title: "Episode 9: Rent", date: day, in: language("de")), "Folge 9")
         XCTAssertEqual(Moment.name(title: "Episode 9: Rent", date: day, in: language("ja")), "第9回")
-        XCTAssertEqual(Moment.name(title: "Episode 9: Rent", date: day, in: language("or")), "Ep 9", "no table: as English")
         XCTAssertEqual(language("fr").text(.andMore, "Ép. 2, Ép. 5", 3), "Ép. 2, Ép. 5 et 3 autres")
         var reminder = Card(id: "c", createdAt: day, origin: .proactive, kind: .answer, about: "", headline: "h", detail: "", verdict: .na, confidence: .high, sources: [])
         reminder.moments = []
-        XCTAssertEqual(["de", "ko", "ur"].map { reminder.kicker(in: language($0)) }, ["Von früher", "이전 대화에서", "پہلے کی بات"])
+        XCTAssertEqual(["de", "ko"].map { reminder.kicker(in: language($0)) }, ["Von früher", "이전 대화에서"])
     }
 }

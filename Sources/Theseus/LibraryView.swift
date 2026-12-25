@@ -207,21 +207,9 @@ struct RecapView: View {
                 Text(recap.title).font(.title2.weight(.semibold)).lineLimit(2)
                 HStack(spacing: Space.small) {
                     Text(recap.date, format: language.dated(.dateTime.weekday(.wide).month().day().hour().minute()))
-                    if language.rightToLeft {
-                        // A dot at the start of right-to-left text is drawn at its far end, so each dot is a view of
-                        // its own and the pieces follow each other from the right.
-                        Text("·")
-                        Text(recap.stats)
-                        if let cost, cost > 0 {
-                            Text("·")
-                            Text(language.text(.aboutCost, cost))
-                        }
-                    } else {
-                        Text("· \(recap.stats)")
-                        if let cost, cost > 0 { Text("· " + language.text(.aboutCost, cost)) }
-                    }
+                    Text("· \(recap.stats)")
+                    if let cost, cost > 0 { Text("· " + language.text(.aboutCost, cost)) }
                 }
-                .sessionLanguage(language)
                 .font(.callout).foregroundStyle(.secondary)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -250,7 +238,7 @@ struct RecapView: View {
                 .padding(Space.large)
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
-            .sessionLanguage(language)
+            .environment(\.sessionLanguage, language)
             Divider()
             HStack {
                 Button(action: copy) { Label(copied ? "Copied" : "Copy as Markdown", systemImage: copied ? "checkmark" : "doc.on.doc") }

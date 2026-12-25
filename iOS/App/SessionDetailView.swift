@@ -32,7 +32,7 @@ struct SessionDetailView: View {
                         case .transcript: TranscriptView(session: session)
                         }
                     }
-                    .sessionLanguage(session.language)
+                    .environment(\.sessionLanguage, session.language)
                 }
             } else {
                 ContentUnavailableView("Couldn't open this chat", systemImage: "exclamationmark.triangle")
@@ -273,7 +273,7 @@ struct ReadOnlyMapView: View {
                     .padding(Space.large)
                 }
             }
-            .sheet(item: $openCard) { CardDetailView(card: $0).sessionLanguage(session.language) }
+            .sheet(item: $openCard) { CardDetailView(card: $0).environment(\.sessionLanguage, session.language) }
             .onAppear { if let first = map.topics.min(by: { ($0.firstLine > 0 ? $0.firstLine : .max) < ($1.firstLine > 0 ? $1.firstLine : .max) }) { expanded.insert(first.id) } }
         }
     }
@@ -306,7 +306,7 @@ struct CardsListView: View {
             .padding(Space.large)
         }
         .background(Color(.systemGroupedBackground))
-        .sheet(item: $open) { CardDetailView(card: $0).sessionLanguage(session.language) }
+        .sheet(item: $open) { CardDetailView(card: $0).environment(\.sessionLanguage, session.language) }
     }
 }
 

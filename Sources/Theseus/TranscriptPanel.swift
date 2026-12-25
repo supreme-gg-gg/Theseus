@@ -39,7 +39,6 @@ struct TranscriptPanel: View {
                         Color.clear.frame(height: 1).id("bottom")
                     }
                     .padding(Space.medium)
-                    .sessionLanguage(session.language)   // lines read from the right in a right-to-left language
                 }
                 .onChange(of: session.lines.count) { withAnimation(.unlessReduced(reduceMotion, .default)) { proxy.scrollTo("bottom") } }
                 .onChange(of: transcriber.partial) { proxy.scrollTo("bottom") }
@@ -155,6 +154,8 @@ struct SettingsView: View {
     @AppStorage("proactiveCardLifetime") private var lifetime: Double = 180
     @AppStorage("reasoningNotes") private var reasoningNotes = true
     @AppStorage(SessionLanguage.defaultsKey) private var language = SessionLanguage.english.id
+    /// The languages the recognizer on this Mac supports.
+    @ObservedObject private var choices = LanguageChoices.shared
     @AppStorage("model.research") private var researchModel = EngineConfig.defaultResearchModel
     @AppStorage("model.map") private var mapModel = EngineConfig.defaultMapModel
     /// Shows the Developer menu and the model choice. Off unless you work on Theseus.
@@ -224,13 +225,10 @@ struct SettingsView: View {
                 Text("Changes apply the next time you press \(podcastMode ? "Record" : "Listen").").font(.caption).foregroundStyle(.secondary)
             }
             Section("Language") {
-                LabeledContent("New sessions are in") {
-                    Menu(SessionLanguage.saved(language).listName) {
-                        LanguageMenuItems(selection: Binding(get: { SessionLanguage.saved(language) }, set: { language = $0.id }))
-                    }
-                    .fixedSize()
+                Picker("New sessions are in", selection: $language) {
+                    ForEach(choices.list(with: SessionLanguage.saved(language))) { Text($0.listName).tag($0.id) }
                 }
-                Text("Theseus transcribes the session in this language and writes its cards and map in it. A session is in one language and keeps the one it started in. The speech model for a language downloads the first time. Experimental languages haven’t been tried in real conversations, and most have had only a short test. “Hey Theseus” works in English only: in other languages, hold ⌃⌥Space or type.")
+                Text("Theseus transcribes the session in this language and writes its cards and map in it. A session is in one language and keeps the one it started in. The speech model for a language downloads the first time. Experimental languages haven’t been tried in real conversations yet. “Hey Theseus” works in English only: in other languages, hold ⌃⌥Space or type.")
                     .font(.caption).foregroundStyle(.secondary)
             }
             Section("Podcast") {

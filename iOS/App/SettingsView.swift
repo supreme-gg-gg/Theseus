@@ -6,6 +6,8 @@ struct SettingsView: View {
     @Environment(\.dismiss) private var dismiss
     @AppStorage("cardFrequency") private var frequency = CardFrequency.balanced.rawValue
     @AppStorage(SessionLanguage.defaultsKey) private var language = SessionLanguage.english.id
+    /// The languages the recognizer on this iPhone supports.
+    @ObservedObject private var choices = LanguageChoices.shared
     @State private var key = ""
     @State private var confirmRemove = false
     @State private var testState: TestState = .idle
@@ -72,15 +74,13 @@ struct SettingsView: View {
                 }
 
                 Section {
-                    NavigationLink {
-                        LanguageListView(selection: $language)
-                    } label: {
-                        LabeledContent("Language", value: SessionLanguage.saved(language).listName)
+                    Picker("Language", selection: $language) {
+                        ForEach(choices.list(with: SessionLanguage.saved(language))) { Text($0.listName).tag($0.id) }
                     }
                 } header: {
                     Text("Speech")
                 } footer: {
-                    Text("The language a new chat is spoken in. It is transcribed on this iPhone, and the cards and topics are written in it. A chat is in one language and keeps the one it started in. The speech model for a language downloads the first time.")
+                    Text("The language a new chat is spoken in. It is transcribed on this iPhone, and the cards and topics are written in it. A chat is in one language and keeps the one it started in. The speech model for a language downloads the first time. Experimental languages haven’t been tried in real conversations yet.")
                 }
             }
             .navigationTitle("Settings")
@@ -96,56 +96,5 @@ struct SettingsView: View {
     private func test() async {
         testState = .testing
         if let error = await ClaudeClient.testKey() { testState = .failed(error) } else { testState = .ok }
-    }
-}
-
-/// Settings, Language: every language the recognizer on this iPhone supports, with a search field because the list
-/// is long. The experimental ones are under their own heading.
-struct LanguageListView: View {
-    @Binding var selection: String
-    @Environment(\.dismiss) private var dismiss
-    @ObservedObject private var choices = LanguageChoices.shared
-    @State private var query = ""
-
-    var body: some View {
-        let all = choices.list(with: SessionLanguage.saved(selection))
-        let found = query.isEmpty ? all : all.filter { $0.name.localizedCaseInsensitiveContains(query) }
-        let settled = found.filter { !$0.experimental }
-        let experimental = SessionLanguage.grouped(found).experimental.flatMap(\.languages)   // the same order as the Mac's menu
-        List {
-            if !settled.isEmpty {
-                Section { ForEach(settled) { row($0) } }
-            }
-            if !experimental.isEmpty {
-                Section {
-                    ForEach(experimental) { row($0) }
-                } header: {
-                    Text("Experimental")
-                } footer: {
-                    Text("These haven’t been tried in real conversations, and most have had only a short test. Cards, topics and the recap are written in the language; their labels are in it too where Theseus has the wording.")
-                }
-            }
-        }
-        .overlay { if found.isEmpty { ContentUnavailableView.search(text: query) } }
-        .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .always), prompt: "Language or Region")
-        .navigationTitle("Language")
-        .navigationBarTitleDisplayMode(.inline)
-    }
-
-    private func row(_ language: SessionLanguage) -> some View {
-        Button {
-            selection = language.id
-            dismiss()
-        } label: {
-            HStack {
-                Text(language.name).foregroundStyle(Color.primary)   // the colour, not a button's primary style (its tint)
-                Spacer()
-                if language.id == selection {
-                    Image(systemName: "checkmark").fontWeight(.semibold).foregroundStyle(.tint).accessibilityHidden(true)
-                }
-            }
-            .contentShape(Rectangle())
-        }
-        .accessibilityAddTraits(language.id == selection ? .isSelected : [])
     }
 }

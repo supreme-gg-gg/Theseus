@@ -42,8 +42,8 @@ enum ModelSetup {
         progress(1, "")
     }
 
-    /// The system lets an app keep the speech models of a few languages at a time (five on macOS 27). Asking for one
-    /// more fails with "Too many allocated locales", so before a new language's model is asked for, the others are
+    /// The system lets an app keep the speech models of a few languages at a time (five on macOS 27), and Theseus
+    /// offers seven. Asking for one more fails with "Too many allocated locales", so before a new language's model is asked for, the others are
     /// given back until there is room: never the one about to be used, and English last. A model that was given back
     /// stays on the device until the system needs the space, and downloads again if it is gone.
     static func makeRoom(for module: SpeechTranscriber) async {
@@ -61,13 +61,13 @@ enum ModelSetup {
         (await AssetInventory.reservedLocales.map { $0.identifier(.bcp47) }.sorted(), AssetInventory.maximumReservedLocales)
     }
 
-    /// The languages to offer on this device: of the ones Theseus knows, those Apple's recognizer here has a locale
+    /// The languages to offer on this device: of `SessionLanguage.tested`, those Apple's recognizer here has a locale
     /// for. The Mac and the iPhone can differ. Where there is no recognizer at all (the Simulator) it is every
     /// language, so the screens can still be tried with a replayed transcript.
     static func supportedLanguages() async -> [SessionLanguage] {
         let locales = Set(await SpeechTranscriber.supportedLocales.map { $0.identifier(.bcp47) })
-        guard SpeechTranscriber.isAvailable, !locales.isEmpty else { return SessionLanguage.all }
-        return SessionLanguage.all.filter { locales.contains($0.recognizer) }
+        guard SpeechTranscriber.isAvailable, !locales.isEmpty else { return SessionLanguage.tested }
+        return SessionLanguage.tested.filter { locales.contains($0.recognizer) }
     }
 
     private static func module(_ language: SessionLanguage) async -> SpeechTranscriber? {
