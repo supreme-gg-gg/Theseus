@@ -71,6 +71,7 @@ private extension TranscriptPanel {
                 try? await Task.sleep(for: .milliseconds(wait))
                 proxy.scrollTo(jump.line, anchor: .center)
             }
+            if app.jump == jump { app.jump = nil }   // done, or the panel would go back there each time it is shown
         }
     }
 }

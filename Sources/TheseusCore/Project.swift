@@ -207,7 +207,7 @@ extension ProjectIndex.Entry {
     private static func unread(_ f: SessionFile, dir: URL) -> [ProjectIndex.Topic]? {
         let missing: Set<Int>
         if f.map.discussedTopics.isEmpty { missing = Set(f.lines.map(\.n)) }
-        else { missing = Set(f.map.unread ?? declinedLines(dir: dir, count: f.lines.count)) }
+        else { missing = Set(f.map.unread ?? []).union(CallRecord.unmappedLines(in: dir, count: f.lines.count)) }
         var runs: [[TranscriptLine]] = []
         for l in f.lines where !l.ask && missing.contains(l.n) {
             if let last = runs.last?.last, l.n - last.n <= 2 { runs[runs.count - 1].append(l) } else { runs.append([l]) }
@@ -219,28 +219,6 @@ extension ProjectIndex.Entry {
             let start = part.prefix(4).map(\.text).joined(separator: " ").split(separator: " ").prefix(18).joined(separator: " ")
             return ProjectIndex.Topic(id: "unread-\(part[0].n)", label: "Not summarised", summary: "Starts: “\(start)…”", line: part[0].n, points: [])
         }
-    }
-
-    /// For a session saved before the map kept them: worked out from its call log.
-    private static func declinedLines(dir: URL, count: Int) -> [Int] {
-        struct Call: Decodable {
-            var step: String, line: Int, outcome: String
-            enum CodingKeys: String, CodingKey { case step = "theseus.step", line = "theseus.line", outcome = "theseus.outcome" }
-        }
-        let text = (try? String(contentsOf: dir.appendingPathComponent("calls.jsonl"), encoding: .utf8)) ?? ""
-        let calls = text.split(separator: "\n").compactMap { try? JSONDecoder().decode(Call.self, from: Data($0.utf8)) }
-        var out: [Int] = [], routed: Int?, read = 0
-        for c in calls {
-            switch c.step {
-            case "where", "map": if c.outcome != "failed" { routed = c.line } else { routed = routed ?? 0 }
-            case "points":
-                if c.outcome == "failed", c.line > read { out += (read + 1)...c.line }
-                read = max(read, c.line)
-            default: break
-            }
-        }
-        if let routed, routed < count { out += (routed + 1)...count }
-        return out
     }
 
     /// "David Bellamy" in "Steve cites David Bellamy, who built viruses". A sentence's first word is left out.

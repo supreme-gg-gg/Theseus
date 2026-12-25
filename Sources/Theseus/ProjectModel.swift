@@ -84,8 +84,7 @@ extension AppModel {
 
     /// The session a moment is in, if it is still in the library.
     func summary(of m: Moment) -> SessionSummary? {
-        let live = session.summary
-        return live.id == m.session ? live : library.first { $0.id == m.session }
+        session.meta.id == m.session ? session.summary : library.first { $0.id == m.session }
     }
 
     /// Opens the session of a moment, with its transcript at that line.

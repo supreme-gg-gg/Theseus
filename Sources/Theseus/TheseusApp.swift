@@ -175,6 +175,9 @@ final class AppModel: ObservableObject {
     @Published var deletingProject: Project?
     /// A place in the open session's transcript to go to.
     @Published var jump: TranscriptJump?
+    /// Listening has hidden the transcript, which comes back on pause. Kept here: the session's view goes away while a
+    /// project's page is shown.
+    var transcriptHiddenForFocus = false
     var answerStores: [String: ProjectAnswers] = [:]
 
     init() {
@@ -303,6 +306,8 @@ final class AppModel: ObservableObject {
     /// Replaces the open session: stops listening and replay, and starts speaker labels afresh.
     /// A session left without End that heard anything is finished in the background, as End does.
     private func switchTo(_ next: Session) {
+        openProject = nil
+        jump = nil
         stopReplay()
         stopListening()
         transcriber.resetSpeakers()
@@ -441,7 +446,9 @@ final class AppModel: ObservableObject {
         if isListening { return stopListening() }
         // On a project's page, Listen starts its next session.
         if let p = shownProject {
-            newSession()
+            // An empty session behind the page may have been prepared for this: opening another would throw its outline away.
+            if session.lines.isEmpty, !session.recordedHere, !EpisodeAudio.exists(in: session.dir), !session.winding, !session.abandoned,
+               session.meta.project == nil || session.meta.project == p.id { openProject = nil } else { newSession() }
             Project.put(sessionAt: session.dir, in: p.id)
         }
         Task { await startListening() }

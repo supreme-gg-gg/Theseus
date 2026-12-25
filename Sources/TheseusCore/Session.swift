@@ -211,7 +211,7 @@ final class Session: ObservableObject {
         s.lastResearchLine = s.lines.count
         s.lastMapLine = s.lines.count
         s.pointsRead = Set(s.lines.map(\.n))
-        s.declined = Set(s.map.unread ?? [])
+        s.declined = Set(s.map.unread ?? []).union(CallRecord.unmappedLines(in: dir, count: s.lines.count))
         s.cardsInPoints = Set(s.cards.map(\.id))
         return s
     }
@@ -985,7 +985,7 @@ final class Session: ObservableObject {
     /// Someone referred to an earlier session: find the moment and show it. Nobody asked, so when it isn't clearly
     /// there, nothing shows. It counts as one of Theseus's own checks.
     private func remind(of meant: String, said: String, from memory: (project: Project, index: ProjectIndex), heardAt: Date, heardLine: Int) {
-        guard !recallInFlight, meta.proactivity == .eager || checks.own.count < Proactivity.balancedChecksPer10Min else { return }
+        guard !recallInFlight, meta.proactivity != .quiet, meta.proactivity == .eager || checks.own.count < Proactivity.balancedChecksPer10Min else { return }
         recallInFlight = true
         checks.own.append(clock.now())
         saveChecks()
@@ -1488,7 +1488,7 @@ final class Session: ObservableObject {
             let unsearched = origin == .direct && confidence == .high && sources.isEmpty && res.usage.searches == 0 && !fromEarlier
             // A card with no source from a real search this turn can't be shown as confident.
             // Neither can one that claims to know what was said earlier when none of its quotes are there.
-            if sources.isEmpty, moments.isEmpty, !fromEarlier || confidence == .high { confidence = .low }
+            if sources.isEmpty, moments.isEmpty, !fromEarlier || confidence == .high || !(c.sources ?? []).isEmpty { confidence = .low }
             let verdict = Verdict(rawValue: c.verdict ?? "") ?? .unclear
             // No wrong cards: an unprompted card must be backed by a real search and not be a guess, and telling
             // people they are wrong takes strong evidence. (Answers to direct questions still show, marked

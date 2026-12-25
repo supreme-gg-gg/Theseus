@@ -91,7 +91,7 @@ To take one out, right-click it → **Remove from** the project. Deleting a proj
 
 - **On the project's page:** type in **Ask About This Project** (**⌘K**). Answers come only from what was said in the project, without a web search, and stay on the page.
 - **During a session in the project:** ask as usual, such as "Hey Theseus, what did we say about rent caps in episode 2?".
-- **Without asking:** when someone says "last time you argued…", a card marked **From earlier** can show that moment. It counts towards the [level](#card-levels)'s own checks, and never shows on **Off**.
+- **Without asking:** when someone says "last time you argued…", a card marked **From earlier** can show that moment. It counts as one of the 3 checks Balanced makes in 10 minutes, and never shows on **Off** or **Quiet**.
 
 Buttons such as **Ep 2 · 14:20** open that session at that line. While you're listening, a button shows what was said there first, because opening another session stops listening. Titles that start with "Episode 2" or "Ep 2" give the button its number; others show the date.
 

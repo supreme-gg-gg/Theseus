@@ -237,7 +237,13 @@ final class ProjectAnswers: ObservableObject {
     init(_ project: Project, config: EngineConfig? = nil) {
         self.project = project
         self.config = config
-        answers = Files.readJSON(project.dir.appendingPathComponent("answers.json"), as: [Card].self) ?? []
+        let file = project.dir.appendingPathComponent("answers.json")
+        let saved = Files.readJSON(file, as: [Card].self)
+        // One that can't be read is set aside, or the next question would overwrite it.
+        if saved == nil, FileManager.default.fileExists(atPath: file.path) {
+            try? FileManager.default.moveItem(at: file, to: file.appendingPathExtension("\(Int(Date().timeIntervalSince1970)).bad"))
+        }
+        answers = saved ?? []
         usage = Files.readJSON(project.dir.appendingPathComponent("usage.json"), as: [String: Usage].self) ?? [:]
     }
 

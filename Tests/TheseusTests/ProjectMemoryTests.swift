@@ -100,6 +100,31 @@ final class ProjectMemoryTests: SessionTestCase {
         XCTAssertEqual(s.cards.first?.confidence, .low)
     }
 
+    func testAnUnsureAnswerWithAMadeUpQuoteIsMarked() async {
+        claude.reply[.lookup] = { _ in Self.picks(self.capsPick) }
+        claude.reply[.ask] = { _ in Self.answerCard([("A6", "Rent caps are the best idea")], confidence: "medium") }
+        let s = today()
+        s.ask("What did we say about rent caps?")
+        await settle(s)
+        XCTAssertEqual(s.cards.first?.confidence, .low)
+    }
+
+    func testNoRemindersOnQuiet() async {
+        claude.reply[.triage] = { _ in self.triage(earlier: "What did Ben say about rent caps?") }
+        let s = today(.quiet)
+        await talk(s, after: 80, "Last time you argued caps backfire" + String(repeating: " and so on", count: 10))
+        XCTAssertEqual(claude.count(.lookup), 0)
+        XCTAssertTrue(s.cards.isEmpty)
+    }
+
+    func testAnswersThatCannotBeReadAreSetAside() throws {
+        let file = project.dir.appendingPathComponent("answers.json")
+        try Data("not json".utf8).write(to: file)
+        XCTAssertTrue(ProjectAnswers(project).answers.isEmpty)
+        let kept = try FileManager.default.contentsOfDirectory(atPath: project.dir.path).filter { $0.hasSuffix(".bad") }
+        XCTAssertEqual(kept.count, 1)
+    }
+
     func testASubjectThatNeverCameUpSaysSo() async {
         claude.reply[.lookup] = { _ in Self.picks("") }
         let s = today()
@@ -158,9 +183,9 @@ final class ProjectMemoryTests: SessionTestCase {
     /// A session saved before the map kept them: what its call log says was declined.
     func testDeclinedLinesOfAnOlderSessionComeFromItsCallLog() throws {
         let two = library.appendingPathComponent("two")
-        let calls = [("where", 10, "continue"), ("points", 10, "1 added"), ("where", 14, "continue"), ("points", 14, "failed"),
+        let calls = [("where", 10, "continue"), ("points", 10, "1 added"), ("where", 14, "continue"), ("points", 14, "refused"),
                      ("where", 20, "continue"), ("points", 20, "0 added"), ("where", 27, "failed")]
-        try calls.map { #"{"theseus.step": "\#($0.0)", "theseus.line": \#($0.1), "theseus.outcome": "\#($0.2)"}"# + "\n" }.joined()
+        try calls.map { #"{"theseus.step": "\#($0.0)", "theseus.line": \#($0.1), "theseus.outcome": "\#($0.2)"\#($0.2 == "refused" ? #", "error.type": "refusal""# : $0.2 == "failed" ? #", "error.type": "network""# : "")}"# + "\n" }.joined()
             .write(to: two.appendingPathComponent("calls.jsonl"), atomically: true, encoding: .utf8)
         XCTAssertEqual(ProjectIndex.Entry(sessionAt: two)?.unread?.map(\.line), [11, 21])
     }

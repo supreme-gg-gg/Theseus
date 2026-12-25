@@ -79,7 +79,10 @@ struct SessionView: View {
     @AppStorage("showTranscript") private var showTranscript = false
     @AppStorage(PodcastMode.key) private var podcastMode = false
     /// True while focus mode has hidden the transcript; it comes back on pause.
-    @State private var transcriptHiddenForFocus = false
+    private var transcriptHiddenForFocus: Bool {
+        get { app.transcriptHiddenForFocus }
+        nonmutating set { app.transcriptHiddenForFocus = newValue }
+    }
 
     var body: some View {
         HSplitView {

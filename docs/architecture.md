@@ -111,7 +111,7 @@ A project's index (`ProjectIndex`) is a few thousand words for a whole podcast: 
 
 - **What isn't on a map** is listed too. `ArgumentMap.unread` keeps the lines Claude declined or couldn't be reached for. The index shows how each such stretch starts, so it can still be opened, and "not found" says that part of a session couldn't be read.
 - **On a project's page** (`ProjectAnswers`) the answer comes from those lines alone. During a session the same lines go with the question, and Opus answers from them or searches the web, whichever the question needs (`Session.lookUp`).
-- **"Last time you argued…"** is noticed by triage, which already reads every new line, so listening for it is no extra call (`Session.remind`). It counts as one of the level's own checks, and a card that mostly repeats one already shown is dropped.
+- **"Last time you argued…"** is noticed by triage, which already reads every new line, so listening for it is no extra call (`Session.remind`). It counts as one of the level's own checks, so there are none on Quiet, and a card that mostly repeats one already shown is dropped.
 - **Earlier sessions stay out of the map and the fact checks**, or something said last month could show up as said today (`Session.ownCards`).
 
 ## The phone's live chat
