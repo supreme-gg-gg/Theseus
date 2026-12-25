@@ -1669,7 +1669,7 @@ extension Session {
     func importCall<T: Decodable>(_ step: String, line: Int, as: T.Type, system: String, input: PromptInput, schema: [String: Any],
                                   effort: Effort, maxTokens: Int) async throws -> (T, CallRecord) {
         let (data, call) = try await timed(step, config.map(), line: line) {
-            try await $0.structured(system: system, input: input, schema: schema, effort: effort, maxTokens: maxTokens)
+            try await $0.structured(system: inLanguage(system), input: input, schema: schema, effort: effort, maxTokens: maxTokens)
         }
         guard let reply = try? JSONDecoder().decode(T.self, from: data) else { throw invalid(call, "The \(step) reply came back as invalid JSON.") }
         return (reply, call)

@@ -60,11 +60,11 @@ class ImportTestCase: SessionTestCase {
     }
 
     func runner(_ lines: [TimedUtterance]? = nil) throws -> ImportRunner {
-        ready(try ImportRunner(audio: audio, dir: out, date: recorded, seconds: 600), lines)
+        ready(try ImportRunner(audio: audio, dir: out, date: recorded, language: .english, seconds: 600), lines)
     }
     func ready(_ r: ImportRunner, _ lines: [TimedUtterance]? = nil) -> ImportRunner {
         let lines = lines ?? talk
-        r.source = { _, _ in
+        r.source = { _, _, _ in
             AsyncThrowingStream { s in
                 for l in lines { s.yield(.lines([l])) }
                 s.yield(.progress(1))
@@ -278,7 +278,7 @@ final class ImportTests: ImportTestCase {
     func testAStopWhileTranscribingKeepsTheLinesThatWereThere() async throws {
         let first = try runner()
         let some = Array(talk.prefix(25))
-        first.source = { _, _ in AsyncThrowingStream { s in for l in some { s.yield(.lines([l])) } } }   // and then it hangs
+        first.source = { _, _, _ in AsyncThrowingStream { s in for l in some { s.yield(.lines([l])) } } }   // and then it hangs
         let run = Task { await first.run() }
         while first.state.walked < 18 { try await Task.sleep(for: .milliseconds(5)) }
         first.cancel()
@@ -377,11 +377,11 @@ final class ImportTests: ImportTestCase {
         await silent.run()
         XCTAssertEqual(silent.status, .stopped(.noSpeech))
         XCTAssertEqual(claude.calls.count, 0)
-        XCTAssertThrowsError(try ImportRunner(audio: audio, dir: dir.appendingPathComponent("x"), date: nil), "not an audio file")
+        XCTAssertThrowsError(try ImportRunner(audio: audio, dir: dir.appendingPathComponent("x"), date: nil, language: .english), "not an audio file")
         XCTAssertFalse(FileManager.default.fileExists(atPath: dir.appendingPathComponent("x").path))
         let broken = try runner()
         let some = Array(talk.prefix(12))
-        broken.source = { _, _ in
+        broken.source = { _, _, _ in
             AsyncThrowingStream { s in for l in some { s.yield(.lines([l])) }; s.finish(throwing: CocoaError(.fileReadCorruptFile)) }
         }
         await broken.run()
@@ -425,7 +425,7 @@ final class ImportTests: ImportTestCase {
         Session.libraryOverride = library
         defer { Session.libraryOverride = nil }
         let project = try XCTUnwrap(Project.create(name: "Rents", podcast: true))
-        let first = ready(try ImportRunner(audio: audio, dir: at, date: recorded, seconds: 600))
+        let first = ready(try ImportRunner(audio: audio, dir: at, date: recorded, language: .english, seconds: 600))
         XCTAssertNil(ProjectIndex.Entry(sessionAt: at), "nothing in it yet")
         XCTAssertTrue(Project.put(sessionAt: at, in: project.id))
         XCTAssertEqual(project.index.entries.count, 0)
@@ -448,6 +448,60 @@ final class ImportTests: ImportTestCase {
         XCTAssertEqual(whole.entries.map(\.topics.count), [3])
         XCTAssertNil(whole.entries[0].unread)
         XCTAssertEqual(whole.entries[0].date, recorded)
+    }
+
+    // MARK: Another language
+
+    /// Lines of about thirty Chinese words, without a space in them.
+    private var chineseTalk: [TimedUtterance] {
+        let words = ["电动车", "环保", "电池", "污染", "价格", "城市", "空气", "质量", "煤电", "碳排放", "续航", "里程", "充电", "邻居", "几年", "回收"]
+        return (1...length).map { n in line(n, (0..<30).map { words[(n * 5 + $0 * 7) % words.count] }.joined() + "。") }
+    }
+    private func systems() -> [String] { claude.bodies.map { (($0["system"] as? [[String: Any]])?.first?["text"] as? String) ?? "" } }
+
+    func testAChineseRecordingBecomesAChineseSession() async throws {
+        claude.reply[.tidy] = { _ in StandInClaude.json(#"{"central_question": "电动车是不是比燃油车更环保？", "ops": []}"#) }
+        let r = ready(try ImportRunner(audio: audio, dir: out, date: recorded, language: .chinese, seconds: 600), chineseTalk)
+        var asked: SessionLanguage?
+        let source = r.source
+        r.source = { asked = $1; return source($0, $1, $2) }
+        await r.run()
+        XCTAssertEqual(r.status, .finished)
+        XCTAssertEqual(asked, .chinese, "the recognizer listens for Chinese")
+        for (call, system) in zip(claude.calls, systems()) { XCTAssertTrue(system.contains("held in Simplified Chinese"), call.rawValue) }
+        XCTAssertGreaterThan(claude.bodies.filter(isLastLook).count, 0, "with the import's own questions among them")
+        // The same steps as for English talk with as many words: a line without spaces isn't one word.
+        XCTAssertEqual([claude.count(.merge), claude.count(.tidy)], [3, 1])
+        XCTAssertEqual(reads().flatMap { $0 }.sorted(), Array(1...length))
+        XCTAssertGreaterThan(reads().count, 3)
+        XCTAssertGreaterThan(claude.count(.triage), 5)
+        let s = try XCTUnwrap(Session.open(dir: out, tickInterval: nil))
+        XCTAssertEqual(s.language, .chinese)
+        XCTAssertEqual(s.map.centralQuestion, "电动车是不是比燃油车更环保？")
+        XCTAssertEqual(s.lines.count, length)
+    }
+
+    func testCarryingOnKeepsTheLanguage() async throws {
+        let first = ready(try ImportRunner(audio: audio, dir: out, date: recorded, language: .chinese, seconds: 600), chineseTalk)
+        let some = Array(chineseTalk.prefix(20))
+        first.source = { _, _, _ in AsyncThrowingStream { s in for l in some { s.yield(.lines([l])) } } }   // and then it hangs
+        let work = Task { await first.run() }
+        for _ in 0..<1000 where first.session.lines.count < 20 { try await Task.sleep(for: .milliseconds(5)) }
+        first.cancel()
+        await work.value
+        let second = ready(try XCTUnwrap(ImportRunner(dir: out)), chineseTalk)
+        XCTAssertEqual(second.session.language, .chinese)
+        let from = claude.calls.count
+        await second.run()
+        XCTAssertEqual(second.status, .finished)
+        XCTAssertTrue(systems().dropFirst(from).allSatisfy { $0.contains("held in Simplified Chinese") })
+    }
+
+    func testAnEnglishImportSaysNothingAboutLanguage() async throws {
+        let r = try runner()
+        await r.run()
+        XCTAssertNil(r.session.meta.language, "saved as it always was")
+        XCTAssertFalse(systems().contains { $0.contains("Language: this discussion") })
     }
 
     // MARK: Lines and voices

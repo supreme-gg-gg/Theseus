@@ -115,6 +115,8 @@ final class ImportRunner: ObservableObject {
     let session: Session
     private(set) var state: ImportState
     private var said: [TimedUtterance] = []
+    /// The words in each line, counted once: they are asked for all the time, and Chinese takes a tokenizer to count.
+    private var counts: [Int] = []
     private let clock: ManualClock
     private var task: Task<Void, Never>?
     private var paused = false
@@ -139,8 +141,8 @@ final class ImportRunner: ObservableObject {
     static let uselessReplies = 5
 
     // Tests: another source of lines, and waits that take no time.
-    var source: (URL, @escaping @Sendable () async throws -> Void) -> AsyncThrowingStream<Recording.Event, Error> = {
-        Recording.events(from: $0, language: .english, hold: $1)   // imports are in English for now
+    var source: (URL, SessionLanguage, @escaping @Sendable () async throws -> Void) -> AsyncThrowingStream<Recording.Event, Error> = {
+        Recording.events(from: $0, language: $1, hold: $2)
     }
     var wait: (TimeInterval) async throws -> Void = { try await Task.sleep(for: .seconds($0)) }
 
@@ -151,13 +153,15 @@ final class ImportRunner: ObservableObject {
 
     /// A new session in `dir` (default: the library) from an audio file, which is only read.
     /// - date: when it was recorded; nil goes by the file.
-    init(audio: URL, dir: URL? = nil, date: Date?, title: String? = nil, config: EngineConfig? = nil, seconds: Double? = nil) throws {
+    /// - language: what is spoken in it. Saved with the session, so carrying on keeps it.
+    init(audio: URL, dir: URL? = nil, date: Date?, title: String? = nil, language: SessionLanguage, config: EngineConfig? = nil, seconds: Double? = nil) throws {
         let length: Double
         guard FileManager.default.fileExists(atPath: audio.path) else { throw ImportProblem.missing(audio.path) }
         do { length = try seconds ?? Recording.seconds(of: audio) } catch { throw ImportProblem.unreadable(error.localizedDescription) }
+        guard length > 0 else { throw ImportProblem.unreadable("There is no sound in it.") }
         clock = ManualClock(start: date ?? Date())
         session = Session.create(title: title ?? audio.deletingPathExtension().lastPathComponent, dir: dir, clock: clock, config: config,
-                                 tickInterval: nil, language: .english)
+                                 tickInterval: nil, language: language)
         session.meta.importedFrom = audio.lastPathComponent
         state = ImportState(audio: audio.path, bytes: Self.bytes(audio), seconds: length)
         session.setProactivity(.quiet)
@@ -178,6 +182,7 @@ final class ImportRunner: ObservableObject {
         state = saved
         let text = (try? String(contentsOf: dir.appendingPathComponent(ImportState.linesFile), encoding: .utf8)) ?? ""
         said = text.split(separator: "\n").compactMap { try? JSONDecoder().decode(TimedUtterance.self, from: Data($0.utf8)) }
+        counts = said.map(\.text.wordCount)
         guard said.count >= max(saved.walked, saved.looked) else { throw ImportProblem.failed("The saved transcript is damaged. Import the recording again.") }
         // A line that was only half written when the app stopped would spoil the next one.
         if !text.isEmpty, !text.hasSuffix("\n") {
@@ -294,7 +299,7 @@ final class ImportRunner: ObservableObject {
         guard FileManager.default.fileExists(atPath: state.audio) else { throw ImportProblem.missing(state.audio) }
         try await timing("transcript") {
             do {
-                for try await event in source(URL(fileURLWithPath: state.audio), { [weak self] in try await self?.hold() }) {
+                for try await event in source(URL(fileURLWithPath: state.audio), session.language, { [weak self] in try await self?.hold() }) {
                     switch event {
                     case .lines(let lines): try add(lines.filter { ($0.start + $0.end) / 2 > had })
                     case .progress(let p): transcript = p; update()
@@ -318,6 +323,7 @@ final class ImportRunner: ObservableObject {
             }
         }
         said += lines
+        counts += lines.map(\.text.wordCount)
         session.importLines(lines)
     }
 
@@ -328,7 +334,7 @@ final class ImportRunner: ObservableObject {
             try await hold()
             var count = 0
             for i in n..<max(n, said.count) {
-                count += said[i].text.wordCount
+                count += counts[i]
                 if i + 1 > tried, count >= words, said[i].end - said[n].start >= seconds { return i + 1 }
             }
             if state.transcribed { return said.count > max(n, tried) ? said.count : nil }
@@ -347,7 +353,7 @@ final class ImportRunner: ObservableObject {
             }
             // Too little was said for a topic, but what was said still needs a place.
             if session.map.topics.isEmpty {
-                let step = MapEditDTO(route: "new", new_topic_id: "t-talk", new_topic_label: "The discussion", from_line: 1)
+                let step = MapEditDTO(route: "new", new_topic_id: "t-talk", new_topic_label: session.language == .english ? "The discussion" : session.language[.discussion], from_line: 1)
                 takeStep(step, from: 0, upTo: said.count, source: "import")
                 try save()
             }
@@ -357,7 +363,7 @@ final class ImportRunner: ObservableObject {
     private func findWhere(_ upTo: Int) async throws {
         let from = state.walked
         var start = upTo, words = 0
-        while start > 0, words < Self.contextWords || start > max(0, from - 12) { start -= 1; words += said[start].text.wordCount }
+        while start > 0, words < Self.contextWords || start > max(0, from - 12) { start -= 1; words += counts[start] }
         let text = session.lines[start..<upTo].map { session.importFormat($0) + ($0.n <= from ? " (context)" : "") }.joined(separator: "\n")
         let input = PromptInput(intro: "Latest part of the discussion:", recentLines: (start > 0 ? "(earlier lines omitted)\n" : "") + text,
                                 task: Prompts.mapWhereTask(previous: session.map, lastLine: upTo), cache: false)
@@ -396,7 +402,7 @@ final class ImportRunner: ObservableObject {
 
     // MARK: 3. The points, topics side by side
 
-    private func words(_ lines: [Int]) -> Int { lines.reduce(0) { $0 + said[$1 - 1].text.wordCount } }
+    private func words(_ lines: [Int]) -> Int { lines.reduce(0) { $0 + counts[$1 - 1] } }
 
     private func readTopics() async throws {
         try await timing("points") {
@@ -443,7 +449,7 @@ final class ImportRunner: ObservableObject {
         let left = (state.topicLines[topic] ?? []).dropFirst(state.read[topic] ?? 0)
         guard !left.isEmpty else { return nil }
         var part: [Int] = [], count = 0
-        for n in left where part.isEmpty || count < size { part.append(n); count += said[n - 1].text.wordCount }
+        for n in left where part.isEmpty || count < size { part.append(n); count += counts[n - 1] }
         let rest = Array(left.dropFirst(part.count))
         return size == Self.readWords && words(rest) < size / 3 ? part + rest : part
     }
@@ -583,7 +589,7 @@ final class ImportRunner: ObservableObject {
     private func look(_ upTo: Int) async throws {
         let new = session.lines[state.looked..<upTo], block = Session.stableBlockLines, cut = upTo / block * block
         let text = { (lines: ArraySlice<TranscriptLine>) in lines.map { self.session.importFormat($0) }.joined(separator: "\n") }
-        let hedge = new.last { Session.hedge.firstMatch(in: $0.text, range: NSRange($0.text.startIndex..., in: $0.text)) != nil }?.text
+        let hedge = !session.language.doubtPhrases ? nil : new.last { Session.hedge.firstMatch(in: $0.text, range: NSRange($0.text.startIndex..., in: $0.text)) != nil }?.text
         do {
             let (reply, call) = try await untilItWorks(needed: false) {
                 let task = Prompts.triageTask(newLines: text(new), cards: [], listed: session.claims.suffix(20).map(\.text), map: session.map, hedge: hedge)

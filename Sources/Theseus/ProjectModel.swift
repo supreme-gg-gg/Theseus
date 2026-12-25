@@ -90,7 +90,7 @@ extension AppModel {
     /// Opens the session of a moment, with its transcript at that line.
     func open(_ m: Moment) {
         guard let s = summary(of: m) else { return }
-        open(s)
+        open(s, recap: false)
         // A test launch shares the person's settings and must not change them; it can pass `-showTranscript YES`.
         if !TestLaunch.isOn { UserDefaults.standard.set(true, forKey: "showTranscript") }
         jump = TranscriptJump(path: s.path, line: m.line)

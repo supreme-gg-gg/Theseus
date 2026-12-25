@@ -866,6 +866,7 @@ final class Transcriber: ObservableObject {
         -> [(text: AttributedString, start: Double, end: Double)] {
         let module = try await makeModule(live: false, language: language)
         let file = try AVAudioFile(forReading: url)
+        guard file.length > 0 else { return [] }   // the analyzer waits for ever for a file without sound
         let length = max(1, Double(file.length) / file.processingFormat.sampleRate)
         let analyzer = SpeechAnalyzer(modules: [module])
         try? await analyzer.setContext(context(language))

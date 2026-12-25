@@ -176,6 +176,17 @@ final class LanguageTests: XCTestCase {
         return out
     }
 
+    @MainActor func testAFileWithoutSoundIsSaidToBeEmpty() throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let url = dir.appendingPathComponent("empty.wav")
+        _ = try AVAudioFile(forWriting: url, settings: AVAudioFormat(standardFormatWithSampleRate: 16000, channels: 1)!.settings)
+        XCTAssertThrowsError(try ImportRunner(audio: url, dir: dir.appendingPathComponent("s"), date: nil, language: .english)) {
+            XCTAssertEqual($0.localizedDescription, "This recording can't be read: There is no sound in it.")
+        }
+    }
+
     /// A recording's words are put with voices one by one, so a Chinese sentence can't be one long word there.
     func testARecordingsLongResultIsCutIntoTimedWords() {
         let text = heard("。可是电是从哪儿来的呢|0.3|中国的电大部分还是烧煤发出来的|0.7|这个我承认 ，现在大概还有六成")

@@ -115,6 +115,25 @@ flowchart LR
 - **Pause:** the recognizer and the voices are fed only as fast as they read, so a pause stops them too, and no call is started.
 - **Failed calls:** a lost connection or a busy server is waited out with growing pauses, and nothing is skipped. A missing or refused key, no credit, or a file with no speech stops the import with the reason.
 
+**In the Mac app** (`ImportQueue.swift`) recordings wait in a queue and one is imported at a time, by the same `ImportRunner`:
+
+```mermaid
+stateDiagram-v2
+    [*] --> Waiting: added
+    Waiting --> Importing: its turn, and nobody is listening
+    Importing --> Importing: Pause, or someone listens, then on again
+    Importing --> Ready
+    Importing --> Stopped: with the reason
+    Stopped --> Waiting: Try Again
+    Ready --> [*]: opened or removed
+    Stopped --> [*]: removed, session to the Trash
+```
+
+- The queue is saved as `imports.json` in the library after every change, so a quit or a crash carries on at the same place at the next launch. A lock file keeps a second copy of the app from importing the same recordings.
+- A pause, by you or because someone is listening, holds the whole queue. A problem with the account stops every recording that waits; any other problem stops only its own.
+- While there is work, closing the last window doesn't quit the app. The Mac is kept from sleeping only while an import is really working.
+- A session that is still being made can be opened but not recorded into, asked in or shared.
+
 ## Asking about earlier sessions
 
 ```mermaid
@@ -172,6 +191,7 @@ Each session is a folder: `~/Documents/Theseus Sessions/<id>/` on the Mac, and t
 | `map-edits.jsonl` | Every map change, with the node before and after |
 | `usage.json` | Tokens and cost per model |
 | `calls.jsonl` | One line per model call: step, model, tokens, seconds, cost, outcome, and why the rules dropped anything (`CallRecord`). Stays on the device it was made on |
+| `imports.json` | In the library itself: the recordings to import, and what is ready and not opened yet |
 | `import.json`, `import-lines.jsonl` | Only for an imported recording: how far the import is, and its lines with their times in the recording. Not part of a shared session |
 | `summary.json` | The small entry the session list reads: title, length, card count, topics, cost |
 | `audio/take-01.caf`, … | Mac, podcast mode only: the microphone as recorded, 24-bit, a new take after each pause or microphone change. Not part of a shared session |
