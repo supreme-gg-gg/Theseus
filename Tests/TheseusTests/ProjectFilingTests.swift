@@ -1,0 +1,320 @@
+import Foundation
+import XCTest
+@testable import Theseus
+
+/// Connecting sessions of a project, without paid calls: what is sent, and what code lets through.
+@MainActor
+final class ProjectFilingTests: SessionTestCase {
+    private var library: URL!
+    private var project: Project!
+    private let config = EngineConfig(profile: .mac)
+
+    override func setUp() async throws {
+        try await super.setUp()
+        library = FileManager.default.temporaryDirectory.appendingPathComponent("filing-tests-" + UUID().uuidString)
+        try FileManager.default.createDirectory(at: library, withIntermediateDirectories: true)
+        Session.libraryOverride = library
+        project = try XCTUnwrap(Project.create(name: "Night Shift", podcast: true))
+        try add("one", day: 1, ["Ben: Rent caps made owners sell, and I think they backfire.", "Ana: Who would pay for the repairs then?"], question: 2)
+        try add("two", day: 2, ["Ben: I have come round, rent caps are worth it after all.", "Ana: The city pays for the repairs, it says so now."])
+        try add("three", day: 3, ["Ana: Rent caps kept my street together.", "Ben: And the goose is back."])
+    }
+
+    override func tearDown() async throws {
+        Session.libraryOverride = nil
+        try? FileManager.default.removeItem(at: library)
+        try await super.tearDown()
+    }
+
+    private func add(_ id: String, day: Int, _ said: [String], question: Int = 0) throws {
+        let start = Date(timeIntervalSince1970: 1_780_000_000 + Double(day) * 86_400)
+        func node(_ id: String, _ parent: String, _ type: NodeType, _ label: String, _ line: Int) -> MapNode {
+            MapNode(id: id, parent: parent, type: type, label: label, summary: "", drift: .onTrack, evidence: .none, cardId: "", branchedFrom: "", firstLine: line)
+        }
+        var map = ArgumentMap()
+        map.nodes = [node("root", "", .root, "Rents", 0), node("t-rent", "root", .thread, "Rent caps", 1)]
+            + said.indices.map { node("n\($0 + 1)", "t-rent", $0 + 1 == question ? .question : .claim, said[$0], $0 + 1) }
+        let lines = said.enumerated().map { i, s in
+            let parts = s.components(separatedBy: ": ")
+            return TranscriptLine(n: i + 1, at: start.addingTimeInterval(Double(i) * 10), text: parts[1], source: .mic, speaker: parts[0])
+        }
+        let file = SessionFile(meta: SessionMeta(id: id, title: "Episode \(day)", createdAt: start, outline: "", proactivity: .balanced),
+                               lines: lines, cards: [], map: map, usage: [:], mapEdits: "")
+        Project.put(sessionAt: try file.install().dir, in: project.id)
+    }
+
+    private var index: ProjectIndex { project.sync(with: SessionSummary.all(in: library)) }
+    private var connections: ProjectConnections { ProjectConnections(project: project) }
+
+    private func look(_ letters: String...) {
+        let pairs = letters.map { #"{"topic": "t-rent", "conversation": "\#($0)", "other_topic": "t-rent"}"# }.joined(separator: ",")
+        claude.reply[.fileLook] = { _ in StandInClaude.json(#"{"pairs": [\#(pairs)]}"#) }
+    }
+    private func subject(_ quote: String, _ ref: String, _ other: String, _ otherRef: String, name: String = "Rent caps", theme: String = "") -> [String: Any] {
+        ["topic": "t-rent", "other_conversation": String(otherRef.prefix(1)), "other_topic": "t-rent", "both_about": "whether rent caps work", "ref": ref, "quote": quote,
+         "other_ref": otherRef, "other_quote": other, "name": name, "theme": theme, "reason": "Both weigh rent caps."]
+    }
+    private func link(_ kind: String, _ quote: String, _ ref: String, _ stance: String, _ other: String, _ otherRef: String, _ otherStance: String,
+                      question: String = "") -> [String: Any] {
+        ["claim": "Rent caps work.", "kind": kind, "ref": ref, "quote": quote, "stance": stance, "other_ref": otherRef, "other_quote": other,
+         "other_stance": otherStance, "open_question": question, "reason": "Ben then and now."]
+    }
+    private func decide(subjects: [[String: Any]] = [], links: [[String: Any]] = []) {
+        let json = String(decoding: try! JSONSerialization.data(withJSONObject: ["subjects": subjects, "links": links]), as: UTF8.self)
+        claude.reply[.file] = { _ in StandInClaude.json(json, model: "claude-opus-5-5") }
+    }
+    private func fileNext() async throws -> ProjectFiling.Outcome {
+        let i = index
+        let e = try XCTUnwrap(project.waiting(i, connections).first)
+        return try await project.file(e, index: i, config: config)
+    }
+    private let sell = "Rent caps made owners sell", round = "rent caps are worth it after all"
+
+    /// One and two, connected as given.
+    @discardableResult
+    private func fileTwo(subjects: [[String: Any]] = [], links: [[String: Any]] = []) async throws -> ProjectFiling.Outcome {
+        _ = try await fileNext()
+        look("A")
+        decide(subjects: subjects, links: links)
+        return try await fileNext()
+    }
+
+    func testTheOldestIsFiledFirstAndCostsNothingAlone() async throws {
+        XCTAssertEqual(project.waiting(index, connections).map(\.session), ["one", "two", "three"])
+        _ = try await fileNext()
+        XCTAssertTrue(claude.calls.isEmpty)
+        XCTAssertEqual(project.waiting(index, connections).map(\.session), ["two", "three"])
+    }
+
+    func testAThemeStartsWhenASecondSessionReturnsToASubject() async throws {
+        try await fileTwo(subjects: [subject(round, "N1", sell, "A1")])
+        XCTAssertEqual(claude.calls, [.fileLook, .file])
+        let c = connections
+        XCTAssertEqual(c.themes.map(\.name), ["Rent caps"])
+        XCTAssertEqual(c.themes.first?.sessions, ["one", "two"])
+        let l = try XCTUnwrap(c.links.first)
+        XCTAssertEqual([l.later.session, l.earlier.session], ["two", "one"])
+        XCTAssertEqual(l.earlier.moment.quote, sell)
+
+        // The third joins it, though only connected to the first.
+        look("A")
+        decide(subjects: [subject("Rent caps kept my street together", "N1", sell, "A1", name: "Other words", theme: c.themes[0].id)])
+        _ = try await fileNext()
+        XCTAssertEqual(connections.themes.map(\.sessions), [["one", "two", "three"]])
+    }
+
+    func testWordsNobodySaidMakeNoConnection() async throws {
+        let out = try await fileTwo(subjects: [subject("rent caps are the worst", "N1", sell, "A1"), subject(round, "N1", "owners stayed put", "A1")],
+                                    links: [link("other_side", round, "N1", "for", "caps are a disaster", "A1", "against")])
+        XCTAssertTrue(out.links.isEmpty)
+        XCTAssertEqual(out.dropped.count, 3)
+        XCTAssertTrue(connections.themes.isEmpty)
+        XCTAssertNotNil(connections.filed["two"], "nothing found is an answer too")
+    }
+
+    func testTheKindHasToFollowFromTheTwoSides() async throws {
+        let out = try await fileTwo(links: [link("same_point", round, "N1", "for", sell, "A1", "against"), link("other_side", round, "N1", "for", sell, "A1", "for")])
+        XCTAssertTrue(out.links.isEmpty)
+    }
+
+    func testAChangeOfMindNeedsOneNamedPersonAndWaits() async throws {
+        let out = try await fileTwo(links: [link("changed_mind", "The city pays for the repairs", "N2", "for", sell, "A1", "against"),
+                                            link("changed_mind", round, "N1", "for", sell, "A1", "against")])
+        XCTAssertEqual(out.links.map(\.state), [.waiting])
+        XCTAssertEqual(out.links.first?.later.moment.speaker, "Ben")
+    }
+
+    func testNobodyIsShownArguingAgainstThemselves() async throws {
+        let out = try await fileTwo(links: [link("other_side", round, "N1", "for", sell, "A1", "against")])
+        XCTAssertEqual(out.links.map(\.kind), [.changedMind])
+        XCTAssertEqual(out.links.map(\.state), [.waiting])
+    }
+
+    func testPickingUpNeedsAQuestionThatWasLeftOpen() async throws {
+        let answer = "The city pays for the repairs", asked = "Who would pay for the repairs then"
+        let out = try await fileTwo(links: [link("picks_up", answer, "N2", "answers", asked, "A2", "asks", question: "made-up"),
+                                            link("picks_up", answer, "N2", "answers", asked, "A2", "asks", question: "n2")])
+        XCTAssertEqual(out.links.map(\.earlier.point), ["n2"])
+    }
+
+    func testFilingAgainReplacesWhatItFoundButNotWhatWasRemoved() async throws {
+        let both = [link("changed_mind", round, "N1", "for", sell, "A1", "against")]
+        try await fileTwo(subjects: [subject(round, "N1", sell, "A1")], links: both)
+        var c = connections
+        XCTAssertEqual(c.links.count, 2)
+        let i = try XCTUnwrap(c.links.firstIndex { $0.kind == .changedMind })
+        c.links[i].state = .removed
+        c.filed["two"] = 1   // continued since
+        c.save(to: project)
+        _ = try await fileNext()
+        XCTAssertEqual(connections.links.filter { $0.kind == .changedMind }.map(\.state), [.removed])
+        XCTAssertEqual(connections.links.filter { $0.kind == .alsoDiscussed }.count, 1)
+        XCTAssertEqual(connections.themes.map(\.topics.count), [2])
+    }
+
+    func testAThemeLeftWithOneSessionGoesAway() async throws {
+        try await fileTwo(subjects: [subject(round, "N1", sell, "A1")])
+        var c = connections
+        XCTAssertTrue(c.forget("one"))
+        XCTAssertTrue(c.themes.isEmpty)
+        XCTAssertTrue(c.links.isEmpty)
+        var d = connections
+        d.links[0].state = .removed
+        d.prune()
+        XCTAssertTrue(d.themes.isEmpty)
+    }
+
+    func testAFailedCallLeavesTheSessionWaiting() async throws {
+        _ = try await fileNext()
+        look("A")
+        claude.reply[.file] = { _ in throw StandInClaude.offline }
+        do { _ = try await fileNext(); XCTFail("it should have thrown") } catch {}
+        XCTAssertEqual(project.waiting(index, connections).map(\.session), ["two", "three"])
+    }
+
+    func testNothingToReadMeansNoSecondCall() async throws {
+        _ = try await fileNext()
+        look()
+        _ = try await fileNext()
+        XCTAssertEqual(claude.calls, [.fileLook])
+    }
+
+    // MARK: Themes as they are shown
+
+    private var pages: [ThemePage] { ThemePage.all(project, index: index, library: library) }
+    private func stand(_ sentences: String...) {
+        let list = sentences.map { #"{"text": "\#($0)", "rests_on": ["S1"]}"# }.joined(separator: ",")
+        claude.reply[.stands] = { _ in StandInClaude.json(#"{"sentences": [\#(list), {"text": "Everyone is furious.", "rests_on": ["S9"]}]}"#, model: "claude-opus-5-5") }
+    }
+
+    func testAThemesPage() async throws {
+        let answer = "The city pays for the repairs", asked = "Who would pay for the repairs then"
+        try await fileTwo(subjects: [subject(round, "N1", sell, "A1")])
+        let p = try XCTUnwrap(pages.first)
+        XCTAssertEqual([p.sessionNames, p.theme.name], ["Ep 1, 2", "Rent caps"])
+        XCTAssertEqual(p.said.map(\.moment.quote), [sell, round], "oldest first")
+        XCTAssertEqual(p.said.first?.point, "Ben: Rent caps made owners sell, and I think they backfire.")
+        XCTAssertEqual(p.open.map(\.text), ["Ana: Who would pay for the repairs then?"], "only what the map holds as an open question")
+
+        // It stays there even when a later episode seems to have taken it up.
+        var c = connections
+        c.filed["two"] = 1
+        c.save(to: project)
+        decide(subjects: [subject(round, "N1", sell, "A1")], links: [link("picks_up", answer, "N2", "answers", asked, "A2", "asks", question: "n2")])
+        _ = try await fileNext()
+        let q = try XCTUnwrap(pages.first)
+        XCTAssertEqual(q.open.count, 1, "that a later episode picked it up isn't sure enough to take it away")
+        XCTAssertEqual(q.said.count, 4)
+    }
+
+    func testAChangeOfMindIsUsedNowhereUntilConfirmed() async throws {
+        try add("four", day: 4, ["Ben: Caps, then. Rent caps saved my own street."])
+        try await fileTwo(subjects: [subject("The city pays for the repairs", "N2", sell, "A1")], links: [link("changed_mind", round, "N1", "for", sell, "A1", "against")])
+        XCTAssertFalse(pages[0].said.contains { $0.moment.quote == round })
+        var c = connections
+        c.links[1].state = .shown
+        c.save(to: project)
+        XCTAssertTrue(pages[0].said.contains { $0.moment.quote == round })
+    }
+
+    func testWhereItStandsRestsOnTheMomentsShown() async throws {
+        try await fileTwo(subjects: [subject(round, "N1", sell, "A1")])
+        XCTAssertNil(pages[0].stands)
+        stand("Ben said two things about caps.")
+        try await project.writeStands(config: config)
+        XCTAssertEqual(pages[0].stands, ["Ben said two things about caps."], "a sentence that rests on nothing shown is dropped")
+        try await project.writeStands(config: config)
+        XCTAssertEqual(claude.count(.stands), 1, "nothing changed")
+
+        // Another session joins: the old text goes, and the new one is written without it.
+        look("A")
+        decide(subjects: [subject("Rent caps kept my street together", "N1", sell, "A1", theme: connections.themes[0].id)])
+        _ = try await fileNext()
+        XCTAssertNil(pages[0].stands)
+        stand("Ana is for caps.")
+        try await project.writeStands(config: config)
+        let sent = String(decoding: try JSONSerialization.data(withJSONObject: claude.bodies.last ?? [:]), as: UTF8.self)
+        XCTAssertFalse(sent.contains("two things"))
+        XCTAssertFalse(sent.contains("Both weigh rent caps"), "nor the reason of a connection")
+        XCTAssertEqual(pages[0].stands, ["Ana is for caps."])
+    }
+
+    func testWhatIsKeptOutIsNotShownAndComesBackForFree() async throws {
+        try await fileTwo(subjects: [subject(round, "N1", sell, "A1")])
+        let calls = claude.calls.count
+        for topic in [nil, "t-rent"] {
+            project.remember("one", topic: topic, false)
+            project.save()
+            XCTAssertTrue(pages.isEmpty)
+            project.remember("one", topic: topic, true)
+            project.save()
+            XCTAssertEqual(pages.count, 1)
+        }
+        XCTAssertNil(project.keptOut)
+        project.remember("three", false)
+        XCTAssertTrue(project.waiting(index, connections).isEmpty, "nor is it connected")
+        XCTAssertEqual(claude.calls.count, calls)
+    }
+
+    func testNamingASpeakerLaterShowsOnThePageAndFilesNothingAgain() async throws {
+        try await fileTwo(subjects: [subject(round, "N1", sell, "A1")])
+        let file = library.appendingPathComponent("one/meta.json")
+        var meta = try XCTUnwrap(Files.readJSON(file, as: SessionMeta.self))
+        meta.speakerNames = ["Ben": "Benedict"]
+        Files.writeJSON(meta, to: file)
+        XCTAssertEqual(pages[0].said.map(\.moment.speaker), ["Benedict", "Ben"])
+        XCTAssertEqual(project.waiting(index, connections).map(\.session), ["three"])
+    }
+
+    /// How two points relate was wrong too often in version 1 to be shown by a later one.
+    func testConnectionsAnOlderVersionMadeAreMadeAgain() async throws {
+        try await fileTwo(subjects: [subject(round, "N1", sell, "A1")], links: [link("same_point", round, "N1", "for", sell, "A1", "for")])
+        let before = connections
+        XCTAssertEqual(before.links.count, 2)
+        XCTAssertEqual(before.filed.count, 2)
+        let file = project.dir.appendingPathComponent("themes.json")
+        var saved = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(contentsOf: file)) as? [String: Any])
+        saved["version"] = ProjectConnections.version - 1
+        try JSONSerialization.data(withJSONObject: saved).write(to: file)
+        XCTAssertEqual(connections.links.map(\.kind), [.alsoDiscussed])
+        XCTAssertEqual(connections.themes, before.themes, "a theme stays until it is found again")
+        XCTAssertEqual(project.waiting(index, connections).map(\.session), ["one", "two", "three"])
+    }
+
+    // MARK: In the background
+
+    private func wait(_ f: ProjectFiler, for saves: Int) async {
+        for _ in 0..<400 where f.saves < saves && f.problem.isEmpty { try? await Task.sleep(for: .milliseconds(5)) }
+    }
+
+    func testTheFilerDoesAllThatWaitAndCountsTheCostWithEachSession() async throws {
+        look("A")
+        decide(subjects: [subject(round, "N1", sell, "A1")])
+        stand("Ben said two things about caps.")
+        let filer = ProjectFiler()
+        filer.config = { self.config }
+        filer.unfinished = { ["three"] }
+        filer.file(project.id)
+        await wait(filer, for: 3)
+        XCTAssertEqual(project.waiting(index, connections).map(\.session), ["three"], "someone is still talking there")
+        XCTAssertEqual(pages.first?.stands?.count, 1)
+        XCTAssertEqual(project.cost, 0)
+        let two = SessionSummary.all(in: library).first { $0.id == "two" }
+        XCTAssertGreaterThan(two?.costUSD ?? 0, 0)
+    }
+
+    func testTheFilerStopsWithoutAConnectionAndWaitsWhileListening() async throws {
+        let filer = ProjectFiler()
+        filer.config = { self.config }
+        filer.mayRun = { false }
+        filer.file(project.id)
+        try await Task.sleep(for: .milliseconds(50))
+        XCTAssertEqual(project.waiting(index, connections).count, 3)
+        filer.mayRun = { true }
+        claude.reply[.fileLook] = { _ in throw StandInClaude.offline }
+        filer.file(project.id)
+        await wait(filer, for: 9)
+        XCTAssertNotNil(filer.problem[project.id])
+        XCTAssertEqual(project.waiting(index, connections).map(\.session), ["two", "three"])
+    }
+}

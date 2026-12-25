@@ -36,18 +36,59 @@ extension CLI {
             let answers = ProjectAnswers(p, config: EngineConfig(researchModel: o.value("model") ?? EngineConfig.defaultResearchModel,
                                                                  mapModel: o.value("map-model") ?? EngineConfig.defaultMapModel))
             for q in rest {
-                let before = answers.cost
+                let before = p.cost
                 let c = await answers.ask(q)
                 print("Q: \(q)\nA: \(c.headline)\n   \(c.detail)")
                 for m in c.moments ?? [] { print("   [\(m.label())] line \(m.line)\(m.speaker.map { ", \($0)" } ?? ""): “\(m.quote)”") }
-                print(String(format: "   %.1f s, $%.3f\n", c.latency ?? 0, answers.cost - before))
+                print(String(format: "   %.1f s, $%.3f\n", c.latency ?? 0, p.cost - before))
             }
-            print(String(format: "Project total: $%.3f", answers.cost))
+            print(String(format: "Project total: $%.3f", p.cost))
+        case "file":
+            let config = EngineConfig(researchModel: o.value("model") ?? EngineConfig.defaultResearchModel, mapModel: o.value("map-model") ?? EngineConfig.defaultMapModel)
+            let index = p.sync(with: SessionSummary.all(in: Session.root))
+            var total = 0.0
+            func cost(_ dir: URL) -> Double { (Files.readJSON(dir.appendingPathComponent("usage.json"), as: [String: Usage].self) ?? [:]).values.reduce(0) { $0 + $1.cost } }
+            for e in p.waiting(index, ProjectConnections(project: p)) {
+                let dir = Session.root.appendingPathComponent(e.folder)
+                let before = cost(dir), started = Date()
+                let found = try await p.file(e, index: index, config: config)
+                print(String(format: "%@: %d topics opened, %d connections, %.1f s, $%.3f", e.title, found.candidates, found.links.count, Date().timeIntervalSince(started), cost(dir) - before))
+                total += cost(dir) - before
+                for d in found.dropped { print("   dropped \(d)") }
+            }
+            let before = p.cost
+            try await p.writeStands(config: config)
+            print(String(format: "Total: $%.3f, of which where the themes stand: $%.3f", total + p.cost - before, p.cost - before))
+        case "themes":
+            for t in ThemePage.all(p, index: p.sync(with: SessionSummary.all(in: Session.root))) { print(theme(t)) }
+        case "links":
+            print(links(ProjectConnections(project: p)))
         default:
             print(usage)
             return 2
         }
         return 0
+    }
+
+    static func theme(_ t: ThemePage) -> String {
+        var out = "\(t.theme.name) (\(t.sessionNames))\n  \(Words.join(t.stands ?? ["(not written)"]))\n"
+        for s in t.said { out += "  - \(s.point)\n    \(s.moment.speaker.map { "\($0): " } ?? "")“\(s.words)” [\(s.moment.label())]\n" }
+        for q in t.open { out += "  ? \(q.text)\n" }
+        for e in t.evidence { out += "  * \(e.card.headline) (\(e.session))\n" }
+        return out
+    }
+
+    /// Every connection with both quotes, for judging them by hand.
+    static func links(_ c: ProjectConnections) -> String {
+        var out = ""
+        for t in c.themes { out += "Theme: \(t.name) (\(t.topics.map { "\($0.session)/\($0.topic)" }.joined(separator: ", ")))\n" }
+        for l in c.links {
+            out += "\n[\(l.kind.rawValue)\(l.state == .shown ? "" : ", \(l.state.rawValue)")] \(l.about)\n  why: \(l.reason)\n"
+            for e in [l.later, l.earlier] {
+                out += "  \(e.moment.label()) line \(e.moment.line), \(e.topic)\(e.point.map { " / \($0)" } ?? "")\(e.moment.speaker.map { ", \($0)" } ?? ""): “\(e.moment.quote)”\n"
+            }
+        }
+        return out
     }
 
     /// Points the command at another session library. False when no --library was given.

@@ -86,9 +86,9 @@ Sessions are stored in `~/Documents/Theseus Sessions/`, and projects in `~/Docum
 
 ## Projects
 
-*Mac only.* A project groups sessions that belong together: a podcast's episodes, or a group that meets every month. You can then ask about any of them, and see who said what and when. A session is in one project at most, and doesn't need one.
+*Mac only.* A project groups sessions that belong together: a podcast's episodes, or a group that meets every month. It collects the subjects they come back to, and you can ask about any of them and see who said what and when. A session is in one project at most, and doesn't need one.
 
-![A project's page, with an answer that points to the episodes it comes from](images/mac-project.png)
+![A project's page: its themes on the left, and on the right where one stands and the words it rests on](images/mac-project.png)
 
 **Make one:** press **+** beside **Projects** in the sidebar, or File → **New Project…**. Turn on **This is a podcast** to have its sessions called episodes.
 
@@ -100,11 +100,22 @@ Sessions are stored in `~/Documents/Theseus Sessions/`, and projects in `~/Docum
 - Choose the project in the session's outline sheet.
 - **Import Recordings…** on the project's page, or drop audio files on the page or on the project in the sidebar: see [Import a recording](#import-a-recording).
 
-To take one out, right-click it → **Remove from** the project. Deleting a project moves the project and its answers to the Trash; its sessions stay in your list.
+**Themes** are what the page opens on. A theme starts when a second session returns to a subject, and the one discussed most recently comes first. Each one shows:
+
+- **Where it stands,** in a sentence or two written only from the words quoted below it.
+- **What Was Said:** each point, the sentences it was made in and who said them, and a button that opens that moment.
+- **Left Open:** questions the maps still have open.
+- **Evidence:** cards checked in those sessions, with the date.
+
+When you end a session, Theseus compares it with the earlier ones, which takes about a minute and never holds up the recap. Until a session has been compared, the line under the project's name says so, and Theseus tries again when you open the page. It never starts while you are listening.
+
+**Episodes** (or **Conversations**) lists the sessions with their themes. Press **…** beside one to choose what the project remembers: turn off **Remember This Episode**, or a single topic under **Topics to Remember**. What is left out no longer shows in themes or in answers. The session itself is unchanged, and you can turn it back on.
+
+To take a session out, press **…** → **Remove from Project**, or right-click it in the sidebar. Deleting a project moves the project and its answers to the Trash; its sessions stay in your list.
 
 **Ask about earlier sessions:**
 
-- **On the project's page:** type in **Ask About This Project** (**⌘K**). Answers come only from what was said in the project, without a web search, and stay on the page.
+- **On the project's page:** type in **Ask About This Project** (**⌘K**). Answers come only from what was said in the project, without a web search, and stay on the page under **Your Questions**, below the themes.
 - **During a session in the project:** ask as usual, such as "Hey Theseus, what did we say about rent caps in episode 2?".
 - **Without asking:** when someone says "last time you argued…", a card marked **From earlier** can show that moment. It counts as one of the 3 checks Balanced makes in 10 minutes, and never shows on **Off** or **Quiet**. Asking works on every level.
 
@@ -112,7 +123,7 @@ Buttons such as **Ep 2 · 14:20** open that session at that line. While you're l
 
 Every quote on a card is checked against the transcript. When nothing is found the card says so, and says when part of a session couldn't be read, which happens when Claude declined a passage or there was no connection. Theseus looks through topics and main points, so it can miss a passing remark. An answer takes about 3 to 7 seconds and costs 1 to 4 cents.
 
-A project can hold sessions in different [languages](#language). During a session, answers are in that session's language; on the project's page, they are in the language you ask in. Quotes stay as they were said. Projects in Chinese are new and have only been checked without real conversations.
+A project can hold sessions in different [languages](#language). During a session, answers are in that session's language; on the project's page, they are in the language you ask in. Quotes stay as they were said. A theme is written in the language of its newest session. Projects in Chinese are new and have only been checked without real conversations.
 
 When you name a speaker, the people of the project are offered.
 
@@ -137,7 +148,7 @@ What to expect:
 - **Listening comes first.** When you press Listen, imports pause, and they go on when you stop.
 - **Close the window** and imports go on; click Theseus in the Dock to bring the window back. **Quit** and they carry on where they were when you open Theseus again. The Mac doesn't fall asleep by itself while it imports, but closing the lid still pauses the work.
 - **One notification** tells you when everything is ready. A finished import opens on its recap.
-- **It goes in its project when it is ready,** in its place by the day it was recorded. Until then, right-click the unfinished session → **Add to Project** to send it to another one. **Add Sessions…** lists it only once it is ready.
+- **It goes in its project when it is ready,** in its place by the day it was recorded, and Theseus compares it with the other sessions there. Several imports into one project are compared once all of them are ready, oldest first. Until then, right-click the unfinished session → **Add to Project** to send it to another one. **Add Sessions…** lists it only once it is ready.
 - **Claims aren't checked for you.** They are listed under **Worth Checking**, and each one you press **Check** on costs about 7 cents, as in a live session.
 - **If something goes wrong,** the list says what. A lost connection is waited out. A missing key, no credit, a file that was moved or one with no speech stops that import until you press **Try Again** or **Remove**.
 - **Your file is only read.** Theseus doesn't copy, change or upload it. Cancelling moves the unfinished session to the Trash and leaves the recording alone.
@@ -331,6 +342,7 @@ Theseus uses your own Claude API key. Checking a claim on Claude Opus 5.5 is mos
 - **Balanced:** about $1.50 an hour, measured on a 54-minute debate, plus the claims you check yourself. An hour that uses every check it is allowed comes to about $1.75.
 - **Eager (Mac):** about $2 to $3 an hour in a talk full of claims.
 - **A question about a project:** about 1 to 4 cents.
+- **Comparing a session with the earlier ones of its project:** about 7 cents each time, when it ends or is added.
 - **Suggest Edits (podcast mode):** about $0.20 for a 25-minute recording, each time you press it.
 - **iPhone:** about $0.30 to $0.80 for a 20-minute chat. Unprompted cards stop at $2.50 in one chat; Ask and **Check** still work.
 
@@ -338,6 +350,7 @@ Theseus uses your own Claude API key. Checking a claim on Claude Opus 5.5 is mos
 
 - **Speaker labels are approximate**, and speech recognition can mishear names and numbers.
 - **A verdict is the model's judgement.** Each card's links come from that card's own web search, but Theseus doesn't check that a page says what the card says. Open the sources for anything that matters.
+- **Themes can be wrong.** A connection between two sessions can be described loosely. The quotes and the buttons under each theme show what was really said. **Left Open** can list a question from the same topic that is about something else, or that a later episode answered.
 - **Projects remember topics, not every word.** A passing remark in an earlier session may not be found.
 - **English, and Chinese (Mandarin), which is experimental.** See [Language](#language) for what differs in Chinese.
 

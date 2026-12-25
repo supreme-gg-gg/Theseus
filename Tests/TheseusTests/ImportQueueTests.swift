@@ -95,6 +95,29 @@ final class ImportQueueTests: ImportTestCase {
         XCTAssertEqual(inIt, [1, 2, 2])
     }
 
+    func testABatchIsComparedWithTheOthersOldestFirstOnceAllAreIn() async throws {
+        let q = queue(), club = try project("Book Club"), filer = ProjectFiler()
+        filer.config = { EngineConfig(profile: .mac) }
+        filer.expectsMore = { q.expects(moreIn: $0) }
+        var filed: [[String]] = []
+        q.onEnd = { _, _ in
+            filer.file(club.id)
+            filed.append(Array(ProjectConnections(project: club).filed.keys))
+        }
+        claude.reply[.fileLook] = { _ in StandInClaude.json(#"{"pairs":[]}"#, model: "claude-haiku-5-5") }
+        var newer = item("Newer"), older = item("Older"), paused = item("Another project's")
+        newer.project = club.id
+        older.project = club.id
+        older.date = recorded.addingTimeInterval(-86_400)
+        paused.project = "somewhere else"
+        XCTAssertTrue(q.add([newer, older, paused]))
+        await until("both are compared") { ProjectConnections(project: club).filed.count == 2 }
+        XCTAssertEqual(filed.prefix(2), [[], []], "the first one waits for the second")
+        let looks = zip(claude.calls, claude.bodies).filter { $0.0 == .fileLook }.map { "\($0.1)" }
+        XCTAssertEqual(looks.count, 1, "the oldest has nothing to be compared with")
+        XCTAssertTrue(looks.first?.contains("<new_conversation title=\\\"Newer") == true || looks.first?.contains("<new_conversation title=\"Newer") == true)
+    }
+
     func testTheProjectCanChangeWhileItIsImported() async throws {
         let q = queue(), points = gate(.points), a = try project("A"), b = try project("B")
         var one = item("One")

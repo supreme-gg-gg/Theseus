@@ -18,6 +18,7 @@ extension AppModel {
             if finished, session === s, let fresh = Session.open(dir: s.dir, review: true) { replaceSession(with: fresh) }
             Project.refresh(sessionAt: s.dir)   // it may have been put in one meanwhile
             refreshLibrary()
+            compareImported(finished ? SessionSummary.load(dir: s.dir)?.project : nil)
         }
         imports.onTrash = { [weak self] dir in
             guard let self else { return }
@@ -27,7 +28,10 @@ extension AppModel {
         }
         imports.onAllDone = { ready, stopped in ImportNotice.shared.tell(ready, stopped) }
         ImportNotice.shared.open = { [weak self] path in self?.openFromNotice(path) }
-        imports.objectWillChange.sink { [weak self] _ in self?.objectWillChange.send() }.store(in: &cancellables)
+        imports.objectWillChange.sink { [weak self] _ in
+            self?.objectWillChange.send()
+            Task { @MainActor [weak self] in self?.compareImported() }   // the last one may have been removed or paused
+        }.store(in: &cancellables)
         objectWillChange.sink { [weak self] _ in
             Task { @MainActor [weak self] in   // once it has changed
                 guard let self, imports.liveSession != isListening else { return }
@@ -35,6 +39,12 @@ extension AppModel {
             }
         }.store(in: &cancellables)
         imports.start()
+    }
+
+    /// Connects imported sessions to the others in their project, once no more are coming into it.
+    private func compareImported(_ project: String? = nil) {
+        if let project { importedInto.insert(project) }
+        for p in importedInto where !imports.expects(moreIn: p) { importedInto.remove(p); filer.file(p) }
     }
 
     /// The open session is an import that isn't finished: nothing may be recorded into it or asked in it.

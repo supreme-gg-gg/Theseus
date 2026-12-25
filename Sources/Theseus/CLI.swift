@@ -9,7 +9,7 @@ import Foundation
 ///   theseus episode <session folder> [-o episode.m4a]             a podcast-mode recording -> the episode, as Export Episode saves it
 ///   theseus suggest-edits <session folder | recording>           the false starts Suggest Edits would offer to cut
 ///   theseus chapters <session folder>                            the episode's chapters, made from the map's topics
-///   theseus project <new|add|list|index|ask> --library DIR        sessions grouped in a project, and questions about them
+///   theseus project <new|add|list|index|ask|file|links> --library DIR        sessions grouped in a project, and questions about them
 ///
 /// Replay writes to --out (default: ./runs/<name>-<time>/):
 ///   events.jsonl   one JSON object per line, call, card and map update, in order
@@ -92,6 +92,7 @@ enum CLI {
       theseus project add <project> <session-dir>… --library DIR puts saved sessions in it
       theseus project list | index <project> --library DIR       the projects; what one remembers of its sessions
       theseus project ask <project> "<question>"… --library DIR  answers from its sessions, as the project page does
+      theseus project file | links | themes <project> --library DIR   connects its sessions, oldest first (costs a few cents each); lists what was connected; its themes as the page shows them
           <project>             its name or its id
           --model M, --map-model M, --env-file FILE   as for replay
     """

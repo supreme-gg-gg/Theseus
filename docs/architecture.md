@@ -159,6 +159,26 @@ A project's index (`ProjectIndex`) is a few thousand words for a whole podcast: 
 - **"Last time you argued…"** is noticed by triage, which already reads every new line, so listening for it is no extra call (`Session.remind`). It counts as one of the level's own checks, so on Quiet triage isn't asked for it and nothing is looked up, and a card that mostly repeats one already shown is dropped.
 - **Earlier sessions stay out of the map and the fact checks**, or something said last month could show up as said today (`Session.ownCards`).
 
+## Connecting sessions into themes
+
+```mermaid
+sequenceDiagram
+    participant F as ProjectFiler
+    participant H as Haiku
+    participant O as Opus
+    participant C as Code
+    participant D as links.json, themes.json
+    F->>H: the finished session's topics + the index of the earlier ones
+    H-->>F: pairs that may be connected
+    F->>O: the lines around both sides of each pair
+    O-->>C: kind, subject and a quote from each side
+    C-->>D: connections whose quotes are found, and themes grouped from them
+    F->>O: for each changed theme, the quotes on its page
+    O-->>D: where it stands
+```
+
+Filing (`Project.file`) runs after `Session.finish`, one session at a time and oldest first, and never while the app is listening. If it fails, the session stays waiting and is tried again the next time the project's page opens or a session ends. A session is filed again only when it has more lines than before. `ThemePage` builds a theme's page from the links on every read; text about where it stands counts only while the moments it was written from are still the ones on the page.
+
 ## The phone's live chat
 
 ```mermaid
@@ -206,10 +226,12 @@ A project is a folder too, next to the sessions: `~/Documents/Theseus Projects/<
 
 | File | What's in it |
 |---|---|
-| `project.json` | Name, whether it is a podcast, and anything kept out of lookups (no control for that yet) |
+| `project.json` | Name, whether it is a podcast, and the sessions and topics it doesn't remember |
 | `index.json` | What it remembers of each session. Rebuilt when a session changes |
 | `answers.json` | Questions asked on its page, with their answers |
-| `usage.json`, `calls.jsonl` | Cost and model calls of those questions, as for a session |
+| `links.json` | Connections between two moments in different sessions, including removed ones, so they stay removed |
+| `themes.json` | Themes: a name, the topics in it, where it stands and the moments that was written from; and which sessions are filed, with their line counts, and the version that made the connections: a newer one compares the sessions again |
+| `usage.json`, `calls.jsonl` | Cost and model calls of those questions, as for a session. Filing is charged to the session that was filed |
 
 ## Cost and credentials
 

@@ -20,8 +20,8 @@ struct Recall {
         var topics: [ProjectIndex.Topic]
         /// The lines the model gets, in order.
         var given: [TranscriptLine]
-        /// Talk time up to each of them, by line number.
-        var seconds: [Int: Double]
+        /// When the session started.
+        var start: Date
         var names: [String: String]
         /// The language it was held in.
         var language: SessionLanguage
@@ -40,8 +40,9 @@ struct Recall {
     static let maxMoments = 4
 
     /// Reads the picked topics from the sessions on disk. A session that can't be read any more is left out.
-    static func open(_ picks: [RecallPick], aboutEarlier: Bool, from index: ProjectIndex, in library: URL, language: SessionLanguage = .english) -> Recall {
-        let budget = min(maxWordsPerPick, maxWords / max(1, picks.count))
+    static func open(_ picks: [RecallPick], aboutEarlier: Bool, from index: ProjectIndex, in library: URL, language: SessionLanguage = .english,
+                     words: Int? = nil) -> Recall {
+        let budget = words ?? min(maxWordsPerPick, maxWords / max(1, picks.count))
         var passages: [Passage] = []
         for entry in picks.map(\.entry).reduce(into: [ProjectIndex.Entry](), { if !$0.contains($1) { $0.append($1) } }) {
             guard let file = try? SessionFile(dir: library.appendingPathComponent(entry.folder)) else { continue }
@@ -52,15 +53,8 @@ struct Recall {
                 let points = p.topic.points.map { file.map.nodeEver($0.node)?.firstLine ?? $0.line }
                 keep.formUnion(window(around: p.lines + [p.topic.line] + points, in: file.lines, words: budget))
             }
-            // From the start of the session, as the transcript shows it, but without the breaks.
-            let lead = file.lines.first.map { $0.at.timeIntervalSince(file.meta.createdAt) } ?? 0
-            var seconds: [Int: Double] = [:], total = (0...Session.longestPause).contains(lead) ? lead : 0
-            for (i, l) in file.lines.enumerated() {
-                if i > 0 { total += Session.talkTime([file.lines[i - 1], l]) }
-                if keep.contains(l.n) { seconds[l.n] = total }
-            }
             passages.append(Passage(letter: letter(passages.count), entry: entry, topics: mine.map(\.topic),
-                                    given: file.lines.filter { keep.contains($0.n) }, seconds: seconds, names: file.meta.speakerNames ?? [:],
+                                    given: file.lines.filter { keep.contains($0.n) }, start: file.meta.createdAt, names: file.meta.speakerNames ?? [:],
                                     language: .saved(file.meta.language)))
         }
         return Recall(passages: passages.filter { !$0.given.isEmpty }, aboutEarlier: aboutEarlier,
@@ -96,10 +90,14 @@ struct Recall {
     }
 
     /// The passages as the model reads them.
-    var prompt: String {
+    var prompt: String { prompt(ids: false) }
+    /// With the topics' ids, for a reply that names them.
+    var promptWithIds: String { prompt(ids: true) }
+
+    private func prompt(ids: Bool) -> String {
         passages.map { p in
             var s = "<conversation id=\"\(p.letter)\" title=\"\(p.entry.title)\" date=\"\(Prompts.day(p.entry.date))\">\n"
-            for t in p.topics { s += "Topic: \(t.label)\(t.summary.isEmpty ? "" : ". \(t.summary)")\n" }
+            for t in p.topics { s += "Topic\(ids ? " \(t.id)" : ""): \(t.label)\(t.summary.isEmpty ? "" : ". \(t.summary)")\n" }
             var last: Int?
             for l in p.given {
                 if let last, l.n > last + 1 { s += "…\n" }
@@ -120,7 +118,7 @@ struct Recall {
               let n = ReasoningRules.find(quote, near: Int(ref.dropFirst(letter.count)), in: p.given),
               let line = p.given.first(where: { $0.n == n }) else { return nil }
         let name = line.speaker.map { p.names[$0] ?? $0 }.flatMap { Session.detectedSpeaker($0) == nil ? $0 : nil }
-        return Moment(session: p.entry.session, line: n, seconds: p.seconds[n] ?? 0, speaker: name,
+        return Moment(session: p.entry.session, line: n, seconds: line.seconds(since: p.start), speaker: name,
                       quote: quote.trimmingCharacters(in: CharacterSet(charactersIn: "\"“”'「」『』 ")), title: p.entry.title, date: p.entry.date)
     }
 
@@ -150,7 +148,8 @@ struct RecallAnswerDTO: Decodable {
 
 extension Project {
     /// The index as it may be looked through: without what is kept out, and without the session being asked in.
-    func searchable(_ index: ProjectIndex, except session: String? = nil) -> ProjectIndex {
+    /// `unread`: with the stretches that aren't on a map.
+    func searchable(_ index: ProjectIndex, except session: String? = nil, unread: Bool = true) -> ProjectIndex {
         let out = keptOut ?? []
         var index = index
         index.entries.removeAll { e in e.session == session || out.contains { $0.session == e.session && $0.topic == nil } }
@@ -158,7 +157,7 @@ extension Project {
             var e = e
             let left = Set(out.filter { $0.session == e.session }.compactMap(\.topic))
             e.topics.removeAll { left.contains($0.id) }
-            e.topics = (e.topics + (e.unread ?? [])).sorted { $0.line < $1.line }
+            if unread { e.topics = (e.topics + (e.unread ?? [])).sorted { $0.line < $1.line } }
             return e
         }
         index.entries.removeAll(where: \.topics.isEmpty)
@@ -235,7 +234,6 @@ final class ProjectAnswers: ObservableObject {
     var project: Project
     @Published private(set) var answers: [Card]
     @Published private(set) var pending: [String] = []
-    private var usage: [String: Usage]
     private let config: EngineConfig?
 
     /// `config`: fixed settings (CLI, tests); nil reads Settings on every question (app).
@@ -249,10 +247,7 @@ final class ProjectAnswers: ObservableObject {
             try? FileManager.default.moveItem(at: file, to: file.appendingPathExtension("\(Int(Date().timeIntervalSince1970)).bad"))
         }
         answers = saved ?? []
-        usage = Files.readJSON(project.dir.appendingPathComponent("usage.json"), as: [String: Usage].self) ?? [:]
     }
-
-    var cost: Double { usage.values.reduce(0) { $0 + $1.cost } }
 
     /// Answers from the project's sessions alone, without a web search. What it comes to is on the page either way.
     @discardableResult
@@ -265,14 +260,14 @@ final class ProjectAnswers: ObservableObject {
             let index = project.searchable(project.sync(with: library ?? SessionSummary.all(in: Session.root)))
             var picks: [RecallPick] = []
             if !index.entries.isEmpty {
-                let dto = try await timed("lookup", cfg.map()) { try await self.project.choose(question, index: index, language: language, client: $0) }
+                let dto = try await project.timed("lookup", cfg.map()) { try await self.project.choose(question, index: index, language: language, client: $0) }
                 picks = Project.picks(dto, in: index)
             }
             let recall = Recall.open(picks, aboutEarlier: true, from: index, in: Session.root, language: language)
             if recall.passages.isEmpty {
                 card = project.notFound(question: question, about: question, recall: recall, at: Date())
             } else {
-                let dto = try await timed("ask", cfg.research()) { try await self.project.answer(question, from: recall, client: $0) }
+                let dto = try await project.timed("ask", cfg.research()) { try await self.project.answer(question, from: recall, client: $0) }
                 card = project.card(dto, recall: recall, question: question, about: question, at: Date())
             }
         } catch {
@@ -294,20 +289,32 @@ final class ProjectAnswers: ObservableObject {
         guard Project.find(project.id) != nil else { return }
         Files.writeJSON(answers, to: project.dir.appendingPathComponent("answers.json"))
     }
+}
 
-    private func timed<T>(_ step: String, _ client: ClaudeClient, _ body: (ClaudeClient) async throws -> (T, Usage, String)) async throws -> T {
+extension Project {
+    /// What questions about it have cost. Connecting a session is counted with that session.
+    var cost: Double { usage.values.reduce(0) { $0 + $1.cost } }
+    private var usage: [String: Usage] { Files.readJSON(dir.appendingPathComponent("usage.json"), as: [String: Usage].self) ?? [:] }
+
+    /// Makes a model call for the project, times it, and adds it to the project's call log, and to its cost or
+    /// that of the session in a folder.
+    @MainActor
+    func timed<T>(_ step: String, _ client: ClaudeClient, session: URL? = nil, _ body: (ClaudeClient) async throws -> (T, Usage, String)) async throws -> T {
         var call = CallRecord(step: step, line: 0, startedAt: Date(), requestModel: client.model)
         func done(_ u: Usage?, _ model: String?, _ outcome: String) {
             call.seconds = Date().timeIntervalSince(call.startedAt)
             call.outcome = outcome
+            guard Project.find(id) != nil else { return }
             if let u, let model {
                 call.usage = u
                 call.responseModel = model
-                usage[model] = (usage[model] ?? Usage()) + u
+                if let session { Session.add(u, model: model, at: session) } else {
+                    var all = usage
+                    all[model] = (all[model] ?? Usage()) + u
+                    Files.writeJSON(all, to: dir.appendingPathComponent("usage.json"))
+                }
             }
-            guard Project.find(project.id) != nil else { return }
-            Files.appendLine(call, to: project.dir.appendingPathComponent("calls.jsonl"))
-            Files.writeJSON(usage, to: project.dir.appendingPathComponent("usage.json"))
+            Files.appendLine(call, to: dir.appendingPathComponent("calls.jsonl"))
         }
         do {
             let (value, u, model) = try await body(client)

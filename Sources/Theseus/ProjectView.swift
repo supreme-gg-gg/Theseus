@@ -3,53 +3,71 @@ import SwiftUI
 
 // MARK: - A project's page
 
-/// A project in the main area: its sessions, and questions about them.
+/// A project in the main area: its themes, its sessions, and questions about them.
 struct ProjectPage: View {
     @EnvironmentObject var app: AppModel
     let project: Project
     @ObservedObject var answers: ProjectAnswers
+    @ObservedObject var filer: ProjectFiler
     @AppStorage(PodcastMode.key) private var podcastMode = false
     @State private var index = ProjectIndex()
+    @State private var pages: [ThemePage] = []
+    /// Sessions that aren't connected to the others yet.
+    @State private var waiting = 0
     @State private var question = ""
-    @State private var showAll = false
     @State private var removing: Card?
     @FocusState private var asking: Bool
 
-    private static let answersShown = 2
-    private static let width: CGFloat = 760
-
     private var sessions: [SessionSummary] { app.sessions(in: project) }
+    private var answered: Int { answers.answers.count + answers.pending.count }
+    private var place: Binding<ProjectPlace> {
+        Binding(get: { app.projectPlaces[project.id] ?? ProjectPlace() }, set: { app.projectPlaces[project.id] = $0 })
+    }
+    private var tab: ProjectPlace.Tab { place.wrappedValue.tab ?? (pages.isEmpty ? .sessions : .themes) }
 
     var body: some View {
         VStack(spacing: 0) {
-            ScrollView {
-                VStack(alignment: .leading, spacing: Space.large) {
-                    header
-                    if !answers.answers.isEmpty || !answers.pending.isEmpty { answerList }
-                    sessionList
-                }
-                .padding(Space.large)
-                .frame(maxWidth: Self.width + 2 * Space.large)
-                .frame(maxWidth: .infinity)
-            }
+            header.padding(Space.large)
             Divider()
-            askField
+            switch tab {
+            case .themes:
+                ProjectThemes(project: project, pages: pages, answers: answered, waiting: writing, shown: place.shown) { askField } answerList: { answerList }
+            case .sessions:
+                ScrollView { sessionList.padding(Space.large) }
+                if pages.isEmpty, !sessions.isEmpty {   // the way to ask while there are no themes to go to
+                    Divider()
+                    askField.padding(Space.medium).frame(maxWidth: 760)
+                }
+            }
         }
-        .navigationTitle(project.podcast ? "Podcast" : "Project")   // the name is the page's own heading
+        .navigationTitle(project.name)
         .toolbar { toolbar }
-        // Read again whenever a session is added, renamed or finished.
-        .onChange(of: app.library, initial: true) { index = project.sync(with: app.library) }
-        .onChange(of: app.focusAskRequest) { asking = true }
+        // Read again whenever a session is added, renamed or finished, and when connections were found.
+        .onChange(of: app.library, initial: true) { reload() }
+        .onChange(of: filer.saves) { reload() }
+        .onChange(of: project) { reload() }
+        .task { filer.file(project.id) }   // what couldn't be connected before
+        .onChange(of: app.focusAskRequest) {
+            if !pages.isEmpty { place.wrappedValue.tab = .themes }
+            asking = true
+        }
         .confirmationDialog("Remove this answer?", isPresented: Binding(get: { removing != nil }, set: { if !$0 { removing = nil } })) {
             Button("Remove", role: .destructive) { if let r = removing { answers.remove(r.id) }; removing = nil }
         } message: { Text("You can ask the question again. That is a new call to Claude.") }
     }
 
+    private func reload() {
+        index = project.sync(with: app.library)
+        waiting = project.waiting(index, ProjectConnections(project: project)).count
+        pages = ThemePage.all(project, index: index)
+    }
+
     private var header: some View {
-        HStack(alignment: .firstTextBaseline, spacing: Space.medium) {
-            VStack(alignment: .leading, spacing: Space.small) {
-                Text(project.name).font(.title2.weight(.semibold)).lineLimit(2)
-                Text(facts).font(.callout).foregroundStyle(.secondary)
+        HStack(spacing: Space.medium) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(project.name).font(.title2.weight(.semibold)).lineLimit(1)
+                Text(facts).font(.callout).foregroundStyle(.secondary).lineLimit(1)
+                    .help(filer.problem[project.id].map { "Theseus will try again the next time you open this page. \($0)" } ?? "")
             }
             Spacer(minLength: Space.medium)
             Button { app.pickRecordings(to: project) } label: { Label("Import Recordings…", systemImage: "waveform.badge.plus") }
@@ -58,6 +76,13 @@ struct ProjectPage: View {
             Button { app.projectSheet = .addSessions(project) } label: { Label("Add Sessions…", systemImage: "plus") }
                 .labelStyle(.titleAndIcon)
                 .help("Put sessions you already have in this project")
+            Picker("Show", selection: Binding(get: { tab }, set: { place.wrappedValue.tab = $0 })) {
+                Text("Themes").tag(ProjectPlace.Tab.themes)
+                Text(project.sessionsTitle).tag(ProjectPlace.Tab.sessions)
+            }
+            .pickerStyle(.segmented)
+            .labelsHidden()
+            .fixedSize()
             Menu {
                 ProjectCommands(project: project)
             } label: { Label("More", systemImage: "ellipsis").labelStyle(.iconOnly) }
@@ -68,28 +93,30 @@ struct ProjectPage: View {
         }
     }
 
-    /// "9 episodes · Ben, Ana · last on Dec 12"
+    /// "9 episodes · Ben, Ana · last on Dec 12", and what is still to be connected.
     private var facts: String {
         var out = [project.count(sessions.count)]
         let people = index.people
         if !people.isEmpty { out.append(people.prefix(4).joined(separator: ", ") + (people.count > 4 ? " and \(people.count - 4) more" : "")) }
-        if let last = sessions.first?.createdAt { out.append("last on \(last.formatted(.dateTime.month(.abbreviated).day()))") }
+        if let last = sessions.first?.createdAt { out.append("last on \(Moment.day(last))") }
+        if let title = filer.working[project.id] { out.append("looking for themes in \(title)") }
+        else if waiting > 0, sessions.count > 1 { out.append("\(waiting) not looked through for themes yet") }
         return out.joined(separator: " · ")
+    }
+
+    /// In place of where a theme stands, until that is written.
+    private var writing: String {
+        if filer.problem[project.id] != nil { return "Where this stands isn’t written yet: Theseus couldn’t reach Claude." }
+        return app.isListening ? "Where this stands is written when you stop listening." : "Writing where this stands…"
     }
 
     // MARK: Answers
 
     private var answerList: some View {
         VStack(alignment: .leading, spacing: Space.medium) {
-            HStack {
-                Text("Answers").font(.headline)
-                Spacer()
-                if answers.answers.count > Self.answersShown {
-                    Button(showAll ? "Show Fewer" : "Show All \(answers.answers.count)") { showAll.toggle() }.buttonStyle(.link)
-                }
-            }
+            Text("Your Questions").font(.title2.weight(.semibold))
             ForEach(answers.pending, id: \.self) { PendingCard(title: "Looking through earlier \(project.sessionsTitle.lowercased())", text: $0) }
-            ForEach(answers.answers.reversed().prefix(showAll ? .max : Self.answersShown)) { c in
+            ForEach(answers.answers.reversed()) { c in
                 CardView(card: c, session: nil, inline: true, remove: { removing = c })
                     .environment(\.sessionLanguage, SessionLanguage.of(c.question ?? ""))   // an answer is in its question's language
             }
@@ -107,36 +134,27 @@ struct ProjectPage: View {
                 let q = question.trimmingCharacters(in: .whitespacesAndNewlines)
                 guard !q.isEmpty, !answers.pending.contains(q) else { return }
                 question = ""
+                place.wrappedValue = ProjectPlace(tab: .themes, shown: .answers)
                 Task { await answers.ask(q, library: app.library) }
             }
-            .frame(maxWidth: Self.width)
-            .padding(.horizontal, Space.large)
-            .padding(.vertical, Space.medium)
-            .frame(maxWidth: .infinity)
     }
 
     // MARK: Sessions
 
-    private var sessionList: some View {
-        VStack(alignment: .leading, spacing: Space.medium) {
-            Text(project.sessionsTitle).font(.headline)
-            if sessions.isEmpty {
-                Text("Nothing here yet. Press \(podcastMode ? "Record" : "Listen") to start \(project.podcast ? "an episode" : "a conversation"), import recordings, or add sessions you already have.")
-                    .foregroundStyle(.secondary)
-            } else {
-                VStack(spacing: 0) {
-                    ForEach(sessions, id: \.path) { s in
-                        if s.path != sessions.first?.path { Divider().padding(.horizontal, Space.medium) }
-                        ProjectSessionRow(summary: s) { app.open(s) }
-                            .contextMenu {
-                                Button("Open") { app.open(s) }
-                                Button("Remove from Project") { app.put(s, in: nil) }
-                                Button("Show in Finder") { NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: s.path)]) }
-                            }
-                    }
+    @ViewBuilder private var sessionList: some View {
+        if sessions.isEmpty {
+            Text("Nothing here yet. Press \(podcastMode ? "Record" : "Listen") to start \(project.podcast ? "an episode" : "a conversation"), import recordings, or add sessions you already have.")
+                .foregroundStyle(.secondary)
+                .frame(maxWidth: .infinity, alignment: .leading)
+        } else {
+            LazyVStack(spacing: 0) {
+                ForEach(sessions, id: \.path) { s in
+                    if s.path != sessions.first?.path { Divider().padding(.horizontal, Space.medium) }
+                    ProjectSessionRow(summary: s, project: project, themes: pages.filter { $0.theme.sessions.contains(s.id) }.map(\.theme.name),
+                                      topics: index.entries.first { $0.session == s.id }?.topics ?? [])
                 }
-                .background(.quinary, in: RoundedRectangle(cornerRadius: Corner.card, style: .continuous))
             }
+            .padding(.leading, -Space.medium)   // the text lines up with the heading; the highlight reaches past it
         }
     }
 
@@ -159,35 +177,67 @@ struct ProjectPage: View {
 }
 
 private struct ProjectSessionRow: View {
+    @EnvironmentObject var app: AppModel
     let summary: SessionSummary
-    let open: () -> Void
+    let project: Project
+    let themes: [String]
+    let topics: [ProjectIndex.Topic]
     @State private var hovering = false
 
+    /// Its themes, or what it was about while it has none.
+    private var line: String { (themes.isEmpty ? summary.topics : themes).joined(separator: " · ") }
+    private var forgotten: String? {
+        if !project.remembers(summary.id) { return "Not remembered" }
+        let n = topics.filter { !project.remembers(summary.id, topic: $0.id) }.count
+        return n == 0 ? nil : n == 1 ? "1 topic not remembered" : "\(n) topics not remembered"
+    }
+
     var body: some View {
-        Button(action: open) {
-            HStack(alignment: .firstTextBaseline, spacing: Space.medium) {
-                VStack(alignment: .leading, spacing: 3) {
-                    Text(summary.displayTitle).font(.body.weight(.medium)).lineLimit(2)
-                    if !summary.topics.isEmpty {
-                        Text(summary.topics.joined(separator: " · ")).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+        HStack(spacing: Space.small) {
+            Button { app.open(summary) } label: {
+                HStack(spacing: Space.medium) {
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text(summary.displayTitle).font(.body.weight(.medium)).lineLimit(2)
+                        if !line.isEmpty { Text(line).font(.callout).foregroundStyle(.secondary).lineLimit(1) }
+                        if let forgotten { Label(forgotten, systemImage: "eye.slash").font(.caption).foregroundStyle(.secondary) }
                     }
+                    .multilineTextAlignment(.leading)
+                    Spacer(minLength: Space.medium)
+                    Text("\(Moment.day(summary.createdAt)) · \(size)").font(.callout).foregroundStyle(.secondary).fixedSize()
                 }
-                .multilineTextAlignment(.leading)
-                Spacer(minLength: Space.medium)
-                VStack(alignment: .trailing, spacing: 3) {
-                    Text(summary.createdAt, format: .dateTime.month(.abbreviated).day().year()).font(.callout)
-                    Text(size).font(.caption)
-                }
-                .foregroundStyle(.secondary)
-                .fixedSize()
+                .padding(Space.medium)
+                .contentShape(Rectangle())
+                .background(hovering ? AnyShapeStyle(.quaternary) : AnyShapeStyle(.clear), in: RoundedRectangle(cornerRadius: Corner.card, style: .continuous))
             }
-            .padding(Space.medium)
-            .contentShape(Rectangle())
-            .background(hovering ? AnyShapeStyle(.quaternary) : AnyShapeStyle(.clear), in: RoundedRectangle(cornerRadius: Corner.card, style: .continuous))
+            .buttonStyle(.plain)
+            .onHover { hovering = $0 }
+            .help(summary.topics.isEmpty ? "Open this session" : summary.topics.joined(separator: "\n"))
+            Menu { commands } label: { Label("More", systemImage: "ellipsis").labelStyle(.iconOnly) }
+                .menuStyle(.button)
+                .buttonStyle(.borderless)
+                .menuIndicator(.hidden)
+                .fixedSize()
+                .help("What the project remembers of this session, and more")
         }
-        .buttonStyle(.plain)
-        .onHover { hovering = $0 }
-        .help(summary.topics.isEmpty ? "Open this session" : summary.topics.joined(separator: "\n"))
+        .contextMenu { commands }
+    }
+
+    @ViewBuilder private var commands: some View {
+        Button("Open") { app.open(summary) }
+        Divider()
+        Toggle("Remember This \(project.podcast ? "Episode" : "Conversation")",
+               isOn: Binding(get: { project.remembers(summary.id) }, set: { app.remember(summary, in: project, $0) }))
+        if !topics.isEmpty {
+            Menu("Topics to Remember") {
+                ForEach(topics, id: \.id) { t in
+                    Toggle(t.label, isOn: Binding(get: { project.remembers(summary.id, topic: t.id) }, set: { app.remember(summary, topic: t.id, in: project, $0) }))
+                }
+            }
+            .disabled(!project.remembers(summary.id))
+        }
+        Divider()
+        Button("Remove from Project") { app.put(summary, in: nil) }
+        Button("Show in Finder") { NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: summary.path)]) }
     }
 
     private var size: String {
@@ -305,7 +355,9 @@ struct AddSessionsSheet: View {
             }
             .overlay { if free.isEmpty { Text("Every session is in a project.").foregroundStyle(.secondary) } }
             Divider()
-            HStack {
+            HStack(spacing: Space.medium) {
+                Text("Theseus looks for themes they share with the other \(project.sessionsTitle.lowercased()). That costs a few cents each.")
+                    .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                 Spacer()
                 Button("Cancel", role: .cancel) { dismiss() }.keyboardShortcut(.cancelAction)
                 Button(chosen.isEmpty ? "Add Sessions" : "Add \(chosen.count) Session\(chosen.count == 1 ? "" : "s")") {

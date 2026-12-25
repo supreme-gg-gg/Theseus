@@ -18,6 +18,9 @@ struct TranscriptLine: Codable, Identifiable, Hashable {
     /// Who said it: "Speaker 1" from diarization, a mic name, or a name from a labelled replay.
     var speaker: String? = nil
     var id: Int { n }
+
+    /// Since the session started, breaks included. The transcript and the buttons that open it both show this.
+    func seconds(since start: Date) -> Double { max(0, at.timeIntervalSince(start)) }
 }
 
 // MARK: - Research cards
