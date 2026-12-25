@@ -136,7 +136,7 @@ final class ImportRunner: ObservableObject {
     var wait: (TimeInterval) async throws -> Void = { try await Task.sleep(for: .seconds($0)) }
 
     /// What a recording of this length usually takes, before anything about it is known.
-    nonisolated static func usual(_ seconds: Double) -> (seconds: Double, dollars: Double) { (20 + seconds * 0.12, 0.005 + seconds / 3600 * 0.17) }
+    nonisolated static func usual(_ seconds: Double) -> (seconds: Double, dollars: Double) { (20 + seconds * 0.1, 0.005 + seconds / 3600 * 0.17) }
 
     // MARK: Start, or carry on
 
@@ -537,7 +537,9 @@ final class ImportRunner: ObservableObject {
                 do {
                     let (reply, call) = try await untilItWorks(needed: false) {
                         try await session.importCall("tidy", line: said.count, as: MapTidyDTO.self, system: Prompts.mapTidySystem(outline: session.meta.outline),
-                                                     input: .task(Prompts.mapTidyTask(map: shown)), schema: Prompts.mapTidySchema, effort: .medium, maxTokens: ReplyLimit.tidy)
+                                                     input: .task(Prompts.mapTidyTask(map: shown)), schema: Prompts.mapTidySchema, effort: .medium,
+                                                     // Room for every topic of a long recording at once: with 26 of them a live tidy's limit cut the reply off.
+                                                     maxTokens: 4 * ReplyLimit.tidy)
                     }
                     session.importLog(call, session.importEdit("global", upTo: said.count) { $0.withoutDrawer().applying(reply) })
                 } catch is LLMError {}

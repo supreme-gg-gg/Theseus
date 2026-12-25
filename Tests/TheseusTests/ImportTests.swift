@@ -186,6 +186,15 @@ final class ImportTests: ImportTestCase {
         XCTAssertEqual(reads(), [[1, 2]])
     }
 
+    /// With a live tidy's limit, the reply for the 26 topics of a long recording was cut off and thrown away.
+    func testTheLastPassHasRoomForEveryTopicOfALongRecording() async throws {
+        let r = try runner()
+        await r.run()
+        let limits = claude.calls.indices.filter { claude.calls[$0] == .tidy }.map { claude.bodies[$0]["max_tokens"] as? Int }
+        XCTAssertFalse(limits.isEmpty)
+        XCTAssertTrue(limits.allSatisfy { ($0 ?? 0) >= 12_000 })
+    }
+
     func testTheLastPassIsAskedForTheQuestion() async throws {
         let points = claude.reply[.points]!, json = StandInClaude.json
         claude.reply[.tidy] = { [self] body in
