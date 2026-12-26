@@ -63,7 +63,9 @@ tested from the Simulator. A rebuilt Mac app may need the microphone allowed aga
 Privacy & Security → Microphone); if a live run stays on "Starting…", ask the user to allow it.
 
 Outputs: `runs/test-<stamp>/REPORT.md` (tier 1) and `runs/test-live-<stamp>/REPORT.md`,
-`video.mp4`, `frames/` (tiers 2–3). `runs/` is gitignored.
+`video.mp4`, `frames/` (tiers 2–3). `runs/` is gitignored and goes with the worktree; each tier copies its
+results, without the frames, to the shared `theseus-media` folder if this Mac has one. After judging cards or
+rebuilding a report, run `make keep RUN=runs/<test dir>` to update that copy.
 
 If a run fails part-way, read the error, fix what is in reach (missing input, app not built), and run
 that tier again once. Don't loop.

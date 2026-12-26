@@ -18,6 +18,7 @@ Everything goes through `make`. Run `make` alone to list the targets.
 | `make ios` | Build the iPhone app for the Simulator (below). |
 | `make ios-device` | Build, install and open the app on an iPhone connected by cable. Keeps its chats and API key, and prints the day it stops opening (below). `tools/ios-device.sh --check` does everything but install. |
 | `make test-ios` / `make test-live-phone` | iPhone tests (see Testing). |
+| `make keep [RUN=<dir>] [FEATURE=<name>] [NOTE="…"]` | Copy `runs/`, or one folder, to the shared media folder (see "Keeping demos and runs"). |
 | `make icon` | Rebuild `Resources/AppIcon.icns` from `Resources/Icon/AppIcon-1024.png`. |
 | `make clean` | Remove build outputs. Keeps `runs/`. |
 
@@ -155,6 +156,14 @@ Testing has a free tier 0 and four paid tiers, plus iPhone checks that reuse the
 **Reading a report:** start with the PASS / FAIL line. For live runs, watch `video.mp4` and check that the map stays readable and follows the talk, the cards are right, and speakers land on the right people. More wrong cards than the accuracy target allows (one or two in a long discussion of 30 to 40) block a release even when every check passes. Keep each version's `REPORT.md`, so the next version has numbers to compare with.
 
 `make test-report RUN=runs/<test dir>` rebuilds a report, for example after scoring a run by hand.
+
+### Keeping demos and runs
+
+`runs/` is gitignored and goes when its worktree is deleted. To keep demos, screenshots and runs for later reviews and demo videos, make a folder called `theseus-media` beside the main checkout (or set `THESEUS_MEDIA` to another one). Every worktree then shares it, and each test tier copies its results there when it finishes. Without the folder nothing is copied.
+
+`make keep` copies the rest, to `theseus-media/<feature>/<item>/`, and adds a line to that feature's `NOTES.md`. The feature is the branch name unless you give `FEATURE`. To save something from outside `runs/`, or under another name, use the script: `tools/keep-media.py /tmp/film --feature import-recordings --as demo --note "…"`. End the name in `-private` when it holds a real person's own recording or session.
+
+It only copies: the originals stay, and a file already there is replaced only by a newer one. It leaves out `.env` files, any text file with an API key in it, built apps, Instruments traces and the frame recorder's numbered pictures (`--frames` keeps those).
 
 ## Test from the command line
 
