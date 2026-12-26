@@ -223,6 +223,20 @@ final class LanguageTests: XCTestCase {
         XCTAssertEqual(Transcriber.cutAtPauses(marked).map(\.text), ["搬到了电厂。", "这个我承认"])
     }
 
+    func testAResultsOpeningFullStopIsNotTheStartOfALine() {
+        // Live, French, German and Spanish results open with the full stop of the result before.
+        XCTAssertEqual(Transcriber.openingMarks(of: ". uns einig, dass ein Versuch sinnvoll ist.").marks, ".")
+        XCTAssertEqual(Transcriber.openingMarks(of: ". uns einig, dass ein Versuch sinnvoll ist.").rest, "uns einig, dass ein Versuch sinnvoll ist.")
+        XCTAssertEqual(Transcriber.openingMarks(of: " . Nous divergeons seulement sur le maintien du salaire.").rest, "Nous divergeons seulement sur le maintien du salaire.")
+        XCTAssertEqual(Transcriber.openingMarks(of: "。可是电是从哪儿来的呢").rest, "可是电是从哪儿来的呢")
+        XCTAssertEqual(Transcriber.openingMarks(of: ".").rest, "")
+        // Text that opens with a word, or with a mark its language opens a sentence with, comes back as it was.
+        for text in [" Dann sind wir uns einig.", "¿Quién paga si bajan las horas?", "¡Claro que sí!", "« Oui », dit-elle.", "„Ja“, sagte sie.", "「はい」と言った。", "2.5 Prozent", ""] {
+            XCTAssertEqual(Transcriber.openingMarks(of: text).marks, "", text)
+            XCTAssertEqual(Transcriber.openingMarks(of: text).rest, text, text)
+        }
+    }
+
     func testPhrasesBecomeOneLineForEachSpeakersTurn() {
         func phrase(_ t: String, _ a: Double, _ b: Double) -> TimedUtterance { TimedUtterance(text: t, start: a, end: b) }
         let phrases = [phrase("电池用不了几年", 0, 2), phrase("我邻居的三年就坏了", 2.5, 5), phrase("那是个别情况吧", 6, 8),

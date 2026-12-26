@@ -462,10 +462,16 @@ final class Transcriber: ObservableObject {
                             if lane.start == nil || lane.finalized.isEmpty { lane.start = from }
                             lane.end = max(lane.end, r.end.seconds)
                         }
+                        if self.language.cutsLongResults {
+                            // The full stop of the result before: it closes the text still waiting, or has nothing left to close.
+                            let opening = Self.openingMarks(of: text)
+                            if !opening.marks.isEmpty, !lane.finalized.isEmpty { lane.finalized += opening.marks }
+                            text = opening.rest
+                        }
                         lane.finalized = Words.join([lane.finalized, text.trimmingCharacters(in: .whitespaces)])
                         lane.volatile = ""
                     } else {
-                        lane.volatile = text
+                        lane.volatile = self.language.cutsLongResults ? Self.openingMarks(of: text).rest : text
                         if r.end.isNumeric { lane.volatileEnd = max(lane.volatileEnd, r.end.seconds) }
                     }
                     lane.lastChange = Date()
@@ -479,6 +485,17 @@ final class Transcriber: ObservableObject {
                 self.state = .error("Speech recognition stopped: \(error.localizedDescription)")
             }
         }
+    }
+
+    /// Live, the French, German and Spanish recognizers put the full stop that ends one result at the start of the
+    /// next (". Aber Island ist klein"). The marks a text opens with, and what follows them. A mark that opens a
+    /// sentence in the language's own writing ("¿Quién paga?", «…») is not one of them. English results are not
+    /// passed through this (`SessionLanguage.cutsLongResults`).
+    nonisolated static func openingMarks(of text: String) -> (marks: String, rest: String) {
+        let from = text.drop(while: \.isWhitespace)
+        let marks = from.prefix { $0.endsSentence || ",;:，、；：".contains($0) }
+        guard !marks.isEmpty else { return ("", text) }
+        return (String(marks), String(from.dropFirst(marks.count).drop(while: \.isWhitespace)))
     }
 
     /// The words of a result that end after `seconds` of audio, by their time ranges. Words without a time are kept.
