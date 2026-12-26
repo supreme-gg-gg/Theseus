@@ -278,7 +278,7 @@ Everything else goes by the script the text is written in, with no list of langu
 | German | 91.7% | 99.8% | 99.6% | about 19 s | yes | yes |
 | Japanese | 97.0% | not run | 98.2% (two voices) | about 15 s | yes | yes |
 | Korean | 90.4% | 97.5% | 98.0% | about 14 s | yes | yes |
-| Spanish | 97.1% | 99.4% | 99.4% | about 18 s | first 7 of 11 lines: 2 cards, both right | yes, with a session written by hand |
+| Spanish | 97.1% | 99.4% | 99.4% | about 18 s | yes, in two parts: lines 1 to 7 and the typed question; 3 cards, all right | yes, with a session written by hand |
 
 How to read it:
 
@@ -287,7 +287,7 @@ How to read it:
 - **Wait for a line** is how long the first word of a result had waited when the result arrived, with the audio fed at real speed: the middle value, with the longest between 19 and 25 s. All five hand text over in long stretches like Chinese, not sentence by sentence like English, and all five punctuate it. Nearly every result is 10 s or longer, so the long-results rule above makes the lines. The grey text of the line being said keeps up with the voice in every language.
 - Korean is scored by characters: its word score (88% with one voice) mostly counts spaces put in other places.
 
-Known: in Spanish a year followed by "un" or "una" can come out as another number ("desde el año 2000 una semana" was heard as "200", "2001" and "200000" in four runs); the models read it in context, and the card on that line was right. The sentence rule guards "2.5" and "U.S." but not a German date or abbreviation ("am 3. Mai", "z. B."), which may end a line early if the recognizer writes them that way; the samples have none. The Spanish replay was stopped by its spending cap before the typed question. None of the five has been heard in a real conversation, on an iPhone, or in a project or an import.
+Known: in Spanish a year followed by "un" or "una" can come out as another number ("desde el año 2000 una semana" was heard as "200", "2001" and "200000" in four runs); the models read it in context, and the card on that line was right. The sentence rule guards "2.5" and "U.S." but not a German date or abbreviation ("am 3. Mai", "z. B."), which may end a line early if the recognizer writes them that way; the samples have none. The Spanish replay was stopped by its spending cap after line 7; the typed question was replayed on its own afterwards, and lines 9 to 11 were not. None of the five has been heard in a real conversation, on an iPhone, or in a project or an import.
 
 **The five-model limit, as run.** With five models kept, asking for a sixth through `theseus transcribe` and through a live session of the app gave one back first each of the five times it was needed, and never English's; without that step the system answers "Too many allocated locales, 5 maximum". A session in a language whose model had been given back started in about a second, because the system had not yet deleted the files. When it has, the model downloads again (330 to 380 MB): the Mac's status line says "Starting…" until it is there, and the iPhone shows its "Getting ready" progress bar. That longer case was not run.
 
