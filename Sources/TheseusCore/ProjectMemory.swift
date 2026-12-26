@@ -121,7 +121,7 @@ struct Recall {
               let line = p.given.first(where: { $0.n == n }) else { return nil }
         let name = line.speaker.map { p.names[$0] ?? $0 }.flatMap { Session.detectedSpeaker($0) == nil ? $0 : nil }
         return Moment(session: p.entry.session, line: n, seconds: p.seconds[n] ?? 0, speaker: name,
-                      quote: quote.trimmingCharacters(in: CharacterSet(charactersIn: "\"“”'「」『』 ")), title: p.entry.title, date: p.entry.date)
+                      quote: quote.trimmingCharacters(in: ReasoningRules.quoteMarks), title: p.entry.title, date: p.entry.date)
     }
 
     /// The places that hold up, once each, at most `maxMoments`.

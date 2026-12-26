@@ -95,11 +95,13 @@ struct LanguagePicker: View {
     @ObservedObject var session: Session
     var listening: Bool
     @AppStorage(SessionLanguage.defaultsKey) private var preferred = SessionLanguage.english.id
+    /// The languages the recognizer on this Mac supports.
+    @ObservedObject private var choices = LanguageChoices.shared
 
     var body: some View {
-        Picker("Language", selection: Binding(get: { session.lines.isEmpty ? SessionLanguage.saved(preferred) : session.language },
-                                              set: { preferred = $0.id; session.setLanguage($0) })) {
-            ForEach(SessionLanguage.tested) { Text($0.listName).tag($0) }
+        let current = session.lines.isEmpty ? SessionLanguage.saved(preferred) : session.language
+        Picker("Language", selection: Binding(get: { current }, set: { preferred = $0.id; session.setLanguage($0) })) {
+            ForEach(choices.list(with: current)) { Text($0.listName).tag($0) }
         }
         .pickerStyle(.menu)
         .disabled(!session.lines.isEmpty || listening)
@@ -220,7 +222,7 @@ struct CardView: View {
             .buttonStyle(.borderless)
 
             if let q = card.question, card.origin == .direct {
-                Text("“\(q)”").font(.callout).foregroundStyle(.secondary).lineLimit(3)
+                Text(language.quoted(q)).font(.callout).foregroundStyle(.secondary).lineLimit(3)
             }
             Text(language.shown(card.headline))
                 .font(.headline)
@@ -292,7 +294,7 @@ struct CardView: View {
 private extension Card {
     /// What Copy puts on the clipboard.
     func plainText(in l: SessionLanguage) -> String {
-        ([kicker(in: l), l.shown(headline), l.shown(detail)] + (moments ?? []).map { "\($0.label(in: l)): “\($0.quote)”" } + sources.map { "\($0.title): \($0.url)" }).filter { !$0.isEmpty }.joined(separator: "\n")
+        ([kicker(in: l), l.shown(headline), l.shown(detail)] + (moments ?? []).map { "\($0.label(in: l)): \(l.quoted($0.quote))" } + sources.map { "\($0.title): \($0.url)" }).filter { !$0.isEmpty }.joined(separator: "\n")
     }
 }
 

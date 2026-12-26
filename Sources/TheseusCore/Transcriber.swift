@@ -130,6 +130,7 @@ final class Transcriber: ObservableObject {
         let module = SpeechTranscriber(locale: locale, transcriptionOptions: [],
                                        reportingOptions: live ? [.volatileResults, .fastResults] : [],
                                        attributeOptions: live ? [.audioTimeRange] : [.audioTimeRange, .transcriptionConfidence])
+        await ModelSetup.makeRoom(for: module)
         if let request = try await AssetInventory.assetInstallationRequest(supporting: [module]) {
             try await request.downloadAndInstall()   // first run in this language only: downloads its model
         }
@@ -487,10 +488,16 @@ final class Transcriber: ObservableObject {
                             if lane.start == nil || lane.finalized.isEmpty { lane.start = from }
                             lane.end = max(lane.end, r.end.seconds)
                         }
+                        if self.language.cutsLongResults {
+                            // The full stop of the result before: it closes the text still waiting, or has nothing left to close.
+                            let opening = Self.openingMarks(of: text)
+                            if !opening.marks.isEmpty, !lane.finalized.isEmpty { lane.finalized += opening.marks }
+                            text = opening.rest
+                        }
                         lane.finalized = Words.join([lane.finalized, text.trimmingCharacters(in: .whitespaces)])
                         lane.volatile = ""
                     } else {
-                        lane.volatile = text
+                        lane.volatile = self.language.cutsLongResults ? Self.openingMarks(of: text).rest : text
                         if r.end.isNumeric { lane.volatileEnd = max(lane.volatileEnd, r.end.seconds) }
                     }
                     lane.lastChange = Date()
@@ -504,6 +511,17 @@ final class Transcriber: ObservableObject {
                 self.state = .error("Speech recognition stopped: \(error.localizedDescription)")
             }
         }
+    }
+
+    /// Live, the French, German and Spanish recognizers put the full stop that ends one result at the start of the
+    /// next (". Aber Island ist klein"). The marks a text opens with, and what follows them. A mark that opens a
+    /// sentence in the language's own writing ("¿Quién paga?", «…») is not one of them. English results are not
+    /// passed through this (`SessionLanguage.cutsLongResults`).
+    nonisolated static func openingMarks(of text: String) -> (marks: String, rest: String) {
+        let from = text.drop(while: \.isWhitespace)
+        let marks = from.prefix { $0.endsSentence || ",;:，、；：".contains($0) }
+        guard !marks.isEmpty else { return ("", text) }
+        return (String(marks), String(from.dropFirst(marks.count).drop(while: \.isWhitespace)))
     }
 
     /// The words of a result that end after `seconds` of audio, by their time ranges. Words without a time are kept.
@@ -717,7 +735,7 @@ final class Transcriber: ObservableObject {
             guard text[i].endsSentence else { return false }
             guard ".?!".contains(text[i]) else { return true }
             let before = text[..<i], after = text[text.index(after: i)...]
-            if let next = after.first, !next.isWhitespace, !"\"'”’)".contains(next), !next.isUnspaced, !next.isWide { return false }
+            if let next = after.first, !next.isWhitespace, !"\"'”’)".contains(next), !next.joinsUnspaced { return false }
             guard text[i] == "." else { return true }
             if after.isEmpty, before.last?.isNumber == true { return false }
             // A single capital letter: an initial or an abbreviation, but not the word "I".
@@ -867,7 +885,7 @@ final class Transcriber: ObservableObject {
                     let spoken = piece.contains { $0.isLetter || $0.isNumber }
                     if !spoken, !out.isEmpty { out[out.count - 1].text += piece }
                     if !spoken { t = until; continue }
-                    if let before = out.last?.text.last, let first = piece.first, before.isUnspaced || before.isWide || first.isUnspaced { joined = false }
+                    if let before = out.last?.text.last, let first = piece.first, before.joinsUnspaced || first.isUnspaced { joined = false }
                 }
                 if i == 0, joined, part.first?.isWhitespace == false, !out.isEmpty {
                     out[out.count - 1].text += piece

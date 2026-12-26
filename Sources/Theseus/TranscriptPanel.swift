@@ -170,6 +170,8 @@ struct SettingsView: View {
     @AppStorage("proactiveCardLifetime") private var lifetime: Double = 180
     @AppStorage("reasoningNotes") private var reasoningNotes = true
     @AppStorage(SessionLanguage.defaultsKey) private var language = SessionLanguage.english.id
+    /// The languages the recognizer on this Mac supports.
+    @ObservedObject private var choices = LanguageChoices.shared
     @AppStorage("model.research") private var researchModel = EngineConfig.defaultResearchModel
     @AppStorage("model.map") private var mapModel = EngineConfig.defaultMapModel
     /// Shows the Developer menu and the model choice. Off unless you work on Theseus.
@@ -240,9 +242,9 @@ struct SettingsView: View {
             }
             Section("Language") {
                 Picker("New sessions are in", selection: $language) {
-                    ForEach(SessionLanguage.tested) { Text($0.listName).tag($0.id) }
+                    ForEach(choices.list(with: SessionLanguage.saved(language))) { Text($0.listName).tag($0.id) }
                 }
-                Text("Theseus transcribes the session in this language and writes its cards and map in it. A session is in one language and keeps the one it started in. The speech model for a language downloads the first time. “Hey Theseus” works in English only: in other languages, hold ⌃⌥Space or type.")
+                Text("Theseus transcribes the session in this language and writes its cards and map in it. A session is in one language and keeps the one it started in. The speech model for a language downloads the first time. Experimental languages haven’t been tried in real conversations yet. “Hey Theseus” works in English only: in other languages, hold ⌃⌥Space or type.")
                     .font(.caption).foregroundStyle(.secondary)
             }
             Section("Podcast") {

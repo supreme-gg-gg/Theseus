@@ -93,12 +93,13 @@ extension LabelStyle where Self == SymbolAndTextLabelStyle {
 struct PendingCard: View {
     let title: String
     let text: String
+    @Environment(\.sessionLanguage) private var language
     var body: some View {
         HStack(alignment: .firstTextBaseline, spacing: Space.small) {
             ProgressView().controlSize(.small)
             VStack(alignment: .leading, spacing: 2) {
                 Text(title).font(.caption.weight(.semibold))
-                Text("“\(text)”").font(.subheadline).lineLimit(2)
+                Text(language.quoted(text)).font(.subheadline).lineLimit(2)
             }
             .foregroundStyle(.secondary)
             Spacer(minLength: 0)

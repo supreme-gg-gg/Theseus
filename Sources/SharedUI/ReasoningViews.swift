@@ -57,7 +57,7 @@ struct ReasoningNoteView: View {
     private func quote(_ when: String?, _ text: String) -> some View {
         let who = [note.speaker.map(name), when?.lowercased()].compactMap { $0 }.joined(separator: language[.comma])
         let lead = who.isEmpty ? "" : who.prefix(1).uppercased() + who.dropFirst() + language[.colon]
-        return Text("\(lead)“\(text)”").font(.caption).foregroundStyle(.secondary).lineLimit(3)
+        return Text(lead + language.quoted(text)).font(.caption).foregroundStyle(.secondary).lineLimit(3)
     }
 }
 

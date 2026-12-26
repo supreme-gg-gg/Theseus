@@ -148,7 +148,7 @@ struct RecapView: View {
                             Image(systemName: ReasoningNote.symbol).foregroundStyle(Color.reasoning)
                             VStack(alignment: .leading, spacing: 3) {
                                 Text(n.headline).font(.subheadline.weight(.medium))
-                                Text("“\(n.quote)”").font(.caption).foregroundStyle(.secondary).lineLimit(2)
+                                Text(language.quoted(n.quote)).font(.caption).foregroundStyle(.secondary).lineLimit(2)
                             }
                         }
                     }

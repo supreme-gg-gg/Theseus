@@ -201,7 +201,11 @@ enum ReasoningRules {
         words.reduce(0) { $0 + ($1.count == 1 && $1.first?.isUnspaced == true ? 0.5 : 1) }
     }
 
-    private static func unquoted(_ s: String) -> String { s.trimmingCharacters(in: CharacterSet(charactersIn: "\"“”'「」『』 ")) }
+    /// The quotation marks a model may put around what it quotes, in any of the languages, and the spaces French
+    /// sets inside them.
+    static let quoteMarks = CharacterSet(charactersIn: "\"“”„«»'「」『』 \u{00A0}\u{202F}")
+
+    private static func unquoted(_ s: String) -> String { s.trimmingCharacters(in: quoteMarks) }
 
     /// The line a quote is on (the nearest to `hint` if several), or nil when nobody said it. Case,
     /// punctuation and fillers are ignored, and "…" may skip words, but the words themselves must match: a

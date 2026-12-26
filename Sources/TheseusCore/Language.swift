@@ -3,7 +3,8 @@ import NaturalLanguage
 
 // A session is held in one language, chosen before it starts and saved with it. The engine has no code for any one
 // language: what differs is data (`SessionLanguage`), and the text rules below hold for every language.
-// To add a language, test it (DEVELOPER.md, "Languages") and add it to `SessionLanguage.tested`.
+// To add a language, test it (DEVELOPER.md, "Languages"), add it to `SessionLanguage.tested` and add its wording to
+// `SessionText.wording`.
 
 /// A language a session can be held in.
 struct SessionLanguage: Identifiable, Hashable, Sendable {
@@ -33,8 +34,24 @@ struct SessionLanguage: Identifiable, Hashable, Sendable {
     static let chinese = SessionLanguage(id: "zh-Hans", name: "Chinese (Mandarin)", recognizer: "zh-CN",
                                          writtenAs: "Simplified Chinese (Mandarin)", experimental: true)
 
-    /// The languages offered in the apps: only ones that were tested end to end.
-    static let tested: [SessionLanguage] = [.english, .chinese]
+    /// A language added after those two. Its id is the recognizer's locale, so another region of the same language
+    /// can be added beside it later; `written` is its name in the prompts.
+    private static func added(_ name: String, _ locale: String, written: String) -> SessionLanguage {
+        SessionLanguage(id: locale, name: name, recognizer: locale, writtenAs: written, experimental: true)
+    }
+
+    /// The languages offered in the apps, in the order the pickers list them: the list to edit to add or drop one.
+    /// Each was run end to end on a made-up discussion (DEVELOPER.md, "Languages"). A device lists the ones its
+    /// recognizer supports (`ModelSetup.supportedLanguages`). Each language is heard as its main region speaks it.
+    static let tested: [SessionLanguage] = [
+        .english,
+        .chinese,
+        added("French", "fr-FR", written: "French"),
+        added("German", "de-DE", written: "German"),
+        added("Japanese", "ja-JP", written: "Japanese"),
+        added("Korean", "ko-KR", written: "Korean"),
+        added("Spanish", "es-ES", written: "Spanish"),
+    ]
 
     /// The name where the language is chosen: "Chinese (Mandarin), experimental".
     var listName: String { experimental ? "\(name), experimental" : name }
@@ -44,7 +61,7 @@ struct SessionLanguage: Identifiable, Hashable, Sendable {
     /// The language saved with a session. One this version doesn't know (or none) is English.
     static func saved(_ id: String?) -> SessionLanguage { tested.first { $0.id == id } ?? .english }
 
-    /// For the command line: "zh", "zh-Hans", "zh-CN", "chinese".
+    /// For the command line: "zh", "zh-Hans", "zh-CN", "chinese"; "es", "es-ES", "spanish".
     static func matching(_ text: String) -> SessionLanguage? {
         let t = text.lowercased()
         return tested.first { l in
@@ -52,15 +69,25 @@ struct SessionLanguage: Identifiable, Hashable, Sendable {
         }
     }
 
+    /// What Apple's language recognizer calls the language as it is written: "fr" for French, and Chinese by its
+    /// characters.
+    var written: NLLanguage {
+        let l = Locale.Language(identifier: recognizer), code = l.languageCode?.identifier ?? "en"
+        guard code == "zh" else { return NLLanguage(code) }
+        return l.script == .hanTraditional ? .traditionalChinese : .simplifiedChinese
+    }
+
     /// The language a question was typed in, for an answer outside any session (a project's page). A name or a term in
-    /// another script doesn't decide it: "Priya 说了什么？" is Chinese and "What did 小王 say?" is English.
+    /// another script doesn't decide it: "Priya 说了什么？" is Chinese and "What did 小王 say?" is English. So is a
+    /// question too short to tell ("Priya?").
     static func of(_ text: String) -> SessionLanguage {
         let words = Words.tokens(text), unspaced = words.filter { $0.contains(where: \.isUnspaced) }
         let telling = unspaced.count * 2 >= words.count ? unspaced : words.filter { !$0.contains(where: \.isUnspaced) }
         let r = NLLanguageRecognizer()
-        r.languageConstraints = tested.map { NLLanguage($0.id) }
+        r.languageConstraints = tested.map(\.written)
         r.processString(Words.join(telling))
-        return tested.first { $0.id == r.dominantLanguage?.rawValue } ?? .english
+        guard let found = r.languageHypotheses(withMaximum: 1).first, found.value >= 0.6 else { return .english }
+        return tested.first { $0.written == found.key } ?? .english
     }
 
     /// Settings: the language a new session starts in.
@@ -93,6 +120,19 @@ extension Character {
         default: return false
         }
     }
+
+    /// Hangul. It is as wide as a Chinese character, but Korean is written with spaces between its words.
+    var isHangul: Bool {
+        guard let v = unicodeScalars.first?.value, v >= 0x1100 else { return false }
+        switch v {
+        case 0x1100...0x11FF, 0x3130...0x318F, 0xA960...0xA97F, 0xAC00...0xD7FF: return true
+        default: return false
+        }
+    }
+
+    /// Stands against its neighbour with no space between them: a letter of writing without spaces, or East Asian
+    /// full-width punctuation.
+    var joinsUnspaced: Bool { isUnspaced || (isWide && !isHangul) }
 
     /// Ends a sentence in some script: . ? ! and 。？！ among others (Unicode's Sentence_Terminal).
     var endsSentence: Bool { unicodeScalars.first?.properties.isSentenceTerminal ?? false }
@@ -136,19 +176,20 @@ enum Words {
     /// Two stretches of speech as one: with a space between them, unless the writing on either side takes none.
     static func join(_ a: String, _ b: String) -> String {
         guard let left = a.last, let right = b.first else { return a + b }
-        return left.isWide || left.isUnspaced || right.isWide || right.isUnspaced ? a + b : a + " " + b
+        return left.joinsUnspaced || right.joinsUnspaced ? a + b : a + " " + b
     }
 
     static func join(_ parts: [String]) -> String { parts.filter { !$0.isEmpty }.reduce("", join) }
 
     /// What the recognizer heard, as it is written. Apple's recognizer puts a space before a number or a comma
-    /// in writing that takes none ("到 14%了 ，"): those go. Text written with spaces comes back as it was.
+    /// in writing that takes none ("到 14%了 ，"): those go. Text written with spaces comes back as it was, Korean
+    /// included: the spaces between its words stay.
     static func tidy(_ s: String) -> String {
-        guard s.contains(where: { $0.isUnspaced || $0.isWide }) else { return s }
+        guard s.contains(where: \.joinsUnspaced) else { return s }
         var out = "", space = false
         for c in s {
             if c == " " || c == "\u{3000}" { space = !out.isEmpty; continue }
-            if space, let last = out.last, !(last.isWide || last.isUnspaced || c.isWide || c.isUnspaced) { out.append(" ") }
+            if space, let last = out.last, !(last.joinsUnspaced || c.joinsUnspaced) { out.append(" ") }
             space = false
             out.append(c)
         }
