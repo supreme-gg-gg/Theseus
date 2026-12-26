@@ -60,7 +60,8 @@ final class PhoneModel: ObservableObject {
         transcriber.onUtterance = { [weak self] text, source, speaker, startedAt in
             self?.live?.addUtterance(text, source: source, speaker: speaker, startedAt: startedAt)
         }
-        transcriber.objectWillChange.sink { [weak self] _ in self?.objectWillChange.send() }.store(in: &cancellables)
+        // The live screen follows whether Theseus is listening, and nothing else of the microphone's.
+        transcriber.$state.removeDuplicates().sink { [weak self] _ in self?.objectWillChange.send() }.store(in: &cancellables)
         NotificationCenter.default.publisher(for: AVAudioSession.didBecomeInactiveNotification)
             .sink { [weak self] _ in self?.audioBecameInactive() }
             .store(in: &cancellables)
@@ -243,7 +244,8 @@ final class PhoneModel: ObservableObject {
         session.$cards
             .sink { [weak self] cards in self?.cardsChanged(cards) }
             .store(in: &liveCancellables)
-        session.objectWillChange.sink { [weak self] _ in self?.objectWillChange.send() }.store(in: &liveCancellables)
+        // The live screen's views observe the session themselves; announcing its every change here as well redrew
+        // Home and the rest of the app behind the live screen each time.
         UIApplication.shared.isIdleTimerDisabled = true
         if let replayFile, let text = try? String(contentsOf: replayFile, encoding: .utf8) {
             replay(text)
@@ -262,6 +264,7 @@ final class PhoneModel: ObservableObject {
         replayTask?.cancel()
         replayTask = nil
         transcriber.stop()
+        transcriber.resetSpeakers()   // the speaker model leaves memory now; the next session loads it again
         PhoneAudio.deactivate()
         UIApplication.shared.isIdleTimerDisabled = false
         session.stopStartingWork()
@@ -328,7 +331,6 @@ final class PhoneModel: ObservableObject {
         guard live == nil, let session = Session.open(dir: dir, review: true) else { return }
         live = session
         seenCards = Set(session.cards.map(\.id))
-        session.objectWillChange.sink { [weak self] _ in self?.objectWillChange.send() }.store(in: &liveCancellables)
         replayTask = Task { while !Task.isCancelled { try? await Task.sleep(for: .seconds(60)) } }
         if Self.argument("-showResearching") != nil { session.playbackResearching("Co-op graduates earn more than other graduates") }
     }

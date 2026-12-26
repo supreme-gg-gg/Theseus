@@ -3,7 +3,7 @@ import SwiftUI
 struct TranscriptPanel: View {
     @EnvironmentObject var app: AppModel
     @ObservedObject var session: Session
-    @ObservedObject var transcriber: Transcriber
+    let transcriber: Transcriber
     @State private var typed = ""
     /// People in the session's project, offered when naming a speaker.
     @State private var people: [String] = []
@@ -31,19 +31,12 @@ struct TranscriptPanel: View {
                                 }
                                 .id(line.n)
                         }
-                        if !transcriber.partial.isEmpty {
-                            Text(transcriber.partial)
-                                .font(.callout.italic())
-                                .foregroundStyle(.secondary)
-                                .id("partial")
-                        }
-                        Color.clear.frame(height: 1).id("bottom")
+                        TranscriptTail(pending: transcriber.pending, proxy: proxy)
                     }
                     .padding(Space.medium)
                 }
                 .onChange(of: session.lines.count) { if session.meta.importedFrom != nil, session.linesAddedHere == 0 { return }   // an import is read from the start
                     withAnimation(.unlessReduced(reduceMotion, .default)) { proxy.scrollTo("bottom") } }
-                .onChange(of: transcriber.partial) { proxy.scrollTo("bottom") }
                 .onChange(of: app.jump, initial: true) { go(proxy) }
             }
             .onChange(of: session.meta.project, initial: true) { people = app.people(in: session.meta.project) }
@@ -76,6 +69,24 @@ private extension TranscriptPanel {
             }
             if app.jump == jump { app.jump = nil }   // done, or the panel would go back there each time it is shown
         }
+    }
+}
+
+/// The line being said, in grey, and the bottom the transcript scrolls to. A view of its own: the words arriving
+/// redraw this and keep the bottom in view, without going through every line above.
+private struct TranscriptTail: View {
+    @ObservedObject var pending: PendingWords
+    let proxy: ScrollViewProxy
+
+    var body: some View {
+        if !pending.text.isEmpty {
+            Text(pending.text)
+                .font(.callout.italic())
+                .foregroundStyle(.secondary)
+                .id("partial")
+        }
+        Color.clear.frame(height: 1).id("bottom")
+            .onChange(of: pending.text) { proxy.scrollTo("bottom") }
     }
 }
 

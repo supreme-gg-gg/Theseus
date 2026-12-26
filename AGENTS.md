@@ -11,6 +11,7 @@ Theseus is a native SwiftUI Mac app (SwiftPM, macOS 27) and an iPhone app (`iOS/
 - Replays and scoring call the Claude API and cost money: a 35-minute clip costs around $1. Ask before running long clips or repeated benchmarks.
 - Scripted launches of the Mac app always pass `--record-frames <dir>`: it keeps the app in the background and writes a crash to `<dir>/crash.txt` instead of showing the person at the Mac a crash dialog. Stop it with `kill <pid>`, never `kill -9` first.
 - To check UI, `make open RUN=runs/<dir>` shows a run in the app as it ended.
+- **Save demos, screenshots and runs outside the worktree.** The test targets save their own results. For anything else worth showing again, run `make keep RUN=runs/<item> FEATURE=<feature> NOTE="what it shows, its PR, whose words are in it"` when you make it. **Before removing a worktree**, run `make keep` in it, and copy anything worth keeping from temp folders too: `runs/` is deleted with the worktree. Details: DEVELOPER.md, "Keeping demos and runs".
 - Behaviour lives in prompts and tunables: `PromptText.swift` and `Prompts.swift` for prompts and schemas, the top of `Session.swift` and `Models.swift` for timing and limits. Change those before adding code paths.
 - iPhone: `make test-ios` replays a transcript through the app in the Simulator and saves screenshots; look at them. `make test-live-phone` runs the live Mac tier with the phone's settings. Live listening on the phone itself needs a real iPhone (the Simulator has no speech recognition). The `test-theseus` skill covers both apps.
 

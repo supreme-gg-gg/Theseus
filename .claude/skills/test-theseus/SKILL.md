@@ -63,7 +63,9 @@ tested from the Simulator. A rebuilt Mac app may need the microphone allowed aga
 Privacy & Security → Microphone); if a live run stays on "Starting…", ask the user to allow it.
 
 Outputs: `runs/test-<stamp>/REPORT.md` (tier 1) and `runs/test-live-<stamp>/REPORT.md`,
-`video.mp4`, `frames/` (tiers 2–3). `runs/` is gitignored.
+`video.mp4`, `frames/` (tiers 2–3). `runs/` is gitignored and goes with the worktree; each tier copies its
+results, without the frames, to the shared `theseus-media` folder if this Mac has one. After judging cards or
+rebuilding a report, run `make keep RUN=runs/<test dir>` to update that copy.
 
 If a run fails part-way, read the error, fix what is in reach (missing input, app not built), and run
 that tier again once. Don't loop.
@@ -88,6 +90,10 @@ run `tools/judge-cards.py` on the runs and rebuild the reports: each one lists t
 and say whether each really is wrong. One or two wrong cards in a long discussion of 30 to 40 is within the target
 (AGENTS.md, "Rules"). **More than that blocks the release, even if every other check passes.** In a run with fewer
 than 30 cards the report says YOUR CALL for one or two: give the user the count and the cards, and let them decide.
+
+Live reports also check the app's processor use and memory (DEVELOPER.md, "The processor and memory checks").
+A FAIL there is a real regression: report it with the numbers and don't raise the limit to make it pass. YOUR CALL
+means other work kept the Mac too busy to judge: run that tier again when nothing else is running, once.
 
 For speaker labels, read 5–10 transcript lines from `library/<session>/transcript.jsonl` and check the speaker
 changes match the turns.

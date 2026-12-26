@@ -12,6 +12,8 @@
 #   library/<session>/   the session the app saved (transcript, cards, map, summary.json)
 #   frames/              window snapshots;  video.mp4  frames plus the audio, in sync
 #   clip.wav             the sped-up audio;  REPORT.md  written by tools/test-report.py
+#   frames/perf.csv      the app's processor time and memory every 5 s, logged by the app itself; perf-window.json
+#                        says which frames the clip played over. The report checks them; this adds no time and no calls.
 set -euo pipefail
 CLIP=${1:?clip.wav}; OUT=${2:?out dir}; SPEED=${3:-1.5}; TAIL=${4:-60}
 APP=$(tools/build-label.sh path)
@@ -53,9 +55,13 @@ for _ in $(seq 1 60); do [ -n "$(ls "$WORK/frames" 2>/dev/null | grep '^f[0-9]' 
 # The folder is made at launch, window or not: only a snapshot in it shows there is a window.
 [ -n "$(ls "$WORK/frames" 2>/dev/null | grep '^f[0-9]' | head -1)" ] || { echo "The app opened no window in 60 s. A macOS permission prompt may be waiting on screen (Microphone): allow it, then run again."; exit 1; }
 sleep 8
-OFFSET=$(python3 -c "import os; print(sum(f.startswith('f') for f in os.listdir('$WORK/frames')) * 0.5)")
+frames() { ls "$WORK/frames" | grep -c '^f[0-9]' || true; }
+FROM=$(frames)
+OFFSET=$(python3 -c "print($FROM * 0.5)")
 echo "Playing into $DEVICE (audio starts ${OFFSET} s into the recording)"
 sox -q "$OUT/clip.wav" -t coreaudio "$DEVICE"
+# The performance check looks only at the frames the clip played over, not at the launch or the quiet tail.
+echo "{\"clip_from_frame\": $FROM, \"clip_to_frame\": $(frames)}" > "$OUT/perf-window.json"
 kill -0 "$PID" 2>/dev/null || { echo "The app quit during the clip"; cat "$WORK/frames/crash.txt" 2>/dev/null; exit 1; }
 sleep "$TAIL"
 quit; trap - EXIT
