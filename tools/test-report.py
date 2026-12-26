@@ -29,6 +29,15 @@ TARGETS = {
     "wrong_cards": 2,             # cards the judge marks wrong in a long discussion of 30 to 40; never scaled to the run
     "min_cards_for_accuracy": 30, # with fewer cards, one or two wrong ones are left to the person reading the report
     "min_minutes_for_cost": 8,    # shorter talks are dominated by fixed costs; cost is not judged
+    # Performance of the Mac app in a live run (debug build, clip at 1.5x, speaker labels on), measured on
+    # December 25. Processor: 12% of a core with no cards or map arriving and 14.9% in a short live run with them
+    # (5 s windows up to 19%). Before the level meter stopped redrawing the whole window the same talk used 30 to
+    # 36% with no cards. The limit is about one and a half times the real run.
+    "live_cpu": 22,               # % of one core while the clip plays: median of 5 s windows, frame recorder taken out
+    # Memory: 350 MB while listening, and up to 490 MB for some seconds each time the map redraws (graphics
+    # memory). Before the speaker model was loaded for the Neural Engine only: 450 MB, and 610 with a long session.
+    "live_memory": 600,           # MB, the app's highest memory footprint in the run
+    "busy_mac": 50,               # % of all cores in use: above this, a processor result over the limit is YOUR CALL
 }
 
 # The general-knowledge question in samples/sample-discussion.txt. The other one there needs a search.
@@ -54,6 +63,38 @@ def read_jsonl(p):
     except FileNotFoundError:
         pass
     return out
+
+
+def perf(run: Path):
+    """Processor use and memory of the app in a live run, or None when the run has no usable log.
+
+    The app's frame recorder writes frames/perf.csv every 5 s (FrameRecorder.measure in TheseusApp.swift): the app's
+    processor time, the recorder's own share of it, the memory footprint, and the whole Mac's busy and idle ticks.
+    The recorder costs more than the app does, so its share is taken out. live-test.sh notes in perf-window.json
+    which frames the clip played over; without that file every line counts."""
+    rows = []
+    try:
+        for line in (run / "frames" / "perf.csv").read_text().splitlines()[1:]:
+            v = line.split(",")
+            if len(v) == 7:
+                rows.append([float(x) for x in v])
+    except (FileNotFoundError, ValueError):
+        return None
+    window = read_json(run / "perf-window.json", {})
+    clip = [r for r in rows if window.get("clip_from_frame", 0) <= r[0] <= window.get("clip_to_frame", float("inf"))]
+    if len(clip) < 7:   # under 30 s of talk says little
+        return None
+    app, recorder = [], []
+    for a, b in zip(clip, clip[1:]):
+        secs = b[1] - a[1]
+        if secs > 0:
+            app.append(100 * ((b[2] - a[2]) - (b[3] - a[3])) / secs)
+            recorder.append(100 * (b[3] - a[3]) / secs)
+    # The tick counters are 32 bits wide and wrap after some weeks without a restart.
+    busy, idle = ((clip[-1][i] - clip[0][i]) % 2 ** 32 for i in (5, 6))
+    return dict(cpu=statistics.median(app), cpu_high=max(app), recorder=statistics.median(recorder),
+                seconds=clip[-1][1] - clip[0][1], peak=max(r[4] for r in rows),
+                busy=100 * busy / (busy + idle) if busy + idle else 0)
 
 
 def session_dir(run: Path) -> Path:
@@ -123,7 +164,7 @@ def analyse(run: Path, live: bool, speed: float):
                 cards=cards, calls=calls, lat=lat, minutes=minutes, cost=cost, per_hour=per_hour, errors=errors,
                 q_changes=q_changes, question=mp.get("centralQuestion") or summary.get("centralQuestion", ""),
                 nodes=len(nodes), topics=[t.get("label") for t in topics], score=score, judged=judged,
-                video=(run / "video.mp4").exists())
+                video=(run / "video.mp4").exists(), perf=perf(run) if live else None)
 
 
 def checks(r):
@@ -145,6 +186,18 @@ def checks(r):
         wm = statistics.median(r["words"]) if r["words"] else None
         add(f"Median line at most {TARGETS['live_words_median']} words",
             None if wm is None else wm <= TARGETS["live_words_median"], f"{wm:.0f} words" if wm else "no lines")
+        p = r["perf"]
+        name = f"Processor use while listening at most {TARGETS['live_cpu']}% of a core"
+        if p is None:
+            add(name, None, "no frames/perf.csv with 30 s of talk in this run")
+        else:
+            over, busy = p["cpu"] > TARGETS["live_cpu"], p["busy"] > TARGETS["busy_mac"]
+            add(name, "YOUR CALL" if over and busy else not over,
+                f"{p['cpu']:.1f}% median over {fmt_min(p['seconds'] / 60)} of the clip, highest 5 s {p['cpu_high']:.0f}%; "
+                f"the frame recorder's own {p['recorder']:.0f}% is taken out; the Mac was {p['busy']:.0f}% busy"
+                + ("; that is too busy to judge, so run it again when the Mac is quieter" if over and busy else ""))
+            add(f"Memory at most {TARGETS['live_memory']} MB", p["peak"] <= TARGETS["live_memory"],
+                f"highest footprint {p['peak']:.0f} MB")
     allowed = max(1, r["minutes"] / 10 * TARGETS["question_changes_per_10min"])
     add("Central question stays steady", len(r["q_changes"]) <= allowed,
         f"{len(r['q_changes'])} changes in {fmt_min(r['minutes'])} of talk")

@@ -122,7 +122,7 @@ struct AskRow: View {
                 if session.askHeld {
                     // What's being heard, so you can see the question before you let go.
                     Label {
-                        Text(transcriber.partial.isEmpty ? "Listening… let go to ask" : transcriber.partial)
+                        HeardSoFar(pending: transcriber.pending)
                             .lineLimit(1)
                             .truncationMode(.head)
                     } icon: { Image(systemName: "waveform").foregroundStyle(.tint) }
@@ -143,7 +143,7 @@ struct AskRow: View {
                     StatusIndicator(session: session, transcriber: transcriber, recorder: app.recorder)
                 }
                 Spacer(minLength: Space.medium)
-                LevelMeter(level: transcriber.level).frame(width: 36, height: 4)
+                MicLevelMeter(meter: transcriber.meter).frame(width: 36, height: 4)
                     .opacity(app.isListening ? 1 : 0)
                     .accessibilityHidden(true)
             }
@@ -164,6 +164,18 @@ struct AskRow: View {
         .padding(Space.medium)
         .onChange(of: app.focusAskRequest) { focused = true }
     }
+}
+
+/// The question as far as it has been heard, while Ask is held. A view of its own, so the words arriving redraw only this.
+private struct HeardSoFar: View {
+    @ObservedObject var pending: PendingWords
+    var body: some View { Text(pending.text.isEmpty ? "Listening… let go to ask" : pending.text) }
+}
+
+/// The meter, following the microphone by itself: its six changes a second redraw nothing else.
+private struct MicLevelMeter: View {
+    @ObservedObject var meter: MicLevel
+    var body: some View { LevelMeter(level: meter.value) }
 }
 
 struct CardView: View {

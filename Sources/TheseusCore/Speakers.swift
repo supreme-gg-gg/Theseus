@@ -1,3 +1,4 @@
+import CoreML
 import Foundation
 import FluidAudio
 
@@ -22,29 +23,39 @@ final class SpeakerTracker: @unchecked Sendable {
     private var finalized: [Span] = []
     private var tentative: [Span] = []
     private var diarizer: SortformerDiarizer?
-    private var loop: Task<Void, Never>?
+    private var loop: Task<Void, Never>?       // feeds the model every 400 ms while listening
+    private var listening = false
     private(set) var failure: String?
 
-    /// Loads the model (downloaded from Hugging Face on first use, then cached) and starts the
-    /// background loop that feeds it.
+    /// Loads the model (downloaded from Hugging Face on first use, then cached). The background loop that
+    /// feeds it runs only while listening.
     func prepare() async {
         do {
-            let models = try await SortformerModels.loadFromHuggingFace(config: .default)
+            // Neural Engine only: with Core ML's default the app holds a GPU copy of the model as well (about 110 MB more).
+            let models = try await SortformerModels.loadFromHuggingFace(config: .default, computeUnits: .cpuAndNeuralEngine)
             let d = SortformerDiarizer()
             d.initialize(models: models)
             lock.withLock { diarizer = d }
-            loop = Task.detached(priority: .utility) { [weak self] in
-                while !Task.isCancelled {
-                    self?.drain()
-                    try? await Task.sleep(nanoseconds: 400_000_000)
-                }
-            }
+            startLoop()
         } catch {
             lock.withLock { failure = error.localizedDescription }
         }
     }
 
     deinit { loop?.cancel() }
+
+    /// Starts the feed loop if we are listening, the model is loaded and it isn't already running.
+    private func startLoop() {
+        lock.withLock {
+            guard listening, diarizer != nil, loop == nil else { return }
+            loop = Task.detached(priority: .utility) { [weak self] in
+                while !Task.isCancelled {
+                    self?.drain()
+                    try? await Task.sleep(nanoseconds: 400_000_000)
+                }
+            }
+        }
+    }
 
     /// Called from the real-time audio thread: only buffers.
     func add(_ samples: [Float], sampleRate: Double) {
@@ -59,7 +70,22 @@ final class SpeakerTracker: @unchecked Sendable {
     }
 
     /// A new listening run starts (the speech analyzer's times start again at 0).
-    func beginSegment() { lock.withLock { segmentBase = received } }
+    func beginSegment() {
+        lock.withLock { segmentBase = received; listening = true }
+        startLoop()
+    }
+
+    /// Listening stopped (a pause, or End). The model and what it knows of each voice are kept; the feed loop
+    /// stops until the next `beginSegment()`, after the audio still waiting has gone to the model.
+    func endSegment() {
+        let running: Task<Void, Never>? = lock.withLock {
+            listening = false
+            defer { loop = nil }
+            return loop
+        }
+        running?.cancel()
+        Task.detached(priority: .utility) { [weak self] in self?.drain() }
+    }
 
     func drain() {
         drainLock.lock(); defer { drainLock.unlock() }
