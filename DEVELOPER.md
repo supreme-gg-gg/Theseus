@@ -254,7 +254,8 @@ Everything else goes by the script the text is written in, with no list of langu
 | Joining | `Words.join`, `Words.tidy` | No space between stretches of writing that takes none, and none before a number or a comma inside it. Korean is written with spaces and keeps them, although its characters are wide (`joinsUnspaced`). |
 | Quotes in notes | `ReasoningRules.words`, `quoteMarks` | Character by character where there are no spaces, with Traditional folded to Simplified and full-width forms to half-width. The quotation marks of every offered language are taken off a quote before it is looked for. |
 | Speaker names in a transcript file | `ReplayText.label` | A line that starts with a name and a colon names its speaker. A name starts with a capital, or with a letter of a script that has none (민수:, 健太：). |
-| Long results | `Transcriber.longResult` | In English the recognizer finalizes sentence by sentence. In Chinese it hands over 15 to 20 seconds at once, with few full stops and often two speakers. A result of 10 s or more is cut at its pauses and becomes one line for each speaker's turn, straight away. English alone leaves this off (`cutsLongResults`), so its lines are made as they were before there were other languages. |
+| Long results | `Transcriber.longResult` | In English the recognizer finalizes sentence by sentence. In every other language tried it hands over 12 to 20 seconds at once, often with two speakers in it (in Chinese with few full stops as well). A result of 10 s or more is cut at its pauses and becomes one line for each speaker's turn, straight away. English alone leaves this off (`cutsLongResults`), so its lines are made as they were before there were other languages. |
+| A result's opening mark | `Transcriber.openingMarks` | Live, the French, German and Spanish recognizers put the full stop that ends one result at the start of the next (". Aber Island ist klein"). It closes the text still waiting, or is left out when that has already become a line, so no line starts with it. A mark the language opens a sentence with (¿, ¡, «, „) stays. English results are not passed through this. |
 
 **To add a language**, add its entry to `SessionLanguage.tested` and its table of wording to `SessionText.wording`, and test it. `AddedLanguagesTests` then checks that the table has every string, is in its own script and keeps its placeholders. None of this needs new code unless a test shows a rule above is wrong for it.
 
@@ -269,17 +270,26 @@ Everything else goes by the script the text is written in, with no list of langu
 4. Run the audio through the app's live path and look at the frames: `open "$(tools/build-label.sh path)" --args --env-file "$PWD/.env" --library <dir> --input-file <wav> --record-frames <dir> -sessionLanguage zh-Hans --listen` (`--listen` last, or the app opens no window). On the phone: `IOS_ARGS="-sessionLanguage zh-Hans" make test-ios FILE=samples/sample-discussion-zh.txt`.
 5. Read-aloud speech is far cleaner than talk in a room, and the Mac's voices say English words inside another language their own way. Before the language is offered, someone who speaks it records a real conversation and reads the cards.
 
-**What has been run for each language.** English and Chinese went through every step above, and English through real conversations. For the five newer ones:
+**What has been run for each language.** English and Chinese went through every step above, and English through real conversations. For the five newer ones, the made-up four-day-week discussion was read aloud by the Mac's voices and run through the recognizer, and the same text was replayed for the cards:
 
-| Language | Read-aloud speech through the recognizer | Replay, cards read | Screens on both apps |
-|---|---|---|---|
-| French | not yet | yes | yes |
-| German | not yet | yes | yes |
-| Japanese | yes: 97% of characters right | yes | yes |
-| Korean | not yet | yes | yes |
-| Spanish | not yet | not yet | yes, with a session written by hand |
+| Language | Characters right, two voices | One voice | One voice, live settings | Wait for a line, live | Replay, cards read | Screens on both apps |
+|---|---|---|---|---|---|---|
+| French | 94.8% | 99.2% | 98.2% | about 17 s | yes | yes |
+| German | 91.7% | 99.8% | 99.6% | about 19 s | yes | yes |
+| Japanese | 97.0% | not run | 98.2% (two voices) | about 15 s | yes | yes |
+| Korean | 90.4% | 97.5% | 98.0% | about 14 s | yes | yes |
+| Spanish | 97.1% | 99.4% | 99.4% | about 18 s | first 7 of 11 lines: 2 cards, both right | yes, with a session written by hand |
 
-"Not yet" in the first column means the speech model had not been downloaded when the language was added: run step 2 before relying on it. Known and untested: the sentence rule guards "2.5" and "U.S." but not a German date or abbreviation ("am 3. Mai", "z. B."), which may end a line early if the recognizer writes them that way. None of the five has been heard in a real conversation.
+How to read it:
+
+- **Two voices** is the prepared audio (`tools/read-aloud.sh` with the language's own voice and the "Eddy" voice), through `theseus transcribe`, which is the path an import takes. Nearly all the errors are in Eddy's turns, so the same text was read again by the first voice alone (**one voice**). The one-voice numbers say what the recognizer does with clear speech; neither says how it hears people in a room.
+- **Live settings** are the recognizer options a live session uses (results as fast as possible). They cost a little accuracy in French and none elsewhere.
+- **Wait for a line** is how long the first word of a result had waited when the result arrived, with the audio fed at real speed: the middle value, with the longest between 19 and 25 s. All five hand text over in long stretches like Chinese, not sentence by sentence like English, and all five punctuate it. Nearly every result is 10 s or longer, so the long-results rule above makes the lines. The grey text of the line being said keeps up with the voice in every language.
+- Korean is scored by characters: its word score (88% with one voice) mostly counts spaces put in other places.
+
+Known: in Spanish a year followed by "un" or "una" can come out as another number ("desde el año 2000 una semana" was heard as "200", "2001" and "200000" in four runs); the models read it in context, and the card on that line was right. The sentence rule guards "2.5" and "U.S." but not a German date or abbreviation ("am 3. Mai", "z. B."), which may end a line early if the recognizer writes them that way; the samples have none. The Spanish replay was stopped by its spending cap before the typed question. None of the five has been heard in a real conversation, on an iPhone, or in a project or an import.
+
+**The five-model limit, as run.** With five models kept, asking for a sixth through `theseus transcribe` and through a live session of the app gave one back first each of the five times it was needed, and never English's; without that step the system answers "Too many allocated locales, 5 maximum". A session in a language whose model had been given back started in about a second, because the system had not yet deleted the files. When it has, the model downloads again (330 to 380 MB): the Mac's status line says "Starting…" until it is there, and the iPhone shows its "Getting ready" progress bar. That longer case was not run.
 
 **Not in other languages yet:** podcast mode's Suggest Edits and Chapters (they transcribe the recording in English). A session's automatic title ("Discussion 2026-12-25…", until the map has a central question) and the session lists stay in English, like the rest of the app around a session.
 
