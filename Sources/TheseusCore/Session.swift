@@ -263,6 +263,18 @@ final class Session: ObservableObject {
         }
     }
 
+    /// Adds a call made for a saved session after it ended to what it cost. It may be open again.
+    static func add(_ u: Usage, model: String, at dir: URL) {
+        let path = SessionSummary.canonicalPath(dir)
+        if let open = openSessions.allObjects.first(where: { !$0.abandoned && SessionSummary.canonicalPath($0.dir) == path }) { return open.record(u, model: model) }
+        var all = Files.readJSON(dir.appendingPathComponent("usage.json"), as: [String: Usage].self) ?? [:]
+        all[model] = (all[model] ?? Usage()) + u
+        Files.writeJSON(all, to: dir.appendingPathComponent("usage.json"))
+        guard var s = SessionSummary.load(dir: dir) else { return }
+        s.costUSD = (all.values.reduce(0) { $0 + $1.cost } * 1000).rounded() / 1000
+        Files.writeJSON(s, to: dir.appendingPathComponent("summary.json"))
+    }
+
     /// Seconds of conversation: a break of more than 5 minutes between lines (the session was stopped and
     /// continued later, maybe on another device) doesn't count.
     nonisolated static func talkTime(_ lines: [TranscriptLine]) -> TimeInterval {

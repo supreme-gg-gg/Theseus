@@ -138,7 +138,7 @@ extension Color {
 extension TranscriptLine {
     /// Time since the session started, as the transcript and the recap show it: 0:04:10.
     func elapsed(since start: Date) -> String {
-        let s = max(0, Int(at.timeIntervalSince(start)))
+        let s = Int(seconds(since: start))
         return String(format: "%d:%02d:%02d", s / 3600, (s % 3600) / 60, s % 60)
     }
 }
