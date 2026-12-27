@@ -57,7 +57,7 @@ final class ProjectFilingTests: SessionTestCase {
     private func link(_ kind: String, _ quote: String, _ ref: String, _ stance: String, _ other: String, _ otherRef: String, _ otherStance: String,
                       question: String = "") -> [String: Any] {
         ["claim": "Rent caps work.", "kind": kind, "ref": ref, "quote": quote, "stance": stance, "other_ref": otherRef, "other_quote": other,
-         "other_stance": otherStance, "open_question": question, "reason": "Ben then and now."]
+         "other_stance": otherStance, "open_question": question, "subject": "The point of rent caps", "said": "", "other_said": ""]
     }
     private func decide(subjects: [[String: Any]] = [], links: [[String: Any]] = []) {
         let json = String(decoding: try! JSONSerialization.data(withJSONObject: ["subjects": subjects, "links": links]), as: UTF8.self)
@@ -237,6 +237,68 @@ final class ProjectFilingTests: SessionTestCase {
         XCTAssertFalse(sent.contains("two things"))
         XCTAssertFalse(sent.contains("Both weigh rent caps"), "nor the reason of a connection")
         XCTAssertEqual(pages[0].stands, ["Ana is for caps."])
+    }
+
+    private func recap(_ session: String) -> RecapConnections? {
+        _ = index
+        return RecapConnections(session: session, in: Project.find(project.id), library: library, kinds: Set(ProjectLink.Kind.allCases))
+    }
+
+    func testARecapHasWhatTheSessionCameBackTo() async throws {
+        XCTAssertNil(recap("one"), "nothing came before it")
+        XCTAssertEqual(recap("two")?.waiting, true)
+        let asked = "Who would pay for the repairs then", answer = "The city pays for the repairs"
+        try await fileTwo(subjects: [subject(answer, "N2", asked, "A2")],
+                          links: [link("picks_up", answer, "N2", "answers", asked, "A2", "asks", question: "n2"), link("changed_mind", round, "N1", "for", sell, "A1", "against")])
+        let r = try XCTUnwrap(recap("two"))
+        XCTAssertFalse(r.waiting)
+        XCTAssertEqual(r.themes, 1)
+        XCTAssertEqual(r.items.map { $0.link.title(in: .english) }, ["A Change of Mind?", "Picks Up", "Same Subject"], "what asks something first")
+        XCTAssertEqual([r.items[1].earlier[0].quote, r.items[1].later[0].quote], [asked, answer], "in the order it was said")
+        XCTAssertNil(recap("one"), "it is in the later one's recap")
+
+        let md = r.markdown(in: .english)
+        XCTAssertTrue(md.contains("- **Picks Up**: Rent caps\n  - Ep 1 · 0:10: Ana: “\(asked)”\n  - This episode · 0:10: Ana: “\(answer)”\n"), md)
+        XCTAssertTrue(md.contains("\n- Rent caps (Ep 1 · 0:10; This episode · 0:10)\n"), md)
+        XCTAssertFalse(md.contains("Change of Mind"), "not before it is confirmed")
+        XCTAssertFalse(md.contains("Rent caps work"), "the claim is shown nowhere")
+        XCTAssertEqual(RecapConnections(session: "two", in: Project.find(project.id), library: library)?.items.map(\.link.kind), [.alsoDiscussed], "the kinds that passed no test wait")
+
+        var c = connections
+        c.confirm(r.items[0].id)
+        c.save(to: project)
+        XCTAssertTrue(try XCTUnwrap(recap("two")).markdown(in: .english).contains("**A Change of Mind**"))
+    }
+
+    func testASubjectHasOneRowInTheRecap() async throws {
+        let asked = "Who would pay for the repairs then"
+        try await fileTwo(subjects: [subject(round, "N1", sell, "A1")])
+        var c = connections
+        var second = c.links[0]
+        second.id = "link-second"
+        second.earlier.moment.line = 2
+        second.earlier.moment.quote = asked
+        c.links.append(second)
+        c.save(to: project)
+        let item = try XCTUnwrap(recap("two")?.items.first)
+        XCTAssertEqual(recap("two")?.items.count, 1)
+        XCTAssertEqual(item.earlier.map(\.quote), [sell, asked])
+        XCTAssertEqual(item.later.map(\.quote), [round], "the same moment once")
+        let before = c, held = c.remove(item.links.map(\.id))
+        XCTAssertTrue(c.themes.isEmpty, "Remove takes the whole row")
+        c.restore(item.links, themes: held)
+        XCTAssertEqual(c, before)
+    }
+
+    func testRemovingAConnectionCanBeUndone() async throws {
+        try await fileTwo(subjects: [subject(round, "N1", sell, "A1")])
+        let before = connections, l = before.links[0]
+        var c = before
+        let held = c.remove([l.id])
+        XCTAssertTrue(c.themes.isEmpty)
+        XCTAssertTrue(c.remove([l.id]).isEmpty, "only once")
+        c.restore([l], themes: held)
+        XCTAssertEqual(c, before)
     }
 
     func testEvidenceIsUnderItsThemeAndTheRestIsNotLost() async throws {

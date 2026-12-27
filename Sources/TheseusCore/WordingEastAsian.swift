@@ -74,6 +74,14 @@ extension SessionText {
         .reasoningToRevisit: "見直したい推論", .notExploredItem: "未検討：%@", .fromLine: "L%d から",
         .nothingMapped: "このセッションでは話題が整理されませんでした。", .noTopicsMapped: "この会話では話題が整理されませんでした。",
 
+        .connectionsEpisodes: "過去の回とのつながり", .connectionsConversations: "過去の会話とのつながり",
+        .thisEpisode: "今回", .thisConversation: "今回の会話",
+        .inOneTheme: "テーマ %d 件に追加（%@）", .inThemes: "テーマ %d 件に追加（%@）",
+        .sameSubject: "同じ話題", .samePoint: "同じ主張", .otherSide: "反対の立場", .picksUp: "以前の問いの続き",
+        .changeOfMind: "意見の変化", .changeOfMindAsk: "意見が変わった？",
+        .lookingForConnections: "過去のセッションと比較中…",
+        .notComparedYet: "過去のセッションとはまだ比較していません。プロジェクトを開くと、Theseus がもう一度試します。",
+
         .centralQuestion: "中心となる問い：", .topicsHeading: "話題", .tangentLower: "余談", .offTrackLower: "脱線",
         .plannedNotDiscussedLower: "予定していたが未議論：", .checkedHeading: "確認済み", .sourceLink: "出典",
         .verdictSupported: "裏付けあり", .verdictDisputed: "反証あり", .verdictMixed: "根拠が混在", .verdictUnclear: "不明確",
@@ -151,6 +159,14 @@ extension SessionText {
         .plannedNotDiscussed: "계획했지만 논의하지 않음", .checkedDuringTalk: "대화 중 확인한 내용",
         .reasoningToRevisit: "다시 살펴볼 추론", .notExploredItem: "다루지 않음: %@", .fromLine: "L%d부터",
         .nothingMapped: "이 세션에서는 정리된 주제가 없습니다.", .noTopicsMapped: "이 대화에서는 정리된 주제가 없습니다.",
+
+        .connectionsEpisodes: "이전 에피소드와의 연결", .connectionsConversations: "이전 대화와의 연결",
+        .thisEpisode: "이번 에피소드", .thisConversation: "이번 대화",
+        .inOneTheme: "테마 %d개에 추가됨 (%@)", .inThemes: "테마 %d개에 추가됨 (%@)",
+        .sameSubject: "같은 주제", .samePoint: "같은 의견", .otherSide: "반대 의견", .picksUp: "이전 질문을 이어감",
+        .changeOfMind: "생각이 바뀜", .changeOfMindAsk: "생각이 바뀌었나요?",
+        .lookingForConnections: "이전 세션과 비교 중…",
+        .notComparedYet: "아직 이전 세션과 비교하지 않았습니다. 프로젝트를 열면 Theseus가 다시 시도합니다.",
 
         .centralQuestion: "핵심 질문:", .topicsHeading: "주제", .tangentLower: "곁가지", .offTrackLower: "주제 이탈",
         .plannedNotDiscussedLower: "계획했지만 논의하지 않음:", .checkedHeading: "확인함", .sourceLink: "출처",

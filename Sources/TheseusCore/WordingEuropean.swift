@@ -82,6 +82,14 @@ extension SessionText {
         .nothingMapped: "In dieser Sitzung wurden keine Themen erfasst.",
         .noTopicsMapped: "In diesem Gespräch wurden keine Themen erfasst.",
 
+        .connectionsEpisodes: "Bezüge zu früheren Folgen", .connectionsConversations: "Bezüge zu früheren Gesprächen",
+        .thisEpisode: "Diese Folge", .thisConversation: "Dieses Gespräch",
+        .inOneTheme: "Zu %d Leitthema in %@ hinzugefügt", .inThemes: "Zu %d Leitthemen in %@ hinzugefügt",
+        .sameSubject: "Gleiches Thema", .samePoint: "Gleicher Standpunkt", .otherSide: "Gegenposition", .picksUp: "Greift eine Frage auf",
+        .changeOfMind: "Meinung geändert", .changeOfMindAsk: "Meinung geändert?",
+        .lookingForConnections: "Wird mit den früheren verglichen …",
+        .notComparedYet: "Noch nicht mit den früheren verglichen. Theseus versucht es erneut, sobald das Projekt geöffnet wird.",
+
         .centralQuestion: "Zentrale Frage:", .topicsHeading: "Themen", .tangentLower: "Exkurs", .offTrackLower: "abgeschweift",
         .plannedNotDiscussedLower: "Geplant, aber nicht besprochen:", .checkedHeading: "Geprüft", .sourceLink: "Quelle",
         .verdictSupported: "Belege dafür", .verdictDisputed: "Belege dagegen", .verdictMixed: "gemischte Belege",
@@ -164,6 +172,14 @@ extension SessionText {
         .reasoningToRevisit: "Razonamientos para revisar", .notExploredItem: "Sin explorar: %@", .fromLine: "desde L%d",
         .nothingMapped: "No se registraron temas en esta sesión.",
         .noTopicsMapped: "No se registraron temas en esta conversación.",
+
+        .connectionsEpisodes: "Conexiones con episodios anteriores", .connectionsConversations: "Conexiones con conversaciones anteriores",
+        .thisEpisode: "Este episodio", .thisConversation: "Esta conversación",
+        .inOneTheme: "Añadido a %d tema recurrente de %@", .inThemes: "Añadido a %d temas recurrentes de %@",
+        .sameSubject: "Mismo tema", .samePoint: "Misma postura", .otherSide: "Postura contraria", .picksUp: "Retoma una pregunta",
+        .changeOfMind: "Cambio de opinión", .changeOfMindAsk: "¿Cambio de opinión?",
+        .lookingForConnections: "Comparando con las sesiones anteriores…",
+        .notComparedYet: "Aún sin comparar con las sesiones anteriores. Theseus lo intentará de nuevo al abrir el proyecto.",
 
         .centralQuestion: "Pregunta central:", .topicsHeading: "Temas", .tangentLower: "digresión", .offTrackLower: "fuera de tema",
         .plannedNotDiscussedLower: "Previsto pero no tratado:", .checkedHeading: "Verificado", .sourceLink: "fuente",
@@ -248,6 +264,14 @@ extension SessionText {
         .reasoningToRevisit: "Raisonnements à revoir", .notExploredItem: "Non exploré\u{00A0}: %@", .fromLine: "à partir de L%d",
         .nothingMapped: "Aucun sujet n’a été relevé pendant cette session.",
         .noTopicsMapped: "Aucun sujet n’a été relevé dans cette conversation.",
+
+        .connectionsEpisodes: "Liens avec les épisodes précédents", .connectionsConversations: "Liens avec les conversations précédentes",
+        .thisEpisode: "Cet épisode", .thisConversation: "Cette conversation",
+        .inOneTheme: "Ajouté à %d thème de %@", .inThemes: "Ajouté à %d thèmes de %@",
+        .sameSubject: "Même sujet", .samePoint: "Même point de vue", .otherSide: "Point de vue opposé", .picksUp: "Reprend une question",
+        .changeOfMind: "Changement d’avis", .changeOfMindAsk: "Changement d’avis\u{00A0}?",
+        .lookingForConnections: "Comparaison avec les sessions précédentes…",
+        .notComparedYet: "Pas encore comparé aux sessions précédentes. Theseus réessaiera à l’ouverture du projet.",
 
         .centralQuestion: "Question centrale\u{00A0}:", .topicsHeading: "Sujets", .tangentLower: "digression",
         .offTrackLower: "hors sujet",
