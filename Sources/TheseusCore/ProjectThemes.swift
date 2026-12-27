@@ -54,17 +54,12 @@ struct ThemePage: Identifiable, Hashable {
     /// What the text rests on: when a moment comes or goes, or a speaker is given another name, it is written again.
     static func basis(_ said: [Said]) -> [String] { said.map { "\($0.id) \($0.moment.speaker ?? "")" } }
 
-    /// "Ep 2, 5, 9", or dates when the titles have no numbers.
-    var sessionNames: String {
-        let names = sessions.map(\.name)
-        let numbers = names.filter { $0.hasPrefix("Ep ") }.map { $0.dropFirst(3) }
-        if numbers.count == names.count { return "Ep " + numbers.joined(separator: ", ") }
-        return names.suffix(3).joined(separator: ", ") + (names.count > 3 ? " and \(names.count - 3) more" : "")
-    }
+    var sessionNames: String { Moment.names(sessions) }
 
-    /// The project's themes, the one discussed last first. Reads the sessions they are about.
-    static func all(_ project: Project, index: ProjectIndex, library: URL = Session.root) -> [ThemePage] {
-        let c = ProjectConnections(project: project).visible(in: project, index: index)
+    /// The project's themes, the one discussed last first. Reads the sessions they are about. `session`: only those it is part of.
+    static func all(_ project: Project, index: ProjectIndex, library: URL = Session.root, with session: String? = nil) -> [ThemePage] {
+        var c = ProjectConnections(project: project).visible(in: project, index: index)
+        if let session { c.themes.removeAll { !$0.sessions.contains(session) } }
         var files: [String: SessionFile] = [:]
         for id in Set(c.themes.flatMap(\.sessions)) {
             guard let e = index.entries.first(where: { $0.session == id }) else { continue }

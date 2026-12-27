@@ -287,6 +287,45 @@ final class ProjectFilingTests: SessionTestCase {
         XCTAssertEqual(project.waiting(index, connections).map(\.session), ["three"])
     }
 
+    func testATopicOnTheMapSaysWhereElseItWasDiscussed() async throws {
+        try await fileTwo(subjects: [subject(round, "N1", sell, "A1")])
+        func also(_ session: String) throws -> [String: AlsoIn] {
+            let map = try XCTUnwrap(Files.readJSON(library.appendingPathComponent("\(session)/map.json"), as: ArgumentMap.self))
+            return AlsoIn.all(in: map, of: session, project: Project.find(project.id), library: SessionSummary.all(in: library), root: library)
+        }
+        let here = try also("two"), there = try also("one")
+        XCTAssertEqual(here.count, 1)
+        XCTAssertEqual(here.values.first.map { Moment.names($0.sessions) }, "Ep 1")
+        XCTAssertEqual(here.values.first?.said.map(\.moment.quote), [sell])
+        XCTAssertEqual(there.values.first?.said.map(\.moment.quote), [round], "both ways")
+        XCTAssertTrue(try also("three").isEmpty)
+        project.remember("one", false)
+        project.save()
+        XCTAssertTrue(try also("two").isEmpty, "not once the other one is kept out")
+    }
+
+    func testNodesWithOneMoreLineDontOverlap() {
+        func n(_ id: String, _ parent: String, _ type: NodeType, _ line: Int) -> MapNode {
+            MapNode(id: id, parent: parent, type: type, label: id, summary: "", drift: .onTrack, evidence: .none, cardId: "", branchedFrom: "", firstLine: line)
+        }
+        var map = ArgumentMap()
+        map.nodes = [n("root", "", .root, 0), n("a", "root", .thread, 1), n("a1", "a", .claim, 2), n("b", "root", .thread, 3), n("b1", "b", .claim, 4), n("b2", "b", .claim, 5), n("c", "root", .thread, 6)]
+        let plain = MapLayout.compute(map, collapsed: []), l = MapLayout.compute(map, collapsed: [], taller: ["a", "b", "c"])
+        XCTAssertEqual(l.placed["a"]?.frame.midY, l.placed["a1"]?.frame.midY, "still beside its points")
+        XCTAssertEqual(l.placed["a1"]?.frame.height, plain.placed["a1"]?.frame.height)
+        let frames = l.placed.values.map(\.frame)
+        for (i, a) in frames.enumerated() { for b in frames[(i + 1)...] { XCTAssertFalse(a.insetBy(dx: 0, dy: -5).intersects(b)) } }
+        XCTAssertGreaterThanOrEqual(l.size.height, (frames.map(\.maxY).max() ?? 0) + 20)
+    }
+
+    func testSeveralSessionsAreNamedInOneLine() {
+        func e(_ title: String, _ day: Double) -> ProjectIndex.Entry { .init(session: title, folder: title, title: title, date: Date(timeIntervalSince1970: 1_780_000_000 + day * 86400), people: [], topics: [], stamp: 0) }
+        XCTAssertEqual(Moment.names([e("Episode 2: Trams", 0), e("Ep 5", 1)]), "Ep 2, 5")
+        XCTAssertEqual(Moment.names([e("第2集", 0), e("第5集 电车", 1)], in: .chinese), "第 2、5 集")
+        XCTAssertEqual(Moment.names([e("Episode 2", 0), e("Trams", 1)]).prefix(6), "Ep 2, ")
+        XCTAssertTrue(Moment.names((0..<5).map { e("Trams", Double($0)) }).hasSuffix(" and 2 more"))
+    }
+
     /// How two points relate was wrong too often in version 1 to be shown by a later one.
     func testConnectionsAnOlderVersionMadeAreMadeAgain() async throws {
         try await fileTwo(subjects: [subject(round, "N1", sell, "A1")], links: [link("same_point", round, "N1", "for", sell, "A1", "for")])

@@ -35,6 +35,7 @@ extension SessionText {
         .oneConversation: "調べた 1 件の会話", .severalConversations: "調べた %d 件の会話",
         .couldBeMissed: "軽く触れただけの発言は見落とすことがあります。",
         .partUnread: "%@に読めなかった部分があるため、そこにあるかもしれません。", .andMore: "%@ほか %d 件",
+        .alsoIn: "%@にも登場", .listComma: "、",
 
         .worthChecking: "確認する価値あり", .notCheckedYet: "未確認", .checking: "確認中…",
         .checkedNoAnswer: "確認済み、明確な答えなし",
@@ -112,6 +113,7 @@ extension SessionText {
         .oneConversation: "대화 1건", .severalConversations: "대화 %d건",
         .couldBeMissed: "지나가듯 한 말은 놓칠 수 있습니다.",
         .partUnread: "%@ 중 일부를 읽지 못해 거기에 있을 수도 있습니다.", .andMore: "%@ 외 %d건",
+        .alsoIn: "%@에도 다룸", .listComma: ", ",
 
         .worthChecking: "확인해 볼 만함", .notCheckedYet: "아직 확인 안 함", .checking: "확인 중…",
         .checkedNoAnswer: "확인했으나 명확한 답 없음",

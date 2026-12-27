@@ -38,6 +38,7 @@ extension SessionText {
         .oneConversation: "des einen durchsuchten Gesprächs", .severalConversations: "der %d durchsuchten Gespräche",
         .couldBeMissed: "Eine beiläufige Bemerkung kann dabei fehlen.",
         .partUnread: "Ein Teil von %@ war nicht lesbar, es könnte also dort stehen.", .andMore: "%@ und %d weitere",
+        .alsoIn: "Auch besprochen: %@", .listComma: ", ",
 
         .worthChecking: "Prüfenswert", .notCheckedYet: "Noch nicht geprüft", .checking: "Wird geprüft …",
         .checkedNoAnswer: "Geprüft, keine klare Antwort",
@@ -122,6 +123,7 @@ extension SessionText {
         .oneConversation: "de la única conversación revisada", .severalConversations: "de las %d conversaciones revisadas",
         .couldBeMissed: "Un comentario de pasada puede haberse escapado.",
         .partUnread: "Parte de %@ no se pudo leer, así que podría estar ahí.", .andMore: "%@ y %d más",
+        .alsoIn: "También: %@", .listComma: ", ",
 
         .worthChecking: "Vale la pena verificar", .notCheckedYet: "Aún sin verificar", .checking: "Verificando…",
         .checkedNoAnswer: "Verificado, sin respuesta clara",
@@ -204,6 +206,7 @@ extension SessionText {
         .oneConversation: "de la seule conversation consultée", .severalConversations: "des %d conversations consultées",
         .couldBeMissed: "Une remarque faite en passant peut avoir échappé.",
         .partUnread: "Une partie de %@ n’a pas pu être lue, cela pourrait donc s’y trouver.", .andMore: "%@ et %d autres",
+        .alsoIn: "Abordé aussi\u{00A0}: %@", .listComma: ", ",
 
         .worthChecking: "À vérifier", .notCheckedYet: "Pas encore vérifié", .checking: "Vérification…",
         .checkedNoAnswer: "Vérifié, pas de réponse claire",

@@ -33,6 +33,8 @@ enum MapFocus {
 struct MapLayout {
     /// At the standard text size; `compute` scales them with the user's.
     static let nodeW: CGFloat = 250, nodeH: CGFloat = 62, colW: CGFloat = 290, rowH: CGFloat = 74, pad: CGFloat = 40
+    /// One more line of small text in a node.
+    static let lineH: CGFloat = 18
 
     struct Placed { let node: MapNode; let depth: Int; let frame: CGRect; let childCount: Int }
     var placed: [String: Placed] = [:]
@@ -41,8 +43,8 @@ struct MapLayout {
     var size: CGSize = .zero
 
     /// Left-to-right tidy tree: leaves get consecutive rows, parents are centred on their children.
-    /// `scale` grows the nodes with the text size.
-    static func compute(_ map: ArgumentMap, collapsed: Set<String>, scale: CGFloat = 1) -> MapLayout {
+    /// `scale` grows the nodes with the text size. `taller`: those with one more line.
+    static func compute(_ map: ArgumentMap, collapsed: Set<String>, taller: Set<String> = [], scale: CGFloat = 1) -> MapLayout {
         let nodeW = nodeW * scale, nodeH = nodeH * scale, colW = colW * scale, rowH = rowH * scale
         var layout = MapLayout()
         guard let root = map.nodes.first(where: { $0.type == .root }) ?? map.nodes.first else { return layout }
@@ -59,7 +61,9 @@ struct MapLayout {
         func place(_ n: MapNode, depth: Int) -> CGFloat {
             maxDepth = max(maxDepth, depth)
             let kids = children[n.id] ?? []
-            let y: CGFloat
+            let extra = taller.contains(n.id) ? lineH * scale : 0
+            let y: CGFloat   // the top of the node without its extra line, which goes half above and half below
+            nextRow += extra / 2
             if kids.isEmpty || collapsed.contains(n.id) {
                 y = nextRow
                 nextRow += rowH
@@ -70,7 +74,8 @@ struct MapLayout {
                 }
                 y = (ys.first! + ys.last!) / 2
             }
-            let frame = CGRect(x: pad + CGFloat(depth) * colW, y: pad + y, width: nodeW, height: nodeH)
+            nextRow += extra / 2
+            let frame = CGRect(x: pad + CGFloat(depth) * colW, y: pad + y - extra / 2, width: nodeW, height: nodeH + extra)
             layout.placed[n.id] = Placed(node: n, depth: depth, frame: frame, childCount: kids.count)
             layout.order.append(n.id)
             return y
@@ -106,6 +111,8 @@ struct MapCanvas: View {
     var flagged: Set<String> = []
     /// Nodes with a research card.
     var withCards: Set<String> = []
+    /// Topics that other sessions of the project discuss too, and which those are: "Ep 2, 5".
+    var alsoIn: [String: String] = [:]
     @Binding var selected: String?
     @Binding var zoom: CGFloat
     let fitRequest: Int
@@ -130,7 +137,7 @@ struct MapCanvas: View {
     @State private var pendingTopic: String?
 
     var body: some View {
-        let layout = MapLayout.compute(map, collapsed: collapsed, scale: textScale)
+        let layout = MapLayout.compute(map, collapsed: collapsed, taller: Set(alsoIn.keys), scale: textScale)
         GeometryReader { geo in
             ScrollView([.horizontal, .vertical]) {
                 ZStack(alignment: .topLeading) {
@@ -147,6 +154,7 @@ struct MapCanvas: View {
                                         // A folded topic shows the badge for a note on anything inside it.
                                         hasReasoning: flagged.contains(id) || (isCollapsed && !flagged.isDisjoint(with: map.subtree(id))),
                                         hasCard: withCards.contains(id),
+                                        alsoIn: alsoIn[id],
                                         canCollapse: p.childCount > 0 && p.node.type != .root,
                                         toggle: { toggle(id, isCollapsed) })
                                 .frame(width: p.frame.width, height: p.frame.height)
@@ -222,7 +230,7 @@ struct MapCanvas: View {
         pendingTopic = topic
         DispatchQueue.main.asyncAfter(deadline: .now() + Self.hold) {
             guard pendingTopic == topic, map.activeTopic == topic, Date().timeIntervalSince(lastInteraction) > 15 else { return }
-            let l = MapLayout.compute(map, collapsed: collapsed, scale: textScale)
+            let l = MapLayout.compute(map, collapsed: collapsed, taller: Set(alsoIn.keys), scale: textScale)
             frameTopic(topic, l)
         }
     }
@@ -318,6 +326,7 @@ struct MapNodeView: View {
     var hiddenGaps: Int = 0
     var hasReasoning = false
     var hasCard = false
+    var alsoIn: String? = nil
     let canCollapse: Bool
     let toggle: () -> Void
     @Environment(\.sessionLanguage) private var language
@@ -341,6 +350,10 @@ struct MapNodeView: View {
                     .fixedSize(horizontal: false, vertical: true)
                 if let sub = subtitle {
                     Text(sub).font(Self.subFont).foregroundStyle(.secondary).lineLimit(1)
+                }
+                if let alsoIn {
+                    Label(language.text(.alsoIn, alsoIn), systemImage: "link").labelStyle(.symbolAndText)
+                        .font(Self.subFont).foregroundStyle(.secondary).lineLimit(1)
                 }
             }
             Spacer(minLength: 0)

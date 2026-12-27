@@ -9,7 +9,7 @@ import Foundation
 /// - `evidence`: its checked cards; `evidence2.1` with the first card of the second group open.
 /// - `forget1`, `remember1`: whether the project remembers its newest session.
 /// - `add`, `close`: the Add Sessions sheet, with two ticked; closes it.
-/// - `session1`: opens its newest session. `answer`: opens the first place that session's newest answer points to.
+/// - `session1`: opens its newest session; `topic1`: clicks the first topic there that other sessions discuss too. `answer`: opens the first place that session's newest answer points to.
 extension AppModel {
     func showProject(_ steps: String) async {
         guard let frames = TestLaunch.framesDir, let p = projects.first else { return }
@@ -41,6 +41,7 @@ extension AppModel {
         case "forget", "remember": if let s = sessions.dropFirst(n).first { remember(s, in: p, step == "remember") }
         case "add": projectSheet = .addSessions(p, ticked: Set(library.filter { project(of: $0) == nil }.prefix(2).map(\.path)))
         case "close": projectSheet = nil
+        case "topic": mapTopic.send(n)
         case "session": if let s = sessions.dropFirst(n).first { open(s) }
         case "answer": if let m = session.cards.last(where: { $0.moments?.isEmpty == false })?.moments?.first { open(m) }
         default: print("no such step: \(step)")

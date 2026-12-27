@@ -67,7 +67,7 @@ final class AddedLanguagesTests: XCTestCase {
                 }
                 // Words don't start or end with a space; the punctuation between pieces may, and so may a count that
                 // goes into the middle of a Chinese sentence.
-                if ![.comma, .colon, .semicolon, .inBrackets, .afterQuote, .worthPickingUp, .severalEpisodes, .severalConversations].contains(text) {
+                if ![.comma, .listComma, .colon, .semicolon, .inBrackets, .afterQuote, .worthPickingUp, .severalEpisodes, .severalConversations].contains(text) {
                     XCTAssertEqual(wording, wording.trimmingCharacters(in: .whitespaces), "\(key) \(text)")
                 }
             }
