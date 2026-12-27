@@ -1,6 +1,6 @@
 # Theseus docs
 
-Theseus listens to a live discussion and works backstage: it checks claims as **evidence cards** and keeps a live **argument map** of the topics and each side's points. There is a Mac app for long debates and podcasts and an iPhone app for short chats. Both run the same engine.
+Theseus listens to a live discussion and works backstage: it checks claims as **evidence cards** and keeps a live **argument map** of the topics and each side's points. There is a Mac app for long debates and podcasts and an iPhone app for short chats. Both run the same engine. The Mac app also groups sessions into projects, imports recordings, and records podcast episodes.
 
 ## Start here
 
@@ -8,7 +8,7 @@ Theseus listens to a live discussion and works backstage: it checks claims as **
 |---|---|
 | See what Theseus does | [README](../README.md) |
 | Install and use the apps | [User guide](user-guide.md) |
-| See what is in this release, and what it can't do yet | [Release notes: v1.0](release-v1.0.md) |
+| See what is new in this release, and what it can't do yet | [Release notes: v1.2](release-v1.2.md) (earlier: [v1.0](release-v1.0.md)) |
 | Understand how it works, with diagrams | [Architecture](architecture.md) |
 | Know why the map and cards behave as they do, and the Mac and iPhone differences | [Design notes](design.md) |
 | Build, test and change the code | [DEVELOPER.md](../DEVELOPER.md) |

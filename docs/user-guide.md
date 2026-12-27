@@ -91,7 +91,9 @@ Sessions are stored in `~/Documents/Theseus Sessions/`, and projects in `~/Docum
 
 *Mac only.* A project groups sessions that belong together: a podcast's episodes, or a group that meets every month. It collects the subjects they come back to, and you can ask about any of them and see who said what and when. A session is in one project at most, and doesn't need one.
 
-![A project's page: its themes on the left, and on the right where one stands and the words it rests on](images/mac-project.png)
+![A project's page: its themes, a quote opened at its moment, the checked evidence, and questions asked about earlier episodes](images/projects-demo.gif)
+
+*A made-up podcast with eight episodes: two of its themes, a quote opened at its moment, the evidence checked, and questions asked about earlier episodes.*
 
 **Make one:** press **+** beside **Projects** in the sidebar, or File → **New Project…**. Turn on **This is a podcast** to have its sessions called episodes.
 
@@ -121,6 +123,12 @@ When you end a session, Theseus compares it with the earlier ones, which takes a
 **Evidence** lists every card with sources from the project's sessions, under the theme it came up in, with the date it was checked. Click one to see the whole card and its sources. Cards that belong to no theme come last.
 
 To take a session out, press **…** → **Remove from Project**, or right-click it in the sidebar. Deleting a project moves the project and its answers to the Trash; its sessions stay in your list.
+
+**A project also helps before, during and after a session:**
+
+![A new session's outline with questions left open earlier, a claim that was checked in Episode 2, a topic on the map that also came up in Episode 4, and a recap that lists connections to earlier episodes](images/projects-session-demo.gif)
+
+*The same made-up podcast. First a new session's outline, then a claim that already has a card, the map of an episode that has ended, and the recap of another. The claim and the map were written by hand for this demo.*
 
 **Before you start,** a new session's outline sheet has **Left Open in Earlier Episodes**: questions the maps of earlier sessions still have open, the newest first. Press **Add** to put one in the outline. Once you start talking, it shows on the map as a topic to come.
 
@@ -153,7 +161,9 @@ A discussion you recorded earlier, such as a voice memo or a podcast episode, be
 
 3. **Press Import.** The box at the bottom of the sidebar shows how far it is and how long it has left. Click it for the list of all imports, with the project each goes in, and **Pause**, **Cancel**, **Open**, **Try Again** and **Remove**.
 
-![An import on its way: the box at the bottom of the sidebar, and the list it opens](images/import-recording.png)
+![A recording is dropped on a project, named and imported. The list shows its progress, and it opens on its recap when it is ready](images/import-demo.gif)
+
+*A made-up episode of four and a half minutes, read by computer voices and imported into a project. The import itself is shown faster than it ran.*
 
 What to expect:
 
@@ -330,6 +340,10 @@ Each session is a folder in `~/Documents/Theseus Sessions/`. Its recording is in
 
 ## Using the iPhone app
 
+<img src="images/iphone-demo.gif" alt="A chat on the iPhone: the topic on top, claims being researched, cards arriving, then the recap, the map and the cards" width="300">
+
+*A made-up chat, shown faster than it ran: the current topic with its points, cards as they arrive, and then the recap, the map and the cards of the saved chat.*
+
 - **Live screen:** The current topic on top with its latest points (**Show All Points** opens the rest), cards newest first, then earlier topics. Cards stay on screen until the chat ends. **Pause** stops the microphone and the checking until **Resume**; **End** finishes the chat.
 - **Ask:** Hold the wide button while you speak and let go to send, say "Hey Theseus, …", or tap the keyboard button to type.
 - **Card frequency:** Choose Off, Quiet or Balanced in Settings. **4 to Check** beside **Cards** takes you to the claims that haven't been checked.
@@ -356,6 +370,7 @@ Theseus uses your own Claude API key. Checking a claim on Claude Opus 5.5 is mos
 - **Eager (Mac):** about $2 to $3 an hour in a talk full of claims.
 - **A question about a project:** about 1 to 4 cents.
 - **Comparing a session with the earlier ones of its project:** about 7 cents each time, when it ends or is added.
+- **Importing a recording:** about 17 cents for an hour of audio, without checking any claims. The sheet shows an estimate first.
 - **Suggest Edits (podcast mode):** about $0.20 for a 25-minute recording, each time you press it.
 - **iPhone:** about $0.30 to $0.80 for a 20-minute chat. Unprompted cards stop at $2.50 in one chat; Ask and **Check** still work.
 
