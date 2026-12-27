@@ -36,7 +36,7 @@ struct ThemePage: Identifiable, Hashable {
         var card: Card
         /// "Ep 2"
         var session: String
-        var id: String { card.id }
+        var id: String { "\(session) \(card.id)" }
     }
 
     var theme: Theme
@@ -56,7 +56,7 @@ struct ThemePage: Identifiable, Hashable {
 
     /// "Ep 2, 5, 9", or dates when the titles have no numbers.
     var sessionNames: String {
-        let names = sessions.map { Moment.name(title: $0.title, date: $0.date) }
+        let names = sessions.map(\.name)
         let numbers = names.filter { $0.hasPrefix("Ep ") }.map { $0.dropFirst(3) }
         if numbers.count == names.count { return "Ep " + numbers.joined(separator: ", ") }
         return names.suffix(3).joined(separator: ", ") + (names.count > 3 ? " and \(names.count - 3) more" : "")
@@ -101,8 +101,8 @@ struct ThemePage: Identifiable, Hashable {
             guard let f = files[e.session] else { continue }
             let nodes = theme.topics.filter { $0.session == e.session }.flatMap { f.map.ownPoints(of: $0.topic) }
             open += f.map.stillOpen.filter { $0.type == .question && nodes.contains($0.id) }.map { Question(id: "\(e.session) \($0.id)", text: $0.label) }
-            let cards = f.cards.filter { !$0.dismissed && $0.moments == nil && !$0.sources.isEmpty }.byNode(f.map)
-            evidence += nodes.flatMap { cards[$0] ?? [] }.map { Checked(card: $0, session: Moment.name(title: e.title, date: e.date)) }
+            let cards = f.checked.byNode(f.map)
+            evidence += nodes.flatMap { cards[$0] ?? [] }.map { Checked(card: $0, session: e.name) }
         }
         self.open = open
         self.evidence = evidence.sorted { $0.card.createdAt < $1.card.createdAt }
@@ -120,7 +120,44 @@ struct ThemePage: Identifiable, Hashable {
     }
 }
 
+/// The Evidence tab: the project's checked cards, under the theme they came up in.
+struct ProjectEvidence: Hashable {
+    struct Group: Identifiable, Hashable {
+        /// nil for the cards that came up outside every theme.
+        var theme: String?
+        var name: String
+        var cards: [ThemePage.Checked]
+        var id: String { theme ?? "" }
+    }
+    var groups: [Group] = []
+
+    init() {}
+    /// Reads every session of the project.
+    init(_ project: Project, pages: [ThemePage], index: ProjectIndex, library: URL = Session.root) {
+        groups = pages.filter { !$0.evidence.isEmpty }.map { Group(theme: $0.id, name: $0.theme.name, cards: $0.evidence) }
+        let shown = Set(groups.flatMap(\.cards).map(\.id))
+        var rest: [ThemePage.Checked] = []
+        for e in index.entries where project.remembers(e.session) {
+            guard let f = try? SessionFile(dir: library.appendingPathComponent(e.folder)) else { continue }
+            let forgotten = Set(e.topics.filter { !project.remembers(e.session, topic: $0.id) }.flatMap { f.map.ownPoints(of: $0.id) })
+            rest += f.checked.filter { c in c.mapNodeId.map { !forgotten.contains(f.map.aliases?[$0] ?? $0) } ?? true }
+                .map { ThemePage.Checked(card: $0, session: e.name) }.filter { !shown.contains($0.id) }
+        }
+        if !rest.isEmpty {
+            groups.append(Group(theme: nil, name: groups.isEmpty ? "Checked So Far" : "Outside the Themes", cards: rest.sorted { $0.card.createdAt < $1.card.createdAt }))
+        }
+    }
+}
+
+extension ProjectIndex.Entry {
+    /// "Ep 2", or the date.
+    var name: String { Moment.name(title: title, date: date) }
+}
+
 extension SessionFile {
+    /// Cards that hold evidence: found in a search, and not hidden. A look at earlier sessions isn't one.
+    var checked: [Card] { cards.filter { !$0.dismissed && $0.moments == nil && !$0.sources.isEmpty } }
+
     /// The name someone gave a line's speaker. nil for one that was only detected.
     func name(of line: TranscriptLine) -> String? {
         line.speaker.map { meta.speakerNames?[$0] ?? $0 }.flatMap { Session.detectedSpeaker($0) == nil ? $0 : nil }

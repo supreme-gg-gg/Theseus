@@ -12,6 +12,8 @@ struct ProjectPage: View {
     @AppStorage(PodcastMode.key) private var podcastMode = false
     @State private var index = ProjectIndex()
     @State private var pages: [ThemePage] = []
+    /// Read only when its tab is opened: it takes every session's file.
+    @State private var evidence: ProjectEvidence?
     /// Sessions that aren't connected to the others yet.
     @State private var waiting = 0
     @State private var question = ""
@@ -38,8 +40,12 @@ struct ProjectPage: View {
                     Divider()
                     askField.padding(Space.medium).frame(maxWidth: 760)
                 }
+            case .evidence:
+                ScrollView { if let evidence { EvidenceList(evidence: evidence, project: project, opened: place.opened).padding(Space.large) } }
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
         }
+        .onChange(of: tab, initial: true) { readEvidence() }
         .navigationTitle(project.name)
         .toolbar { toolbar }
         // Read again whenever a session is added, renamed or finished, and when connections were found.
@@ -60,6 +66,12 @@ struct ProjectPage: View {
         index = project.sync(with: app.library)
         waiting = project.waiting(index, ProjectConnections(project: project)).count
         pages = ThemePage.all(project, index: index)
+        evidence = nil
+        readEvidence()
+    }
+
+    private func readEvidence() {
+        if tab == .evidence, evidence == nil { evidence = ProjectEvidence(project, pages: pages, index: index) }
     }
 
     private var header: some View {
@@ -79,6 +91,7 @@ struct ProjectPage: View {
             Picker("Show", selection: Binding(get: { tab }, set: { place.wrappedValue.tab = $0 })) {
                 Text("Themes").tag(ProjectPlace.Tab.themes)
                 Text(project.sessionsTitle).tag(ProjectPlace.Tab.sessions)
+                Text("Evidence").tag(ProjectPlace.Tab.evidence)
             }
             .pickerStyle(.segmented)
             .labelsHidden()
