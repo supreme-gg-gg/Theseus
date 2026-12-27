@@ -10,6 +10,7 @@ import Foundation
 /// - `forget1`, `remember1`: whether the project remembers its newest session.
 /// - `add`, `close`: the Add Sessions sheet, with two ticked; closes it.
 /// - `session1`: opens its newest session; `topic1`: clicks the first topic there that other sessions discuss too. `answer`: opens the first place that session's newest answer points to.
+/// - `recap1`: opens its newest session with the recap; `confirm1`, `remove1`, `undo1`: the buttons of the first connection there.
 extension AppModel {
     func showProject(_ steps: String) async {
         guard let frames = TestLaunch.framesDir, let p = projects.first else { return }
@@ -43,6 +44,13 @@ extension AppModel {
         case "close": projectSheet = nil
         case "topic": mapTopic.send(n)
         case "session": if let s = sessions.dropFirst(n).first { open(s) }
+        case "recap":
+            guard let s = sessions.dropFirst(n).first else { return }
+            open(s)
+            Task { try? await Task.sleep(for: .seconds(0.7)); showRecapRequest += 1 }   // once its view is there to hear it
+        case "confirm", "remove", "undo":
+            guard let l = RecapLinks.onScreen, let i = l.shown.dropFirst(n).first else { return }
+            step == "confirm" ? l.confirm(i, with: self) : step == "remove" ? l.remove(i, with: self) : l.undo(i, with: self)
         case "answer": if let m = session.cards.last(where: { $0.moments?.isEmpty == false })?.moments?.first { open(m) }
         default: print("no such step: \(step)")
         }
