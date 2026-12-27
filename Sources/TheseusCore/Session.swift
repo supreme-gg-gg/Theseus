@@ -768,6 +768,13 @@ final class Session: ObservableObject {
                 succeeded { researchState = .idle }
                 return
             }
+            // Settled in an earlier session of the project: that card is offered instead. On Quiet nothing of one shows unasked.
+            if level != .quiet, let earlier = await earlierCheck(of: claim, label: t.label) {
+                list(claim, label: t.label, important: t.priority == "high", atLine: heardLine, earlier: earlier)
+                log(call, "checked in an earlier session")
+                succeeded { researchState = .idle }
+                return
+            }
             // 2. Check it now, or list it for a tap: that's where the levels differ.
             guard level.checksNow(important: t.priority == "high", recentChecks: checks.own.count) else {
                 let added = list(claim, label: t.label, important: t.priority == "high", atLine: heardLine)
@@ -856,12 +863,12 @@ final class Session: ObservableObject {
 
     /// False when it is on the list already, or a card answered it.
     @discardableResult
-    func list(_ claim: String, label: String? = nil, important: Bool, atLine line: Int) -> Bool {
+    func list(_ claim: String, label: String? = nil, important: Bool, atLine line: Int, earlier: EarlierCheck? = nil) -> Bool {
         let short = (label ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
         // A card that found nothing (a question that failed, say) answered nothing.
         let known = claims.map(\.label) + cards.filter { !$0.sources.isEmpty }.map(\.about)
         guard !known.contains(where: { ListedClaim.repeats(short.isEmpty ? claim : short, $0) }) else { return false }
-        let listed = ListedClaim(label: short.isEmpty ? claim : short, text: claim, line: line, at: clock.now())
+        let listed = ListedClaim(label: short.isEmpty ? claim : short, text: claim, line: line, at: clock.now(), earlier: earlier)
         claims.append(listed)
         saveClaims()
         onEvent?(.listed(listed, important: important, atLine: line))
@@ -992,6 +999,18 @@ final class Session: ObservableObject {
         return index.entries.isEmpty ? nil : (project, index)
     }
     private var indexBuiltFor: String?
+
+    private var checkedEarlier: (index: ProjectIndex, cards: [(entry: ProjectIndex.Entry, card: Card)])?
+    /// The card of an earlier session that settled this claim. The sessions are read once, and only when a claim could be settled.
+    private func earlierCheck(of claim: String, label: String?) async -> EarlierCheck? {
+        let label = label.flatMap { $0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? nil : $0 } ?? claim
+        guard let (project, index) = earlierSessions, EarlierCheck.isSettled(label, claim, in: language, now: clock.now()) else { return nil }
+        if checkedEarlier?.index != index {
+            let root = Self.root
+            checkedEarlier = (index, await Task.detached(priority: .utility) { project.checkedCards(index, library: root) }.value)
+        }
+        return checkedEarlier?.cards.last { EarlierCheck.answers($0.card, label, claim) }.map { EarlierCheck($0.card, in: $0.entry) }
+    }
 
     /// The cards that rest on this session and the web. What was said in earlier sessions stays out of the map and the
     /// checks, or it could show up as said today.

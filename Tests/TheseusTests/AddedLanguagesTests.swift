@@ -42,7 +42,7 @@ final class AddedLanguagesTests: XCTestCase {
         for l in SessionLanguage.tested where l != .english {
             let name = try! XCTUnwrap(l.writtenAs, l.name)
             XCTAssertTrue(Prompts.inLanguage("system", l).contains("held in \(name)"), l.name)
-            XCTAssertEqual([l.wakePhrase, l.doubtPhrases, l.sumNotes, l.cutsLongResults], [false, false, false, true], l.name)
+            XCTAssertEqual([l.wakePhrase, l.doubtPhrases, l.sumNotes, l.tellsSettled, l.cutsLongResults], [false, false, false, false, true], l.name)
         }
         XCTAssertEqual(Prompts.inLanguage("system", .english), "system", "English prompts are sent as they are")
     }

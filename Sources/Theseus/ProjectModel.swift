@@ -84,6 +84,12 @@ extension AppModel {
         return !files.isEmpty && addFiles(files, to: p) || !dropped.isEmpty
     }
 
+    /// The whole card behind an earlier check, from its own session.
+    func card(of e: EarlierCheck, in project: String?) -> Card? {
+        guard let entry = Project.find(project)?.index.entries.first(where: { $0.session == e.session }) else { return nil }
+        return Files.readJSON(Session.root.appendingPathComponent(entry.folder).appendingPathComponent("cards.json"), as: [Card].self)?.first { $0.id == e.card }
+    }
+
     func createProject(name: String, podcast: Bool, adding s: SessionSummary?) {
         guard let p = Project.create(name: name, podcast: podcast) else {
             notice = ("Couldn’t make the project", "Theseus can’t write to \(Project.root.path).")

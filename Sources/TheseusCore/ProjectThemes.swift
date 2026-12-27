@@ -127,13 +127,8 @@ struct ProjectEvidence: Hashable {
     init(_ project: Project, pages: [ThemePage], index: ProjectIndex, library: URL = Session.root) {
         groups = pages.filter { !$0.evidence.isEmpty }.map { Group(theme: $0.id, name: $0.theme.name, cards: $0.evidence) }
         let shown = Set(groups.flatMap(\.cards).map(\.id))
-        var rest: [ThemePage.Checked] = []
-        for e in index.entries where project.remembers(e.session) {
-            guard let f = try? SessionFile(dir: library.appendingPathComponent(e.folder)) else { continue }
-            let forgotten = Set(e.topics.filter { !project.remembers(e.session, topic: $0.id) }.flatMap { f.map.ownPoints(of: $0.id) })
-            rest += f.checked.filter { c in c.mapNodeId.map { !forgotten.contains(f.map.aliases?[$0] ?? $0) } ?? true }
-                .map { ThemePage.Checked(card: $0, session: e.name) }.filter { !shown.contains($0.id) }
-        }
+        let rest: [ThemePage.Checked]
+        rest = project.checkedCards(index, library: library).map { ThemePage.Checked(card: $0.card, session: $0.entry.name) }.filter { !shown.contains($0.id) }
         if !rest.isEmpty {
             groups.append(Group(theme: nil, name: groups.isEmpty ? "Checked So Far" : "Outside the Themes", cards: rest.sorted { $0.card.createdAt < $1.card.createdAt }))
         }
@@ -143,6 +138,8 @@ struct ProjectEvidence: Hashable {
 extension ProjectIndex.Entry {
     /// "Ep 2", or the date.
     var name: String { Moment.name(title: title, date: date) }
+    /// "Ep 2 · Oct 20", or only the date.
+    var episodeAndDay: String { Moment.episode(title) == nil ? name : "\(name) · \(Moment.day(date))" }
 }
 
 extension SessionFile {
