@@ -216,6 +216,8 @@ final class AppModel: ObservableObject {
             APIKeys.loadDotEnv(URL(fileURLWithPath: CommandLine.arguments[i + 1]))
             Credentials.useKeychain = false
         }
+        // The language menus list what the recognizer on this Mac supports.
+        Task { await LanguageChoices.shared.load() }
         // `--input-file <audio>` feeds a recording into the live speech path instead of the mic (`--input-speed N`).
         if let i = CommandLine.arguments.firstIndex(of: "--input-file"), i + 1 < CommandLine.arguments.count {
             let speed = CommandLine.arguments.firstIndex(of: "--input-speed").flatMap { j in

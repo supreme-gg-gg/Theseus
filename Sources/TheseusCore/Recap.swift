@@ -242,7 +242,7 @@ struct Recap {
         }
         if !notes.isEmpty {
             md += "\n## \(l[.reasoningToRevisit])\n\n"
-            for n in notes { md += "- **\(n.headline)** · L\(n.line)\(l[.colon])“\(n.quote)”\(l[.afterQuote])\(n.detail)\n" }
+            for n in notes { md += "- **\(n.headline)** · L\(n.line)\(l[.colon])\(l.quoted(n.quote))\(l[.afterQuote])\(n.detail)\n" }
         }
         return md
     }

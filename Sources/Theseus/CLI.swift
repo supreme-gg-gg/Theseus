@@ -21,7 +21,7 @@ enum CLI {
       theseus replay <file> [options]
           <file>                .txt/.md (one utterance per line; a line that starts with [ask] is a question
                                 asked with the Ask button) or an audio file
-          --language L          the language of the talk: en (default) | zh (Chinese, Mandarin)
+          --language L          the language of the talk: en (default) | zh | fr | de | ja | ko | es (`theseus languages`)
           --out DIR             where to write the run (default: runs/<name>-<timestamp>); replaces a previous run there
           --force               replace --out even if it isn't a previous run
           --model M             research model (default: claude-opus-5-5)
@@ -64,6 +64,10 @@ enum CLI {
           --speakers tells the voices apart, as import does: a new line wherever the voice changes, "Speaker n:" in front.
           --language as for replay.
 
+      theseus languages
+          Lists the languages a session can be held in: its id for --language, its name, the recognizer's locale,
+          whether the recognizer on this Mac supports it and whether its speech model is installed. No model calls.
+
       theseus episode <session-dir> [-o episode.m4a] [--start S] [--end S] [--as-recorded]
           Exports a podcast-mode recording as the app does: takes joined, trimmed to S seconds, loudness evened out
           (--as-recorded leaves the loudness alone). No model calls.
@@ -99,8 +103,8 @@ enum CLI {
     /// Returns true if the arguments asked for a CLI command (and it ran); false to start the app.
     static func runIfRequested() -> Bool {
         let args = Array(CommandLine.arguments.dropFirst())
-        guard let cmd = args.first, ["replay", "import", "transcribe", "score", "episode", "suggest-edits", "chapters", "project", "help", "--help", "-h"].contains(cmd) else { return false }
-        if !["replay", "import", "transcribe", "score", "episode", "suggest-edits", "chapters", "project"].contains(cmd) { print(usage); exit(0) }
+        guard let cmd = args.first, ["replay", "import", "transcribe", "score", "episode", "suggest-edits", "chapters", "project", "languages", "help", "--help", "-h"].contains(cmd) else { return false }
+        if !["replay", "import", "transcribe", "score", "episode", "suggest-edits", "chapters", "project", "languages"].contains(cmd) { print(usage); exit(0) }
 
         NSApplication.shared.setActivationPolicy(.prohibited)
         Credentials.useKeychain = false   // key comes from .env / the environment; never prompt for Keychain access
@@ -115,6 +119,7 @@ enum CLI {
                 case "suggest-edits": code = try await suggestEdits(Array(args.dropFirst()))
                 case "chapters": code = try await chapters(Array(args.dropFirst()))
                 case "project": code = try await project(Array(args.dropFirst()))
+                case "languages": code = await languages()
                 default: code = try await transcribe(Array(args.dropFirst()))
                 }
             } catch {
@@ -169,6 +174,20 @@ enum CLI {
             throw LLMError(kind: .api, message: "Unknown --language \(name). Use one of: \(known).")
         }
         return l
+    }
+
+    /// `theseus languages`: what a session can be held in, and what this Mac's recognizer makes of each.
+    static func languages() async -> Int32 {
+        let supported = Set(await ModelSetup.supportedLanguages())
+        print("id        name                 recognizer  on this Mac")
+        for l in SessionLanguage.tested {
+            let state = !supported.contains(l) ? "not supported" : await ModelSetup.speechModelInstalled(l) ? "model installed" : "model downloads on first use"
+            print(l.id.padding(toLength: 10, withPad: " ", startingAt: 0) + l.name.padding(toLength: 21, withPad: " ", startingAt: 0)
+                  + l.recognizer.padding(toLength: 12, withPad: " ", startingAt: 0) + state)
+        }
+        let kept = await ModelSetup.keptModels()
+        print("\nSpeech models kept for this app: \(kept.locales.isEmpty ? "none" : kept.locales.joined(separator: ", ")) (the system allows \(kept.limit) at a time; Theseus gives one back when another language needs the room).")
+        return 0
     }
 
     static func isAudio(_ url: URL) -> Bool {

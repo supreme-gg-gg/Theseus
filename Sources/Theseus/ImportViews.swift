@@ -53,6 +53,8 @@ struct ImportDraft: Identifiable, Equatable {
 private struct ImportSheet: View {
     @ObservedObject var app: AppModel
     @Environment(\.dismiss) private var dismiss
+    /// The languages the recognizer on this Mac supports, as the session pickers list them.
+    @ObservedObject private var choices = LanguageChoices.shared
 
     private var good: [ImportDraft] { app.importDrafts.filter { $0.problem == nil } }
     private var several: Bool { app.importDrafts.count > 1 }
@@ -66,7 +68,7 @@ private struct ImportSheet: View {
             }
             Section {
                 Picker("Language", selection: $app.importLanguage) {
-                    ForEach(SessionLanguage.tested) { Text($0.listName).tag($0) }
+                    ForEach(choices.list(with: app.importLanguage)) { Text($0.listName).tag($0) }
                 }
                 .help(several ? "What is spoken in these recordings. Import recordings in another language separately." : "What is spoken in this recording. Its map and claims are written in it too.")
                 if !app.projects.isEmpty {

@@ -53,15 +53,18 @@ On the Mac, change it at any time in the menu beside **Cards**. On the iPhone, i
 
 ## Language
 
-A session is held in one language: English, or Chinese (Mandarin), which is experimental: it works on test recordings and has not yet been tried in enough real conversations, so the language list marks it "experimental". Theseus transcribes in that language and writes its cards, map, notes and recap in it. Their labels are in that language too (a card's kind and verdict, where a point stands on the map, the headings of the recap), so a Chinese session reads in Chinese throughout. The app around it stays in English: menus, toolbars, Settings, the status line and the hints on how to use it.
+A session is held in one language: English, or one of six that are experimental: Chinese (Mandarin), French, German, Japanese, Korean and Spanish. Experimental means it works on test discussions and has not yet been tried in enough real conversations, so the language list marks it "experimental". Theseus transcribes in that language and writes its cards, map, notes and recap in it. Their labels are in that language too (a card's kind and verdict, where a point stands on the map, the headings of the recap), so a Chinese or a French session reads in that language throughout. The app around it stays in English: menus, toolbars, Settings, the status line and the hints on how to use it.
 
 - **Choose it before you start.** Settings has the language of new sessions on both apps. On the Mac, **Session → Language** also sets it for the open session until someone speaks. After that the session keeps its language, also when you continue it later. A [recording you import](#import-a-recording) has its language in the import sheet.
-- **One language at a time.** Theseus doesn't follow a conversation that switches between languages. English terms and names inside Chinese sentences are fine: the recognizer often misspells them, and Theseus works out the term from what is being said when that is clear, and leaves it alone when it isn't.
-- **The first session in a language downloads Apple's speech model for it.**
-- **"Hey Theseus" is English only.** In Chinese, ask by holding the key or button, or by typing.
+- **One language at a time.** Theseus doesn't follow a conversation that switches between languages. English terms and names inside sentences of another language are fine: the recognizer often misspells them, and Theseus works out the term from what is being said when that is clear, and leaves it alone when it isn't.
+- **Each language is heard as its main region speaks it:** Mandarin as in mainland China, French as in France, German as in Germany and Spanish as in Spain. Other accents may be transcribed less well.
+- **The first session in a language downloads Apple's speech model for it** (about 350 MB). The system keeps the models of five languages at a time for Theseus. When you use a sixth, Theseus gives one back (never English's while another can go). If you return to that language it starts as usual when the system still has the files, and downloads again when it doesn't: the Mac says "Starting…" meanwhile, and the iPhone shows a progress bar.
+- **A language your Mac or iPhone can't transcribe isn't listed.** The list comes from Apple's recognizer on that device.
+- **"Hey Theseus" is English only.** In the other languages, ask by holding the key or button, or by typing.
 - **Chinese cards are written in Simplified characters**, and their sources may be in Chinese or English.
-- **In Chinese, lines arrive in longer stretches.** Apple's recognizer hands Chinese over 15 to 20 seconds at a time with little punctuation, so a card can come that much later than in English, and speaker labels are rougher.
-- **Not in Chinese yet:** the notes on numbers that don't add up, and podcast mode's Suggest Edits and Chapters.
+- **Outside English, lines arrive in longer stretches.** Apple's recognizer hands the other six languages over 12 to 20 seconds at a time (Chinese with little punctuation as well), so a card can come that much later than in English, and speaker labels are rougher. The grey text of what is being said still keeps up with the voice.
+- **English only for now:** the notes on numbers that don't add up, and podcast mode's Suggest Edits and Chapters.
+- **French, German, Japanese, Korean and Spanish are the newest and the least tried.** Their cards, map and recap were checked on made-up discussions. Transcribing speech has so far been checked only for Japanese, read by a computer voice.
 
 ## Using the Mac app
 
@@ -112,7 +115,7 @@ Buttons such as **Ep 2 · 14:20** open that session at that line. While you're l
 
 Every quote on a card is checked against the transcript. When nothing is found the card says so, and says when part of a session couldn't be read, which happens when Claude declined a passage or there was no connection. Theseus looks through topics and main points, so it can miss a passing remark. An answer takes about 3 to 7 seconds and costs 1 to 4 cents.
 
-A project can hold sessions in different [languages](#language). During a session, answers are in that session's language; on the project's page, they are in the language you ask in. Quotes stay as they were said. Projects in Chinese are new and have only been checked without real conversations.
+A project can hold sessions in different [languages](#language). During a session, answers are in that session's language; on the project's page, they are in the language you ask in. Quotes stay as they were said. Projects in Chinese are new and have only been checked without real conversations, and in the other experimental languages they have not been tried yet.
 
 When you name a speaker, the people of the project are offered.
 
@@ -142,7 +145,7 @@ What to expect:
 - **If something goes wrong,** the list says what. A lost connection is waited out. A missing key, no credit, a file that was moved or one with no speech stops that import until you press **Try Again** or **Remove**.
 - **Your file is only read.** Theseus doesn't copy, change or upload it. Cancelling moves the unfinished session to the Trash and leaves the recording alone.
 
-It works best with clear speech and up to 4 voices. English is tried on real discussions; Chinese is experimental, and an import in it has only been checked with computer voices. Voices are told apart as Speaker 1, Speaker 2, …, and about one line in seven gets the wrong one. Click a name in the transcript to rename it.
+It works best with clear speech and up to 4 voices. English is tried on real discussions. The other languages are experimental: an import in Chinese has only been checked with computer voices, and in the five newer languages it has not been tried yet. Voices are told apart as Speaker 1, Speaker 2, …, and about one line in seven gets the wrong one. Click a name in the transcript to rename it.
 
 ## Podcast mode
 
@@ -339,6 +342,6 @@ Theseus uses your own Claude API key. Checking a claim on Claude Opus 5.5 is mos
 - **Speaker labels are approximate**, and speech recognition can mishear names and numbers.
 - **A verdict is the model's judgement.** Each card's links come from that card's own web search, but Theseus doesn't check that a page says what the card says. Open the sources for anything that matters.
 - **Projects remember topics, not every word.** A passing remark in an earlier session may not be found.
-- **English, and Chinese (Mandarin), which is experimental.** See [Language](#language) for what differs in Chinese.
+- **English, and six experimental languages.** See [Language](#language) for the list and what differs in them.
 
 The full list is in the [design notes](design.md#known-limitations).

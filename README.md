@@ -58,7 +58,7 @@ The [user guide](docs/user-guide.md#podcast-mode) has the details.
 
 ## Get started
 
-You need your own Claude API key. A session is in English or in Chinese (Mandarin), which is experimental.
+You need your own Claude API key. A session is in English or in one of six experimental languages: Chinese (Mandarin), French, German, Japanese, Korean or Spanish.
 
 - **Mac** (macOS 27, Apple silicon): download the `.dmg` from the [Releases page](https://github.com/supreme-gg-gg/Theseus/releases/latest), or run `make run` to build it with Xcode 27.
 - **iPhone** (iOS 27): it isn't on the App Store. Sideload the `.ipa` from the same page, or build it from `iOS/Theseus.xcodeproj`.
