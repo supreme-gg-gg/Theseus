@@ -6,6 +6,7 @@ import Foundation
 ///
 /// - `theme1`: the first theme in the list. `moment1.2`: opens the second thing said under it.
 /// - `sessions`, `answers`: the project's sessions; the questions asked.
+/// - `evidence`: its checked cards; `evidence2.1` with the first card of the second group open.
 /// - `forget1`, `remember1`: whether the project remembers its newest session.
 /// - `add`, `close`: the Add Sessions sheet, with two ticked; closes it.
 /// - `session1`: opens its newest session. `answer`: opens the first place that session's newest answer points to.
@@ -17,7 +18,7 @@ extension AppModel {
         for step in steps.split(separator: ",") {
             let parts = step.split(separator: "*")
             let name = String(parts[0].prefix { !$0.isNumber }), numbers = parts[0].drop { !$0.isNumber }.split(separator: ".").compactMap { Int($0) }
-            show(name, (numbers.first ?? 1) - 1, (numbers.dropFirst().first ?? 1) - 1, in: p)
+            show(name, (numbers.first ?? 1) - 1, (numbers.dropFirst().first ?? 1) - 1, detailed: numbers.count > 1, in: p)
             log += "\(String(format: "%.2f", Date().timeIntervalSince1970)) \(parts[0])\n"
             try? log.write(to: frames.appendingPathComponent("steps.txt"), atomically: true, encoding: .utf8)
             try? await Task.sleep(for: .seconds(parts.count > 1 ? Double(parts[1]) ?? 5 : 5))
@@ -25,7 +26,7 @@ extension AppModel {
         print("tour took \(Int(Date().timeIntervalSince(start))) s")
     }
 
-    private func show(_ step: String, _ n: Int, _ m: Int, in p: Project) {
+    private func show(_ step: String, _ n: Int, _ m: Int, detailed: Bool, in p: Project) {
         let sessions = sessions(in: p)
         func pages() -> [ThemePage] { ThemePage.all(p, index: p.sync(with: library)) }
         func page(_ place: ProjectPlace) { projectPlaces[p.id] = place; openProject = p.id }
@@ -33,6 +34,9 @@ extension AppModel {
         case "theme": if let t = pages().dropFirst(n).first { page(ProjectPlace(tab: .themes, shown: .theme(t.id))) }
         case "moment": if let s = pages().dropFirst(n).first?.said.dropFirst(m).first { open(s.moment) }
         case "sessions": page(ProjectPlace(tab: .sessions))
+        case "evidence":
+            let c = ProjectEvidence(p, pages: pages(), index: p.sync(with: library)).groups.dropFirst(n).first?.cards.dropFirst(m).first
+            page(ProjectPlace(tab: .evidence, opened: detailed ? Set(c.map { [$0.id] } ?? []) : []))
         case "answers": page(ProjectPlace(tab: .themes, shown: .answers))
         case "forget", "remember": if let s = sessions.dropFirst(n).first { remember(s, in: p, step == "remember") }
         case "add": projectSheet = .addSessions(p, ticked: Set(library.filter { project(of: $0) == nil }.prefix(2).map(\.path)))
