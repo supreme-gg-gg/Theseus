@@ -91,6 +91,9 @@ final class ImportQueue: ObservableObject {
 
     /// Something is being imported or will be, so the app shouldn't quit by itself.
     var hasWork: Bool { runner != nil && !isPaused || !isPaused && items.contains { $0.state == .waiting } }
+    /// Recordings that will go to this project are being imported or are next. Not those that are paused or stopped: they
+    /// may stay so for days.
+    func expects(moreIn project: String) -> Bool { items.contains { $0.state == .waiting && $0.project == project } }
     var isPaused: Bool { items.contains { $0.state == .paused } }
 
     func folder(of item: ImportItem) -> URL? { item.folder.map { root.appendingPathComponent($0, isDirectory: true) } }

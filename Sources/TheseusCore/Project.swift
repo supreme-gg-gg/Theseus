@@ -25,6 +25,14 @@ struct Project: Codable, Identifiable, Hashable {
         return n == 1 ? "1 \(word)" : "\(n) \(word)s"
     }
 
+    /// Whether a session, or one topic of it, is used when earlier sessions are looked up and connected.
+    func remembers(_ session: String, topic: String? = nil) -> Bool { keptOut?.contains(KeptOut(session: session, topic: topic)) != true }
+    mutating func remember(_ session: String, topic: String? = nil, _ on: Bool) {
+        let it = KeptOut(session: session, topic: topic)
+        keptOut = (keptOut ?? []).filter { $0 != it } + (on ? [] : [it])
+        if keptOut?.isEmpty == true { keptOut = nil }
+    }
+
     // MARK: Folders
 
     /// Next to the session library, so `--library` moves both.
@@ -94,6 +102,8 @@ struct Project: Codable, Identifiable, Hashable {
 
     /// Drops a session that was taken out or moved to the Trash.
     func forget(session id: String) {
+        var connections = ProjectConnections(project: self)
+        if connections.forget(id) { connections.save(to: self) }
         var index = index
         guard index.entries.contains(where: { $0.session == id }) else { return }
         index.entries.removeAll { $0.session == id }
@@ -163,6 +173,8 @@ struct ProjectIndex: Codable, Hashable {
         var topics: [Topic]
         /// Stretches that never got onto the map, each with how it starts.
         var unread: [Topic]? = nil
+        /// How long its transcript is, to see that a session was continued.
+        var lines: Int? = nil
         /// When the session's files were last written, to see that an entry is out of date.
         var stamp: Double
     }
@@ -172,7 +184,7 @@ struct ProjectIndex: Codable, Hashable {
     /// Raised when entries hold something new: an older index is then built again.
     var version: Int? = Self.current
 
-    static let current = 2
+    static let current = 3
     static let maxPoints = 10, maxNames = 8, maxUnread = 12
 
     /// Everyone named in the project's sessions, those in most of them first.
@@ -199,7 +211,7 @@ extension ProjectIndex.Entry {
         guard let f = try? SessionFile(dir: dir) else { return nil }
         self.init(session: f.meta.id, folder: dir.lastPathComponent,
                   title: SessionSummary.displayTitle(title: f.meta.title, centralQuestion: f.map.centralQuestion),
-                  date: f.meta.createdAt, people: Self.people(f), topics: Self.topics(f.map), unread: Self.unread(f, dir: dir), stamp: stamp)
+                  date: f.meta.createdAt, people: Self.people(f), topics: Self.topics(f.map), unread: Self.unread(f, dir: dir), lines: f.lines.count, stamp: stamp)
     }
 
     /// The lines that aren't on the map, in stretches short enough to open whole. They are listed by how they start, or
@@ -277,7 +289,7 @@ extension ArgumentMap {
 struct Moment: Codable, Hashable, Identifiable {
     var session: String
     var line: Int
-    /// Talk time up to the line.
+    /// From the start of the session, as its transcript shows beside the line.
     var seconds: Double
     var speaker: String? = nil
     var quote: String
@@ -296,6 +308,11 @@ struct Moment: Codable, Hashable, Identifiable {
            title[r].last?.isNumber == false || title[r.upperBound...].first.map({ !$0.isLetter && !$0.isNumber }) ?? true {
             return l.text(.episodeNumber, String(title[r].filter(\.isNumber)))
         }
+        return day(date, now: now, in: l)
+    }
+
+    /// "Dec 12", or "Dec 12, 2024" for another year.
+    static func day(_ date: Date, now: Date = Date(), in l: SessionLanguage = .english) -> String {
         let sameYear = Calendar.current.isDate(date, equalTo: now, toGranularity: .year)
         return date.formatted(l.dated(sameYear ? .dateTime.month(.abbreviated).day() : .dateTime.month(.abbreviated).day().year()))
     }
