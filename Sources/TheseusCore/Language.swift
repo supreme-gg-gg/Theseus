@@ -23,6 +23,9 @@ struct SessionLanguage: Identifiable, Hashable, Sendable {
     var doubtPhrases = false
     /// "Numbers don't add up" notes, which the code double-checks against number words that sound alike.
     var sumNotes = false
+    /// The words of a claim show whether it is about something that is over (`EarlierCheck.isSettled`), so the card of an
+    /// earlier session can stand in for a check. Without this it is always checked again.
+    var tellsSettled = false
     /// Offered, but not yet tried in enough real conversations: the apps say so where the language is chosen.
     var experimental = false
     /// A stretch the recognizer hands over all at once (`Transcriber.longResult`) is cut at its pauses into
@@ -30,7 +33,7 @@ struct SessionLanguage: Identifiable, Hashable, Sendable {
     var cutsLongResults = true
 
     static let english = SessionLanguage(id: "en", name: "English", recognizer: "en-US", writtenAs: nil,
-                                         wakePhrase: true, doubtPhrases: true, sumNotes: true, cutsLongResults: false)
+                                         wakePhrase: true, doubtPhrases: true, sumNotes: true, tellsSettled: true, cutsLongResults: false)
     static let chinese = SessionLanguage(id: "zh-Hans", name: "Chinese (Mandarin)", recognizer: "zh-CN",
                                          writtenAs: "Simplified Chinese (Mandarin)", experimental: true)
 

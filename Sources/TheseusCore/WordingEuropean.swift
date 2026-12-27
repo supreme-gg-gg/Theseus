@@ -43,6 +43,8 @@ extension SessionText {
         .worthChecking: "Prüfenswert", .notCheckedYet: "Noch nicht geprüft", .checking: "Wird geprüft …",
         .checkedNoAnswer: "Geprüft, keine klare Antwort",
         .check: "Prüfen", .checkNamed: "Prüfen: %@", .showAll: "Alle %d anzeigen", .showFewer: "Weniger anzeigen",
+        .checkedIn: "Geprüft in %@ · %@", .checkedOn: "Geprüft am %@",
+        .checkAgain: "Erneut prüfen", .checkAgainNamed: "Erneut prüfen: %@",
         .toCheck: "%d zu prüfen",
 
         .reasoning: "Argumentation", .doesntFollow: "Folgt nicht daraus", .unstatedAssumption: "Unausgesprochene Annahme",
@@ -136,6 +138,8 @@ extension SessionText {
         .worthChecking: "Vale la pena verificar", .notCheckedYet: "Aún sin verificar", .checking: "Verificando…",
         .checkedNoAnswer: "Verificado, sin respuesta clara",
         .check: "Verificar", .checkNamed: "Verificar: %@", .showAll: "Mostrar todo (%d)", .showFewer: "Mostrar menos",
+        .checkedIn: "Verificado en %@ · %@", .checkedOn: "Verificado el %@",
+        .checkAgain: "Verificar de nuevo", .checkAgainNamed: "Verificar de nuevo: %@",
         .toCheck: "%d por verificar",
 
         .reasoning: "Razonamiento", .doesntFollow: "No se sigue", .unstatedAssumption: "Supuesto implícito",
@@ -227,6 +231,8 @@ extension SessionText {
         .worthChecking: "À vérifier", .notCheckedYet: "Pas encore vérifié", .checking: "Vérification…",
         .checkedNoAnswer: "Vérifié, pas de réponse claire",
         .check: "Vérifier", .checkNamed: "Vérifier\u{00A0}: %@", .showAll: "Tout afficher (%d)", .showFewer: "Afficher moins",
+        .checkedIn: "Vérifié dans %@ · %@", .checkedOn: "Vérifié le %@",
+        .checkAgain: "Revérifier", .checkAgainNamed: "Revérifier\u{00A0}: %@",
         .toCheck: "%d à vérifier",
 
         .reasoning: "Raisonnement", .doesntFollow: "La conclusion ne suit pas", .unstatedAssumption: "Hypothèse implicite",

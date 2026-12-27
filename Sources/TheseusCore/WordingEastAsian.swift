@@ -40,6 +40,8 @@ extension SessionText {
         .worthChecking: "確認する価値あり", .notCheckedYet: "未確認", .checking: "確認中…",
         .checkedNoAnswer: "確認済み、明確な答えなし",
         .check: "確認", .checkNamed: "確認：%@", .showAll: "%d 件すべて表示", .showFewer: "表示を減らす", .toCheck: "未確認 %d 件",
+        .checkedIn: "%@で確認済み · %@", .checkedOn: "%@に確認済み",
+        .checkAgain: "再確認", .checkAgainNamed: "再確認：%@",
 
         .reasoning: "推論", .doesntFollow: "結論が導けない", .unstatedAssumption: "暗黙の前提",
         .conflictsWithEarlier: "前の発言と矛盾", .numbersDontAddUp: "数字が合わない",
@@ -126,6 +128,8 @@ extension SessionText {
         .worthChecking: "확인해 볼 만함", .notCheckedYet: "아직 확인 안 함", .checking: "확인 중…",
         .checkedNoAnswer: "확인했으나 명확한 답 없음",
         .check: "확인", .checkNamed: "확인: %@", .showAll: "%d개 모두 보기", .showFewer: "접기", .toCheck: "확인할 것 %d개",
+        .checkedIn: "%@에서 확인함 · %@", .checkedOn: "%@에 확인함",
+        .checkAgain: "다시 확인", .checkAgainNamed: "다시 확인: %@",
 
         .reasoning: "추론", .doesntFollow: "결론이 따라오지 않음", .unstatedAssumption: "숨은 전제",
         .conflictsWithEarlier: "앞선 말과 모순", .numbersDontAddUp: "숫자가 맞지 않음",

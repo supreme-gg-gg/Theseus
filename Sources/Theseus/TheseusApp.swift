@@ -166,6 +166,8 @@ final class AppModel: ObservableObject {
     let mapZoom = PassthroughSubject<MapZoom, Never>()
     /// For recordings (ProjectTour.swift): the topic to click on the map, by its place among those also discussed elsewhere.
     let mapTopic = PassthroughSubject<Int, Never>()
+    /// Test launches: a step of `showProject` for a view that keeps its own state.
+    let tourStep = PassthroughSubject<(name: String, n: Int), Never>()
     @Published private(set) var replayingTranscript = false
     /// Sessions that were ended or left: running calls land, then the map gets its final pass.
     @Published private var finishing: [Session] = []
