@@ -7,7 +7,7 @@
 
 Good conversations lose the thread. Someone cites a number nobody can check, and an hour later no one remembers how you got here.
 
-Theseus listens along on your Mac or iPhone. It brings up short cards with sources when a claim is worth checking, and keeps track of the topics you've covered. On the Mac, it also draws a live map of the argument. If you want something answered, just say "Hey Theseus". And if you're recording a podcast, the Mac app can record and export the episode too.
+Theseus listens along on your Mac or iPhone. It brings up short cards with sources when a claim is worth checking, and keeps track of the topics you've covered. On the Mac, it also draws a live map of the argument. If you want something answered, just say "Hey Theseus". And if you run a podcast, the Mac app remembers what earlier episodes said, and can record and export the next one.
 
 **On the Mac:** evidence cards on the left, the live argument map on the right.
 
@@ -17,7 +17,7 @@ Theseus listens along on your Mac or iPhone. It brings up short cards with sourc
 
 **On the iPhone:** home, a live chat, and a saved chat's recap, map and cards.
 
-![Theseus on the iPhone](docs/images/iphone.png)
+![Theseus on the iPhone: home, a live chat with cards, and a saved chat's recap, map and cards](docs/images/iphone.png)
 
 ## What it does
 
@@ -25,8 +25,10 @@ Theseus listens along on your Mac or iPhone. It brings up short cards with sourc
 - **The argument map** shows the topics, each side's points, and what is agreed, contested or still open.
 - **Reasoning notes** point out a step in an argument that doesn't follow, such as a false choice or a contradiction.
 - **Ask** anything by saying "Hey Theseus", holding a key or button while you speak, or typing.
-- **Projects** (Mac) group sessions, such as a podcast's episodes, and collect the themes they come back to. Ask what was said in any of them and jump to the moment.
-- **Import a recording** you already have (Mac only): drop an audio file on the window and get its transcript, map and a list of claims to check, in a fraction of its length.
+- **[Projects](#projects)** (Mac) group sessions, such as a podcast's episodes, and collect the themes they come back to.
+- **[Import a recording](docs/user-guide.md#import-a-recording)** you already have (Mac): drop an audio file on the window and get its transcript, map and a list of claims to check, in a fraction of its length.
+- **[Podcast mode](#podcast-mode)** (Mac) records a session and turns it into an episode you can upload.
+- **[Seven languages](docs/user-guide.md#language):** English, and six that are experimental.
 - **Every session is saved** with a one-screen recap, and AirDrop moves it between your Mac and iPhone.
 
 ## Modes
@@ -40,6 +42,21 @@ You choose how much Theseus does on its own. The map runs on every level, and yo
 | **Balanced** (default) | Checks up to 3 claims in any 10 minutes and lists the rest. |
 | **Eager** (Mac only) | Checks nearly every claim and adds reasoning notes. |
 
+## Projects
+
+A project keeps sessions that belong together, such as a podcast's episodes or a group that meets every month. It is Mac only.
+
+- **Themes** are the subjects two or more sessions came back to. Each shows where it stands, who said what, what was left open, and the evidence checked so far.
+- **Every quote has a button** that opens the session at that moment.
+- **Ask about earlier sessions**, on the project's page or while you talk: "Hey Theseus, what did we say about rent caps in episode 2?"
+- **Before the next session**, add the questions earlier ones left open to its outline.
+
+![A project's page: its themes, a quote opened at its moment, the checked evidence, and questions asked about earlier episodes](docs/images/projects-demo.gif)
+
+*A made-up podcast: its themes, a quote opened at its moment, the evidence checked in earlier episodes, and questions asked about them.*
+
+The [user guide](docs/user-guide.md#projects) has the details, and shows what a project adds to the map, the recap and a live session.
+
 ## Podcast mode
 
 Podcast mode records a session on the Mac and turns it into an episode you can upload. It is off until you turn it on in Settings.
@@ -47,6 +64,7 @@ Podcast mode records a session on the Mac and turns it into an episode you can u
 - Press **Record** to start a session. Theseus listens as usual and saves the audio on your Mac, alongside the session's cards and map.
 - After the session, **Export Episode…** lets you listen back, trim the start and end, and save an M4A file at the loudness podcast apps expect.
 - **Suggest Edits** finds false starts. You can read each one in its sentence, hear it with and without the cut, and then cut it or leave it in.
+- **Chapters** come from the session's map, as a list of times and titles to paste into the episode's description.
 - The audio never leaves your Mac. Suggest Edits sends only a transcript to Claude.
 - The original recording is never changed.
 
@@ -76,7 +94,7 @@ More on [privacy](docs/user-guide.md#privacy), [cost](docs/user-guide.md#cost) a
 ## Learn more
 
 - [User guide](docs/user-guide.md): set up and use both apps.
-- [Release notes for v1.0](docs/release-v1.0.md)
+- [What's new in v1.2](docs/release-v1.2.md)
 - [How it works](docs/architecture.md), with diagrams, and the [design notes](docs/design.md).
 - [DEVELOPER.md](DEVELOPER.md): build, test and change the code. Coding agents start with [AGENTS.md](AGENTS.md).
 

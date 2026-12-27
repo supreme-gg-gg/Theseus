@@ -74,19 +74,28 @@ App launch flags (after `open "$(tools/build-label.sh path)" --args`):
   ```bash
   "$(tools/build-label.sh path)/Contents/MacOS/Theseus" --env-file "$PWD/.env" --library /tmp/import-lib --record-frames /tmp/frames --input-file talk.wav --import-steps "drop:a.m4a|b.mp3|c.m4a,until:read,import,until:lines,listen:on,until:paused,wait:5,listen:off,until:working,offline:on,until:waiting,offline:off,until:working,close-window,wait:5,dock,until:map,quit"
   ```
-- `--playback <run folder>` shows a saved run as if it were happening: its lines, cards and map edits arrive at their recorded times, and the "Discussing now" outline follows the talk (`--playback-speed N`, default 2). There are no API calls and no microphone. Use it with `--record-frames` for the README GIF, which is ten minutes of talk at 24 times its speed. Frames are saved opaque and the GIF uses no transparency, so it shows the same in every viewer; 64 colours and no dithering keep it under 5 MB:
+- `--playback <run folder>` shows a saved run as if it were happening: its lines, cards and map edits arrive at their recorded times, and the "Discussing now" outline follows the talk (`--playback-speed N`, default 2). There are no API calls and no microphone. Use it with `--record-frames` for the README GIF, which is ten minutes of talk at 24 times its speed. Frames are saved opaque and the GIF uses no transparency, so it shows the same in every viewer; 128 colours keep the reds and greens apart, and no dithering keeps it near 5 MB. Every demo in the README and the user guide is in dark mode, so film with `--appearance dark`:
 
   ```bash
   open -n "$(tools/build-label.sh path)" --args --library /tmp/demo-lib --playback "$PWD/runs/<run>" --playback-speed 12 --appearance dark --record-frames /tmp/frames
-  ffmpeg -framerate 4 -start_number 4 -t 24 -i /tmp/frames/f%05d.png -vf "format=rgb24,scale=960:-1:flags=lanczos,split[a][b];[a]palettegen=max_colors=64:reserve_transparent=0:stats_mode=full[p];[b][p]paletteuse=dither=none:diff_mode=rectangle" -gifflags -offsetting-transdiff docs/images/mac-demo.gif
+  ffmpeg -framerate 4 -start_number 4 -t 24 -i /tmp/frames/f%05d.png -vf "format=rgb24,scale=900:-1:flags=lanczos,split[a][b];[a]palettegen=max_colors=128:reserve_transparent=0:stats_mode=full[p];[b][p]paletteuse=dither=none:diff_mode=rectangle" -gifflags -offsetting-transdiff docs/images/mac-demo.gif
   ```
 
-  `docs/images/podcast-mode-demo.gif` shows the Export Episode sheet on the made-up interview that `tools/make-edit-test.sh` makes (as `audio/take-01.caf` in a session folder with a `meta.json`), worked with `--export-steps` and filmed with `--film-sheet 5`. The steps are a minute of real time and one Suggest Edits call (4 cents). `tools/film-gif.py` then leaves out or speeds up the parts with little to read: the search (7.5 times), the two listens (about 2.5) and the play across the cut (1.7). Take the times of the parts from the names of the pictures. It keeps only what changed in each frame, which is why 30 seconds fit in 1.9 MB.
+  `docs/images/podcast-mode-demo.gif` shows the Export Episode sheet on the made-up interview that `tools/make-edit-test.sh` makes (as `audio/take-01.caf` in a session folder with a `meta.json`), worked with `--export-steps` and filmed with `--film-sheet 5`. The steps are a minute of real time and one Suggest Edits call (4 cents). `tools/film-gif.py` then leaves out or speeds up the parts with little to read: the search (7.5 times), the two listens (about 2.5) and the play across the cut (1.7). Take the times of the parts from the names of the pictures. It keeps only what changed in each frame, which is why 32 seconds fit in 2.5 MB.
 
   ```bash
-  open -g -n "$(tools/build-label.sh path)" --args --library /tmp/demo-lib --open "/tmp/demo-lib/<session>" --show export --appearance light -podcastMode YES --env-file "$PWD/.env" --record-frames /tmp/film --film-sheet 5 --export-steps "mute,wait:2,suggest,wait:2.5,focus:4,wait:2.5,original:4,ended,wait:0.8,with-cut:4,ended,wait:1,step-end:-1,wait:1.8,step-end:1,wait:1.5,cut:4,wait:2.5,press:play,wait:5.5,press:play,wait:1,save:/tmp/bike-lanes.m4a,wait:2.5"
-  tools/film-gif.py /tmp/film/sheet docs/images/podcast-mode-demo.gif 3.6-5.2 5.2-17.7:7.5 17.7-22.4:1.1 22.4-33.5:2.7 33.5-34.2 34.2-40.3:2.5 40.3-47 47-53:1.7 53-57.4
+  open -g -n "$(tools/build-label.sh path)" --args --library /tmp/demo-lib --open "/tmp/demo-lib/<session>" --show export --appearance dark -podcastMode YES --env-file "$PWD/.env" --record-frames /tmp/film --film-sheet 5 --export-steps "mute,wait:2,suggest,wait:2.5,focus:4,wait:2.5,original:4,ended,wait:0.8,with-cut:4,ended,wait:1,step-end:-1,wait:1.8,step-end:1,wait:1.5,cut:4,wait:2.5,press:play,wait:5.5,press:play,wait:1,save:/tmp/bike-lanes.m4a,wait:2.5"
+  tools/film-gif.py --colors 160 /tmp/film/sheet docs/images/podcast-mode-demo.gif 3.4-5 5-19:7.5 19-24:1.1 24-34.5:2.7 34.5-35.3 35.3-41.5:2.5 41.5-48.3 48.3-54:1.7 54-61
   ```
+
+  The two projects demos are tours of a made-up library, with no calls. `steps.txt` beside the frames says when each step began, which is what the captions are timed by:
+
+  ```bash
+  "$(tools/build-label.sh path)/Contents/MacOS/Theseus" --library /tmp/demo-lib --record-frames /tmp/frames --appearance dark --film-sheet 4 -showTranscript YES --show "project:theme1*5,moment1.1*4,theme4*5,evidence1.1*5,answers*6"      # projects-demo.gif
+  "$(tools/build-label.sh path)/Contents/MacOS/Theseus" --library /tmp/demo-lib --record-frames /tmp/frames --appearance dark --film-sheet 4 -showTranscript NO --show "project:new*3.5,open2*3,session1*4,claim1*5,session2*3,topic1*5,recap3*6"      # projects-session-demo.gif
+  ```
+
+  `docs/images/import-demo.gif` is `--import-steps` on the same library with an audio file read by `tools/read-aloud.sh`: `drop-on`, `title`, `import`, `list`, `until:ready:1` and `open:1`. It makes real calls (about 10 cents with the comparison to the project). `docs/images/iphone-demo.gif` and `iphone.png` come from `tools/ios-sim.sh samples/sample-discussion.txt` in a Simulator set to dark (`xcrun simctl ui <device> appearance dark`), recorded with `xcrun simctl io <device> recordVideo` (about 25 cents).
 
 **Live audio test.** With [BlackHole](https://github.com/ExistentialAudio/BlackHole) installed, audio played into it reaches the app's real microphone path, with no speakers or room noise. On-device recognition holds up at 1.5x speed but garbles words at 2x.
 
@@ -326,6 +335,7 @@ The map and card design is in [docs/design.md](docs/design.md).
 | `Outline.swift` | The topics taken from the outline before anyone has spoken. |
 | `Models.swift` | Data types, what each card level checks, map limits. |
 | `ModelProvider.swift` | Model choice, engine settings, the Mac and short-chat profiles (`EngineProfile`), pricing, `.env` loading. |
+| `CallLog.swift` | One line per model call in `calls.jsonl`: step, tokens, time, cost and outcome. |
 | `ClaudeClient.swift` | Claude HTTP client: search, cards, JSON output, caching, retries, credentials. |
 | `Transcriber.swift` | Mic and audio files through SpeechAnalyzer, one recognizer per mic channel, utterance and sentence splitting, audio replay. |
 | `Recording.swift` | A finished audio file to lines: words and voices side by side, a new line wherever the voice changes. |
@@ -337,6 +347,7 @@ The map and card design is in [docs/design.md](docs/design.md).
 | `Speakers.swift` | On-device speaker labels for a shared mic (FluidAudio Sortformer). |
 | `CLI.swift`, `MapScore.swift` | `replay`, `transcribe`, `episode`, `suggest-edits`, `chapters` and `score` commands. |
 | `Recap.swift` | Session list entries and the recap. |
+| `ModelSetup.swift` | Downloads the speech and speaker-label models, with progress. |
 | `SessionFile.swift` | The `.theseus` file that moves a session between devices: format, export, and saving a received one. |
 | `Shared.swift` | Keychain, `.env`-style replay text parsing and small helpers. |
 | `LibraryView.swift` | Session sidebar and recap sheet. |
@@ -348,7 +359,7 @@ The map and card design is in [docs/design.md](docs/design.md).
 | `AlsoIn.swift` | Which topics of a session's map other sessions of its project discuss too. |
 | `EarlierChecks.swift` | Help from earlier sessions while people talk: when a claim a card settled needs no new check, and the questions left open. No model calls. |
 | `RecapConnections.swift` | What a session came back to, for its recap, and which kinds of connection people see. |
-| `ProjectModel.swift`, `ProjectView.swift`, `ProjectThemesView.swift` | Mac: projects in the app's state, the project page, its themes, its sheets and menus, and the moment buttons. |
+| `ProjectModel.swift`, `ProjectView.swift`, `ProjectThemesView.swift`, `RecapConnectionsBox.swift` | Mac: projects in the app's state, the project page, its themes, the recap's connections, its sheets and menus, and the moment buttons. |
 | `ProjectCommands.swift` | The `project` command. |
 | `ArgumentMapView.swift` (Mac), `SharedUI/MapCanvas.swift` | The map panel and node inspector; the tree layout, collapse rules and pan/zoom canvas shared with the phone. |
 | `SharedUI/ReasoningViews.swift` | The reasoning note and its map badge, and the merged card and note column, for both apps. |
@@ -357,6 +368,7 @@ The map and card design is in [docs/design.md](docs/design.md).
 | `BuildInfo.swift` | The branch, commit and build date in the About window. |
 | `TestLaunch.swift` | How the app behaves when a script runs it (`--record-frames`). |
 | `EpisodeRecorder.swift`, `MicrophoneTap.swift` | Podcast mode: saves the microphone to the session's `audio/` folder, apart from `Transcriber`. It reads the device through Core Audio, because a second `AVAudioEngine` beside the transcriber's keeps being stopped. |
+| `EpisodeAudio.swift` | Where a session's takes are kept. |
 | `EpisodeSource.swift`, `EpisodeLoudness.swift` | Joins the takes, steps over the stretches that are cut, evens out the loudness of what is left (−16 LUFS, as podcast apps expect) and writes the M4A. |
 | `EpisodeEdits.swift` | Suggest Edits: the prompt and schema (`EditFinder`), the rules that check each answer against the transcript (`EditRules`), where a cut's edges go (`EpisodeQuiet`), and the file that keeps suggestions with the session. **Tunables are at the top of `EditRules` and `EpisodeQuiet`.** |
 | `EpisodeEditor.swift`, `EpisodeExportView.swift` | The Export Episode sheet: playback, trimming, suggested edits, saving. |
