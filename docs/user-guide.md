@@ -24,6 +24,8 @@ You need macOS 27 on Apple silicon and a Claude API key.
 3. **Press Listen.** macOS asks for Microphone access the first time. Speech-to-text runs on your Mac, and the first run downloads Apple's speech model for the session's [language](#language).
 4. **Optionally paste an outline** with the **Outline** button. It sets the central question and makes the off-track judgement sharper. Each line at the left edge becomes a topic to discuss, up to 8; from a line over 80 characters only its question is used, and a long note without one is left to Claude to read.
 
+To see which version you have, open **Theseus → About Theseus**.
+
 To try it without talking, turn on **Show developer tools** in Settings, then open **Developer → Replay Transcript File…** and pick `samples/sample-discussion.txt` from this repository.
 
 ## Set up the iPhone app
@@ -35,6 +37,8 @@ You need an iPhone on iOS 27 and a Claude API key. The app isn't on the App Stor
    - **Build it** on a Mac with Xcode 27. Open `iOS/Theseus.xcodeproj`, pick your team under **Signing & Capabilities**, choose your iPhone and press Run. Later installs need only `make ios-device` with the phone on a cable. The first time, turn on **Developer Mode** on the phone (Settings → Privacy & Security).
 2. **Add your API key.** Open **Settings** in the app, paste your key and tap **Save and Test**. It stays in the phone's Keychain.
 3. **Tap Listen.** The first time, the app downloads Apple's speech model and the speaker-label model (a progress bar shows), and iOS asks for the microphone.
+
+To see which version you have, scroll to the bottom of **Settings**.
 
 Keep the phone unlocked during a chat. With the screen locked it keeps transcribing, but cards and the map wait until you unlock it. If you switch to another app, cards arrive as notifications.
 

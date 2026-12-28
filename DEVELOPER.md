@@ -32,14 +32,27 @@ For a copy to keep in Applications, sign it with an Apple Development certificat
 
 ```bash
 security find-identity -v -p codesigning                       # prints the certificate's name
-SIGN_IDENTITY="<that name>" make dmg VERSION=<version>         # then move build/release/Theseus.app to Applications
+SIGN_IDENTITY="<that name>" make dmg                             # then move build/release/Theseus.app to Applications
 ```
 
 An ad hoc signature is different for every build, so macOS sees each update as a new app and asks for its permissions again. With a certificate the identity stays the same, so an update keeps them. **Don't share this app or its DMG:** the signature contains the certificate's name, which can include your name or email address. To share, use `make dmg` without `SIGN_IDENTITY`, or the Release workflow ([docs/releasing.md](docs/releasing.md)). For the iPhone, see "How long it opens" below.
 
+### Versions
+
+The version in both apps comes from the release tags. Nobody edits a number: `tools/build-label.sh` writes it into the app on every build, by `make`, the Release workflow or Xcode's Run on the iPhone app. It shows in **Theseus → About** on the Mac and at the bottom of **Settings** on the iPhone, with the number of commits in brackets.
+
+| Version | The code it was built from |
+|---|---|
+| `1.2.0` | Exactly the release v1.2.0 |
+| `1.2.0+dev.3` | 3 commits after that release |
+| `1.2.0+dev` | That release, with uncommitted changes |
+| `0.0.0+dev` | Unknown: a download without git, or a shallow clone |
+
+The build fetches release tags it doesn't have yet, so a release made on GitHub counts right away. Offline it uses the tags it has, and can then name an older release. `0.0.0` in `Resources/Info.plist` and the Xcode project is only a placeholder: leave it.
+
 ### Telling copies apart
 
-A build from a clean `main` is called "Theseus". Any other build carries its branch in the file name and in Finder, Spotlight, the Dock and the menu bar, such as `build/Theseus (review-edits).app`; on a detached HEAD it carries the commit, and changed files on `main` make it "Theseus (main)". **Theseus → About** shows the branch, commit, build date and whether there were uncommitted changes. `tools/build-label.sh` does the naming (`tools/build-label.sh path` prints where `make app` puts the app). Releases (`make dmg` and the Release workflow) are always plain "Theseus". All Mac builds share one bundle identifier, so they share sessions, settings, the saved key and the microphone permission. iPhone builds made with `make` carry the same details in their `Info.plist`, and the number of commits as the build number; the app's name stays "Theseus".
+A build from a clean `main` is called "Theseus". Any other build carries its branch in the file name and in Finder, Spotlight, the Dock and the menu bar, such as `build/Theseus (review-edits).app`; on a detached HEAD it carries the commit, and changed files on `main` make it "Theseus (main)". **Theseus → About** shows the branch, commit, build date and whether there were uncommitted changes. `tools/build-label.sh` does the naming (`tools/build-label.sh path` prints where `make app` puts the app). Releases (`make dmg` and the Release workflow) are always plain "Theseus". All Mac builds share one bundle identifier, so they share sessions, settings, the saved key and the microphone permission. iPhone builds carry the same details in their `Info.plist`; the app's name stays "Theseus".
 
 `make apps` lists every copy with its branch, commit, build date and size, and changes nothing. A copy is stale when its branch is merged into `origin/main` or gone, or a newer build of the same branch exists, so run `git fetch` first.
 

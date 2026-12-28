@@ -83,13 +83,14 @@ jobs:
           NOTARY_KEY_P8: ${{ secrets.NOTARY_KEY_P8 }}
           NOTARY_KEY_ID: ${{ secrets.NOTARY_KEY_ID }}
           NOTARY_ISSUER: ${{ secrets.NOTARY_ISSUER }}
-          BUILD_NUMBER: ${{ github.run_number }}
         run: |
           if [ -n "$SIGN_IDENTITY" ] && [ -n "$NOTARY_KEY_P8" ]; then
             export NOTARY_KEY_PATH="$RUNNER_TEMP/notary.p8"
             echo "$NOTARY_KEY_P8" | base64 --decode > "$NOTARY_KEY_PATH"
           fi
           tools/package-mac.sh "${VERSION#v}"
+          SHOWN=$(plutil -extract CFBundleShortVersionString raw build/release/Theseus.app/Contents/Info.plist)
+          [ "$SHOWN" = "${VERSION#v}" ] || { echo "The Mac app says $SHOWN, not ${VERSION#v}"; exit 1; }
           if [ -n "$SIGN_IDENTITY" ] && [ -n "$NOTARY_KEY_P8" ]; then echo notarized; else echo unsigned; fi > dist/mac-signing.txt
 
       - uses: actions/upload-artifact@v4
@@ -104,14 +105,18 @@ jobs:
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0      # the build number is the number of commits
 
       - name: Build for iPhone without signing
         run: |
           xcodebuild -project iOS/Theseus.xcodeproj -scheme Theseus -configuration Release \
             -destination 'generic/platform=iOS' -derivedDataPath build/ios-release \
-            MARKETING_VERSION="${VERSION#v}" CURRENT_PROJECT_VERSION="${{ github.run_number }}" \
+            THESEUS_VERSION="${VERSION#v}" \
             CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" \
             build -quiet
+          SHOWN=$(plutil -extract CFBundleShortVersionString raw build/ios-release/Build/Products/Release-iphoneos/Theseus.app/Info.plist)
+          [ "$SHOWN" = "${VERSION#v}" ] || { echo "The iPhone app says $SHOWN, not ${VERSION#v}"; exit 1; }
 
       - name: Pack the IPA
         run: |

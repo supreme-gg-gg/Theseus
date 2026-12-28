@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// API key (paste, test, save to the Keychain, remove), card frequency, and the last chat's cost.
+/// API key (paste, test, save to the Keychain, remove), card frequency, the last chat's cost, and the app's version.
 struct SettingsView: View {
     @EnvironmentObject var app: PhoneModel
     @Environment(\.dismiss) private var dismiss
@@ -82,12 +82,22 @@ struct SettingsView: View {
                 } footer: {
                     Text("The language a new chat is spoken in. It is transcribed on this iPhone, and the cards and topics are written in it. A chat is in one language and keeps the one it started in. The speech model for a language downloads the first time. Experimental languages haven’t been tried in real conversations yet.")
                 }
+
+                Section("About") {
+                    LabeledContent("Version", value: Self.version).textSelection(.enabled)
+                }
             }
             .navigationTitle("Settings")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
         }
     }
+
+    /// The release this copy is, such as "1.2.0 (42)", as `tools/build-label.sh` wrote it into Info.plist.
+    private static let version: String = {
+        let info = Bundle.main.infoDictionary ?? [:]
+        return "\(info["CFBundleShortVersionString"] ?? "?") (\(info["CFBundleVersion"] ?? "?"))"
+    }()
 
     private var keySource: String {
         ProcessInfo.processInfo.environment["ANTHROPIC_API_KEY"]?.isEmpty == false ? "From the environment" : "Saved in Keychain"
