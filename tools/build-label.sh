@@ -64,7 +64,7 @@ version() {
   if [ -z "$COMMIT" ]; then echo "0.0.0+dev"; return; fi
   tag=$(tag_at HEAD)
   if [ -z "$tag" ]; then
-    refresh_tags
+    refresh_tags 2>/dev/null      # and no word from bash when the 5 seconds are up
     tag=$(git describe --tags --abbrev=0 --match 'v[0-9]*' 2>/dev/null || true)
     if [ -z "$tag" ]; then echo "0.0.0+dev"; return; fi
     tag=$(tag_at "$tag^{commit}")
