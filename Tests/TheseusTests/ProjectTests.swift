@@ -45,21 +45,38 @@ final class ProjectTests: XCTestCase {
                            lines: said, cards: [], map: map, usage: [:], mapEdits: "")
     }
 
-    private func project(_ name: String = "Night Shift", podcast: Bool = true) throws -> Project {
-        try XCTUnwrap(Project.create(name: name, podcast: podcast))
+    private func project(_ name: String = "Night Shift") throws -> Project {
+        try XCTUnwrap(Project.create(name: name))
     }
     private func meta(_ dir: URL) -> SessionMeta? { Files.readJSON(dir.appendingPathComponent("meta.json"), as: SessionMeta.self) }
 
     // MARK: The project itself
 
     func testAProjectIsAFolderNextToTheSessions() throws {
-        let b = try project("Zebra"), a = try project(" friends ", podcast: false)
+        let a = try project(" friends ")
+        _ = try project("Zebra")
         XCTAssertEqual(Project.all().map(\.name), ["friends", "Zebra"])
         XCTAssertEqual(Project.find(a.id), Project.all().first)
         XCTAssertEqual(a.dir.deletingLastPathComponent().lastPathComponent, "Projects")
-        XCTAssertEqual([a.sessionsTitle, a.count(1), b.count(9)], ["Conversations", "1 conversation", "9 episodes"])
         XCTAssertTrue(SessionSummary.all(in: library).isEmpty, "projects aren't sessions")
+        XCTAssertEqual([Project.count(1), Project.count(9)], ["1 session", "9 sessions"])
         for bad in ["", "..", "../x", ".hidden", "a/b"] { XCTAssertNil(Project.find(bad)) }
+    }
+
+    /// Version 1.2 also saved whether a project was a podcast.
+    func testAProjectSavedByVersion1_2StillOpens() throws {
+        for (id, podcast) in [("a", true), ("b", false)] {
+            let dir = Project.root.appendingPathComponent(id)
+            try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+            let saved = """
+            {"createdAt": "2026-12-19T20:15:00Z", "id": "\(id)", "keptOut": [{"session": "one"}], "name": "Night Shift", "podcast": \(podcast)}
+            """
+            try Data(saved.utf8).write(to: dir.appendingPathComponent("project.json"))
+            let p = try XCTUnwrap(Project.find(id))
+            XCTAssertEqual(p.name, "Night Shift")
+            XCTAssertFalse(p.remembers("one"))
+        }
+        XCTAssertEqual(Project.all().count, 2)
     }
 
     func testTheIndexHoldsTheTopicsAndTheirPoints() throws {

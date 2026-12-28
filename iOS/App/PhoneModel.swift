@@ -50,6 +50,8 @@ final class PhoneModel: ObservableObject {
     /// First-run download of the speech and speaker models: (fraction, what) while running.
     @Published private(set) var setupProgress: (fraction: Double, what: String)?
     @Published private(set) var setupError: String?
+    /// The language chosen under Listen for the next new chat; nil is the default in Settings. That chat uses it up.
+    @Published var nextLanguage: SessionLanguage?
     /// The languages whose speech model is known to be installed.
     private var modelsReady: Set<String> = []
     private var seenCards: Set<String> = []
@@ -80,7 +82,7 @@ final class PhoneModel: ObservableObject {
             .store(in: &cancellables)
         refreshLibrary()
         refreshKey()
-        // Settings lists the languages the recognizer on this iPhone supports.
+        // The language pickers list the languages the recognizer on this iPhone supports.
         Task { await LanguageChoices.shared.load() }
         // Debug builds: `-replay <file>` starts a chat that plays a transcript in (the Simulator has no speech recognition).
         #if DEBUG
@@ -216,9 +218,9 @@ final class PhoneModel: ObservableObject {
             }
             return
         }
-        // A new chat is in the language chosen in Settings; a continued one keeps its own.
+        // A new chat is in the language shown under Listen; a continued one keeps its own.
         let language = dir.map { SessionLanguage.saved(Files.readJSON($0.appendingPathComponent("meta.json"), as: SessionMeta.self)?.language) }
-            ?? .preferred
+            ?? nextLanguage ?? .preferred
         // First chat (in this language): download the speech (and speaker-label) models with progress, before listening.
         if replayFile == nil, !modelsReady.contains(language.id) {
             guard setupProgress == nil else { return }
@@ -235,6 +237,7 @@ final class PhoneModel: ObservableObject {
             Session.abandonOpen(at: dir, except: saved)   // the recap under the live screen is reopened at the end
         } else {
             session = Session.create(language: language)
+            nextLanguage = nil
         }
         transcriber.language = session.language
         session.setProactivity(cardFrequency.proactivity)

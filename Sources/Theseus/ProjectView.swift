@@ -12,6 +12,8 @@ struct ProjectPage: View {
     @AppStorage(PodcastMode.key) private var podcastMode = false
     @State private var index = ProjectIndex()
     @State private var pages: [ThemePage] = []
+    /// The themes were read. Before that the page would open on the wrong part, and forget how far down the right one was.
+    @State private var loaded = false
     /// Read only when its tab is opened: it takes every session's file.
     @State private var evidence: ProjectEvidence?
     /// Sessions that aren't connected to the others yet.
@@ -31,19 +33,7 @@ struct ProjectPage: View {
         VStack(spacing: 0) {
             header.padding(Space.large)
             Divider()
-            switch tab {
-            case .themes:
-                ProjectThemes(project: project, pages: pages, answers: answered, waiting: writing, shown: place.shown) { askField } answerList: { answerList }
-            case .sessions:
-                ScrollView { sessionList.padding(Space.large) }
-                if pages.isEmpty, !sessions.isEmpty {   // the way to ask while there are no themes to go to
-                    Divider()
-                    askField.padding(Space.medium).frame(maxWidth: 760)
-                }
-            case .evidence:
-                ScrollView { if let evidence { EvidenceList(evidence: evidence, project: project, opened: place.opened).padding(Space.large) } }
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-            }
+            if loaded { part } else { Spacer(minLength: 0) }
         }
         .onChange(of: tab, initial: true) { readEvidence() }
         .navigationTitle(project.name)
@@ -62,10 +52,31 @@ struct ProjectPage: View {
         } message: { Text("You can ask the question again. That is a new call to Claude.") }
     }
 
+    @ViewBuilder private var part: some View {
+        switch tab {
+        case .themes:
+            ProjectThemes(project: project, pages: pages, answers: answered, waiting: writing, place: place, scroll: app.scroll(of: project)) { askField } answerList: { answerList }
+        case .sessions:
+            KeptScroll(tab, in: app.scroll(of: project)) { sessionList.padding(Space.large) }
+            if pages.isEmpty, !sessions.isEmpty {   // the way to ask while there are no themes to go to
+                Divider()
+                askField.padding(Space.medium).frame(maxWidth: 760)
+            }
+        case .evidence:
+            Group {   // no scroll view until there is something to scroll back down to
+                if let evidence {
+                    KeptScroll(tab, in: app.scroll(of: project)) { EvidenceList(evidence: evidence, project: project, opened: place.opened).padding(Space.large) }
+                }
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+        }
+    }
+
     private func reload() {
         index = project.sync(with: app.library)
         waiting = project.waiting(index, ProjectConnections(project: project)).count
         pages = ThemePage.all(project, index: index)
+        loaded = true
         evidence = nil
         readEvidence()
     }
@@ -90,7 +101,7 @@ struct ProjectPage: View {
                 .help("Put sessions you already have in this project")
             Picker("Show", selection: Binding(get: { tab }, set: { place.wrappedValue.tab = $0 })) {
                 Text("Themes").tag(ProjectPlace.Tab.themes)
-                Text(project.sessionsTitle).tag(ProjectPlace.Tab.sessions)
+                Text("Sessions").tag(ProjectPlace.Tab.sessions)
                 Text("Evidence").tag(ProjectPlace.Tab.evidence)
             }
             .pickerStyle(.segmented)
@@ -106,9 +117,9 @@ struct ProjectPage: View {
         }
     }
 
-    /// "9 episodes · Ben, Ana · last on Dec 12", and what is still to be connected.
+    /// "9 sessions · Ben, Ana · last on Dec 12", and what is still to be connected.
     private var facts: String {
-        var out = [project.count(sessions.count)]
+        var out = [Project.count(sessions.count)]
         let people = index.people
         if !people.isEmpty { out.append(people.prefix(4).joined(separator: ", ") + (people.count > 4 ? " and \(people.count - 4) more" : "")) }
         if let last = sessions.first?.createdAt { out.append("last on \(Moment.day(last))") }
@@ -128,7 +139,7 @@ struct ProjectPage: View {
     private var answerList: some View {
         VStack(alignment: .leading, spacing: Space.medium) {
             Text("Your Questions").font(.title2.weight(.semibold))
-            ForEach(answers.pending, id: \.self) { PendingCard(title: "Looking through earlier \(project.sessionsTitle.lowercased())", text: $0) }
+            ForEach(answers.pending, id: \.self) { PendingCard(title: "Looking through earlier sessions", text: $0) }
             ForEach(answers.answers.reversed()) { c in
                 CardView(card: c, session: nil, inline: true, remove: { removing = c })
                     .environment(\.sessionLanguage, SessionLanguage.of(c.question ?? ""))   // an answer is in its question's language
@@ -142,7 +153,7 @@ struct ProjectPage: View {
             .controlSize(.large)
             .focused($asking)
             .disabled(sessions.isEmpty)
-            .help("Answers come only from what was said in this project’s \(project.sessionsTitle.lowercased()) (⌘K)")
+            .help("Answers come only from what was said in this project’s sessions (⌘K)")
             .onSubmit {
                 let q = question.trimmingCharacters(in: .whitespacesAndNewlines)
                 guard !q.isEmpty, !answers.pending.contains(q) else { return }
@@ -156,17 +167,20 @@ struct ProjectPage: View {
 
     @ViewBuilder private var sessionList: some View {
         if sessions.isEmpty {
-            Text("Nothing here yet. Press \(podcastMode ? "Record" : "Listen") to start \(project.podcast ? "an episode" : "a conversation"), import recordings, or add sessions you already have.")
+            Text("Nothing here yet. Press \(podcastMode ? "Record" : "Listen") to start a session, import recordings, or add sessions you already have.")
                 .foregroundStyle(.secondary)
                 .frame(maxWidth: .infinity, alignment: .leading)
         } else {
             LazyVStack(spacing: 0) {
                 ForEach(sessions, id: \.path) { s in
-                    if s.path != sessions.first?.path { Divider().padding(.horizontal, Space.medium) }
-                    ProjectSessionRow(summary: s, project: project, themes: pages.filter { $0.theme.sessions.contains(s.id) }.map(\.theme.name),
-                                      topics: index.entries.first { $0.session == s.id }?.topics ?? [])
+                    VStack(spacing: 0) {
+                        if s.path != sessions.first?.path { Divider().padding(.horizontal, Space.medium) }
+                        ProjectSessionRow(summary: s, project: project, themes: pages.filter { $0.theme.sessions.contains(s.id) }.map(\.theme.name),
+                                          topics: index.entries.first { $0.session == s.id }?.topics ?? [])
+                    }
                 }
             }
+            .scrollTargetLayout()
             .padding(.leading, -Space.medium)   // the text lines up with the heading; the highlight reaches past it
         }
     }
@@ -207,7 +221,7 @@ private struct ProjectSessionRow: View {
 
     var body: some View {
         HStack(spacing: Space.small) {
-            Button { app.open(summary) } label: {
+            Button { app.open(summary, from: project.id) } label: {
                 HStack(spacing: Space.medium) {
                     VStack(alignment: .leading, spacing: 3) {
                         Text(summary.displayTitle).font(.body.weight(.medium)).lineLimit(2)
@@ -236,9 +250,9 @@ private struct ProjectSessionRow: View {
     }
 
     @ViewBuilder private var commands: some View {
-        Button("Open") { app.open(summary) }
+        Button("Open") { app.open(summary, from: project.id) }
         Divider()
-        Toggle("Remember This \(project.podcast ? "Episode" : "Conversation")",
+        Toggle("Remember This Session",
                isOn: Binding(get: { project.remembers(summary.id) }, set: { app.remember(summary, in: project, $0) }))
         if !topics.isEmpty {
             Menu("Topics to Remember") {
@@ -299,13 +313,11 @@ struct ProjectEditSheet: View {
     let project: Project?
     let adding: SessionSummary?
     @State private var name: String
-    @State private var podcast: Bool
 
     init(project: Project?, adding: SessionSummary?) {
         self.project = project
         self.adding = adding
         _name = State(initialValue: project?.name ?? "")
-        _podcast = State(initialValue: project?.podcast ?? PodcastMode.isOn)
     }
 
     private var trimmed: String { name.trimmingCharacters(in: .whitespacesAndNewlines) }
@@ -314,11 +326,8 @@ struct ProjectEditSheet: View {
         Form {
             Section {
                 TextField("Name", text: $name, prompt: Text("Book Club"))
-                Toggle("This is a podcast", isOn: $podcast)
             } header: {
                 Text(project == nil ? "New Project" : "Edit Project")
-            } footer: {
-                Text(podcast ? "Its sessions are called episodes." : "Its sessions are called conversations.").foregroundStyle(.secondary)
             }
         }
         .formStyle(.grouped)
@@ -327,7 +336,7 @@ struct ProjectEditSheet: View {
             ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
             ToolbarItem(placement: .confirmationAction) {
                 Button(project == nil ? "Create" : "Save") {
-                    if let project { app.update(project, name: trimmed, podcast: podcast) } else { app.createProject(name: trimmed, podcast: podcast, adding: adding) }
+                    if let project { app.update(project, name: trimmed) } else { app.createProject(name: trimmed, adding: adding) }
                     dismiss()
                 }
                 .disabled(trimmed.isEmpty)
@@ -369,7 +378,7 @@ struct AddSessionsSheet: View {
             .overlay { if free.isEmpty { Text("Every session is in a project.").foregroundStyle(.secondary) } }
             Divider()
             HStack(spacing: Space.medium) {
-                Text("Theseus looks for themes they share with the other \(project.sessionsTitle.lowercased()). That costs a few cents each.")
+                Text("Theseus looks for themes they share with the other sessions. That costs a few cents each.")
                     .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                 Spacer()
                 Button("Cancel", role: .cancel) { dismiss() }.keyboardShortcut(.cancelAction)

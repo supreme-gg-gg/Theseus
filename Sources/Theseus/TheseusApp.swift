@@ -51,6 +51,10 @@ struct TheseusApp: App {
                 }
             }
             CommandGroup(before: .sidebar) {
+                Button("Back to Project") { app.backToProject() }
+                    .keyboardShortcut("[", modifiers: [.command])
+                    .disabled(app.projectToGoBackTo == nil)
+                Divider()
                 Button(showTranscript ? "Hide Transcript" : "Show Transcript") { showTranscript.toggle() }
                     .keyboardShortcut("t", modifiers: [.command, .control])
                 Divider()
@@ -205,7 +209,9 @@ final class AppModel: ObservableObject {
     /// By name (the sidebar).
     @Published private(set) var projects: [Project] = []
     /// The id of the project whose page is shown instead of the open session. The session stays open behind it.
-    @Published var openProject: String?
+    @Published var openProject: String? { didSet { if openProject != nil { cameFrom = nil } } }
+    /// The id of the project whose page the open session was opened from: the way back. One step, not a history.
+    @Published private(set) var cameFrom: String?
     @Published var projectSheet: ProjectSheet?
     @Published var deletingProject: Project?
     /// A place in the open session's transcript to go to.
@@ -218,6 +224,8 @@ final class AppModel: ObservableObject {
     let filer = ProjectFiler()
     /// Where each project's page was left.
     @Published var projectPlaces: [String: ProjectPlace] = [:]
+    /// How far down it was. Not announced: it changes with every step of a scroll.
+    var projectScrolls: [String: ScrollPlace] = [:]
 
     init() {
         // `--env-file <path>`: take the API key from a .env file and never read the Keychain. Dev builds
@@ -310,12 +318,9 @@ final class AppModel: ObservableObject {
         transcriber.language = session.language
     }
 
-    /// Before anything is heard: a session with nothing said yet takes the language chosen in Settings or the Session
-    /// menu, and the recognizer listens in the session's language. One that has lines keeps its own.
-    private func useSessionLanguage() {
-        if session.lines.isEmpty { session.setLanguage(.preferred) }
-        transcriber.language = session.language
-    }
+    /// Before anything is heard: the recognizer listens in the session's language, which may have been changed since
+    /// the session was opened.
+    private func useSessionLanguage() { transcriber.language = session.language }
 
     private var sessionWatch: AnyCancellable?
     /// The Session menu's End and Share depend on whether the open session has any lines, and any new ones
@@ -381,6 +386,7 @@ final class AppModel: ObservableObject {
     /// A session left without End that heard anything is finished in the background, as End does.
     private func switchTo(_ next: Session) {
         openProject = nil
+        cameFrom = nil
         jump = nil
         stopReplay()
         stopListening()
@@ -415,7 +421,9 @@ final class AppModel: ObservableObject {
 
     /// Open a past session from the library. It opens as it ended (every card shown); listening adds to it.
     /// `recap`: an import opened for the first time shows its recap; not when a line of its transcript was asked for.
-    func open(_ s: SessionSummary, recap: Bool = true) {
+    /// `from`: the project to offer the way back to.
+    func open(_ s: SessionSummary, recap: Bool = true, from project: String? = nil) {
+        defer { cameFrom = project }
         let onPage = shownProject != nil
         openProject = nil
         // An import opened for the first time since it was finished shows its recap.

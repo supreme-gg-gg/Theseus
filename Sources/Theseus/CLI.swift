@@ -92,7 +92,7 @@ enum CLI {
           --words FILE          use a timed transcript saved earlier; --save-words FILE saves it
           --explain             also print where each topic starts in the recording and the words said there
 
-      theseus project new <name> [--podcast] --library DIR       makes a project and prints its id
+      theseus project new <name> --library DIR                   makes a project and prints its id
       theseus project add <project> <session-dir>… --library DIR puts saved sessions in it
       theseus project list | index <project> --library DIR       the projects; what one remembers of its sessions
       theseus project ask <project> "<question>"… --library DIR  answers from its sessions, as the project page does

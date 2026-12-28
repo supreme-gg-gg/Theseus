@@ -109,6 +109,7 @@ struct ListenButton: View {
             .disabled(app.setupProgress != nil)
             .accessibilityLabel("Listen")
             Text("Listen").font(.title3.weight(.semibold))
+            NextLanguagePicker()
             if let p = app.setupProgress {
                 VStack(spacing: Space.small) {
                     ProgressView(value: p.fraction)
@@ -127,6 +128,35 @@ struct ListenButton: View {
                     .padding(.horizontal, Space.large * 2)
             }
         }
+    }
+}
+
+/// The language of the next chat. After that chat it is the default from Settings again.
+struct NextLanguagePicker: View {
+    @EnvironmentObject var app: PhoneModel
+    @AppStorage(SessionLanguage.defaultsKey) private var preferred = SessionLanguage.english.id
+    /// The languages the recognizer on this iPhone supports.
+    @ObservedObject private var choices = LanguageChoices.shared
+
+    var body: some View {
+        let current = app.nextLanguage ?? .saved(preferred)
+        // A menu with its own label: the system picker's is cut off at the largest text sizes.
+        Menu {
+            Picker("Language", selection: Binding(get: { current }, set: { app.nextLanguage = $0 })) {
+                ForEach(choices.list(with: current)) { Text($0.listName).tag($0) }
+            }
+            .pickerStyle(.inline)
+            .labelsHidden()
+        } label: {
+            HStack(spacing: Space.small) {
+                Text(current.name)
+                Image(systemName: "chevron.up.chevron.down").imageScale(.small)
+            }
+            .frame(minHeight: 44)
+        }
+        .accessibilityLabel("Language")
+        .accessibilityValue(current.listName)
+        .disabled(app.setupProgress != nil)
     }
 }
 

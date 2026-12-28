@@ -143,6 +143,14 @@ struct SessionView: View {
 
     // Plain system items: the toolbar draws their shape, size and hover. Each is also a menu command.
     @ToolbarContentBuilder private var toolbar: some ToolbarContent {
+        if let p = app.projectToGoBackTo {
+            ToolbarItem(placement: .navigation) {
+                Button { app.backToProject() } label: { Label("Back to \(p.name)", systemImage: "chevron.backward") }
+                    .labelStyle(.iconOnly)
+                    .help("Back to “\(p.name)” (⌘[)")
+            }
+            ToolbarSpacer(.fixed, placement: .navigation)
+        }
         ToolbarItem(placement: .navigation) {
             Button { app.toggleListening() } label: {
                 Label(listenTitle, systemImage: app.isListening ? "pause.fill" : podcastMode ? "record.circle" : "mic.fill")
@@ -314,7 +322,7 @@ struct OutlineSheet: View {
                 }
             }
             if !leftOpen.isEmpty {
-                Section("Left Open in Earlier \(app.project(id: project)?.sessionsTitle ?? "Sessions")") {
+                Section("Left Open in Earlier Sessions") {
                     ForEach(allOpen ? leftOpen : Array(leftOpen.prefix(Self.shownOpen))) { q in
                         LabeledContent {
                             let added = Outline.lines(text).contains(q.question)

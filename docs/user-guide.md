@@ -55,7 +55,7 @@ On the Mac, change it at any time in the menu beside **Cards**. On the iPhone, i
 
 A session is held in one language: English, or one of six that are experimental: Chinese (Mandarin), French, German, Japanese, Korean and Spanish. Experimental means it works on test discussions and has not yet been tried in enough real conversations, so the language list marks it "experimental". Theseus transcribes in that language and writes its cards, map, notes and recap in it. Their labels are in that language too (a card's kind and verdict, where a point stands on the map, the headings of the recap), so a Chinese or a French session reads in that language throughout. The app around it stays in English: menus, toolbars, Settings, the status line and the hints on how to use it.
 
-- **Choose it before you start.** Settings has the language of new sessions on both apps. On the Mac, **Session → Language** also sets it for the open session until someone speaks. After that the session keeps its language, also when you continue it later. A [recording you import](#import-a-recording) has its language in the import sheet.
+- **Choose it before you start.** On the Mac, it is in the menu bar, under **Session → Language**. On the iPhone, it is under **Listen**. What you choose there is for that one session: the next one starts in your usual language again, which you set in Settings. Once someone has spoken, the session keeps its language, also when you continue it later. A [recording you import](#import-a-recording) has its language in the import sheet.
 - **One language at a time.** Theseus doesn't follow a conversation that switches between languages. English terms and names inside sentences of another language are fine: the recognizer often misspells them, and Theseus works out the term from what is being said when that is clear, and leaves it alone when it isn't.
 - **Each language is heard as its main region speaks it:** Mandarin as in mainland China, French as in France, German as in Germany and Spanish as in Spain. Other accents may be transcribed less well.
 - **The first session in a language downloads Apple's speech model for it** (about 350 MB). The system keeps the models of five languages at a time for Theseus. When you use a sixth, Theseus gives one back (never English's while another can go). If you return to that language it starts as usual when the system still has the files, and downloads again when it doesn't: the Mac says "Starting…" meanwhile, and the iPhone shows a progress bar.
@@ -95,7 +95,7 @@ Sessions are stored in `~/Documents/Theseus Sessions/`, and projects in `~/Docum
 
 *A made-up podcast with eight episodes: two of its themes, a quote opened at its moment, the evidence checked, and questions asked about earlier episodes.*
 
-**Make one:** press **+** beside **Projects** in the sidebar, or File → **New Project…**. Turn on **This is a podcast** to have its sessions called episodes.
+**Make one:** press **+** beside **Projects** in the sidebar, or File → **New Project…**.
 
 **Put sessions in it**, any of these ways:
 
@@ -114,11 +114,11 @@ Sessions are stored in `~/Documents/Theseus Sessions/`, and projects in `~/Docum
 
 When you end a session, Theseus compares it with the earlier ones, which takes about a minute and never holds up the recap. Until a session has been compared, the line under the project's name says so, and Theseus tries again when you open the page. It never starts while you are listening.
 
-**Episodes** (or **Conversations**) lists the sessions with their themes. Press **…** beside one to choose what the project remembers: turn off **Remember This Episode**, or a single topic under **Topics to Remember**. What is left out no longer shows in themes or in answers. The session itself is unchanged, and you can turn it back on.
+**Sessions** lists the sessions with their themes. Press **…** beside one to choose what the project remembers: turn off **Remember This Session**, or a single topic under **Topics to Remember**. What is left out no longer shows in themes or in answers. The session itself is unchanged, and you can turn it back on.
 
-**In the recap,** **Connections to Earlier Episodes** shows each subject the session came back to, with a button to the moment in each episode. **Remove** takes a wrong one out of the themes and the map as well, and Theseus won't add it again. **Undo** brings it back while the recap is open.
+**In the recap,** **Connections to Earlier Sessions** shows each subject the session came back to, with a button to the moment in each session. **Remove** takes a wrong one out of the themes and the map as well, and Theseus won't add it again. **Undo** brings it back while the recap is open.
 
-**On the map,** a topic that belongs to a theme says where else it came up, such as **Also in Ep 2, 5**. Click the topic for what was said there, in the last two if there are more, and a button to each moment. This shows once a session has ended and been compared. While you are talking, only a topic you took over from **Left Open in Earlier Episodes** shows it.
+**On the map,** a topic that belongs to a theme says where else it came up, such as **Also in Ep 2, 5**. Click the topic for what was said there, in the last two if there are more, and a button to each moment. This shows once a session has ended and been compared. While you are talking, only a topic you took over from **Left Open in Earlier Sessions** shows it.
 
 **Evidence** lists every card with sources from the project's sessions, under the theme it came up in, with the date it was checked. Click one to see the whole card and its sources. Cards that belong to no theme come last.
 
@@ -126,11 +126,11 @@ To take a session out, press **…** → **Remove from Project**, or right-click
 
 **A project also helps before, during and after a session:**
 
-![A new session's outline with questions left open earlier, a claim that was checked in Episode 2, a topic on the map that also came up in Episode 4, and a recap that lists connections to earlier episodes](images/projects-session-demo.gif)
+![A new session's outline with questions left open earlier, a claim that was checked in Episode 2, a topic on the map that also came up in Episode 4, and a recap that lists connections to earlier sessions](images/projects-session-demo.gif)
 
 *The same made-up podcast. First a new session's outline, then a claim that already has a card, the map of an episode that has ended, and the recap of another. The claim and the map were written by hand for this demo.*
 
-**Before you start,** a new session's outline sheet has **Left Open in Earlier Episodes**: questions the maps of earlier sessions still have open, the newest first. Press **Add** to put one in the outline. Once you start talking, it shows on the map as a topic to come.
+**Before you start,** a new session's outline sheet has **Left Open in Earlier Sessions**: questions the maps of earlier sessions still have open, the newest first. Press **Add** to put one in the outline. Once you start talking, it shows on the map as a topic to come.
 
 **When a claim was already checked** in an earlier session, Theseus can show that card under **Worth Checking** instead of looking it up again. The line says when it was checked, such as **Checked in Ep 2 · Oct 20**. Click the headline for the whole card, or press **Check Again** to look it up now. Theseus does this only when it is sure the claim is the same and about something that is over: it names a past year, is in the past tense and has the same words. So you will rarely see it. Every other claim is checked as usual, and so is every claim in a language other than English. On **Quiet** and **Off** it never shows.
 
@@ -141,6 +141,8 @@ To take a session out, press **…** → **Remove from Project**, or right-click
 - **Without asking:** when someone says "last time you argued…", a card marked **From earlier** can show that moment. It counts as one of the 3 checks Balanced makes in 10 minutes, and never shows on **Off** or **Quiet**. Asking works on every level.
 
 Buttons such as **Ep 2 · 14:20** open that session at that line. While you're listening, a button shows what was said there first, because opening another session stops listening. Titles that start with "Episode 2" or "Ep 2" give the button its number; others show the date.
+
+**To go back,** press the back arrow at the left of the toolbar (**⌘[**, or View → **Back to Project**). It shows when you opened a session from the project's page, and stays while you follow more of these buttons. The page is as you left it: the same theme or tab, scrolled to the same place. The arrow goes away once you use it or pick something else in the sidebar.
 
 Every quote on a card is checked against the transcript. When nothing is found the card says so, and says when part of a session couldn't be read, which happens when Claude declined a passage or there was no connection. Theseus looks through topics and main points, so it can miss a passing remark. An answer takes about 3 to 7 seconds and costs 1 to 4 cents.
 

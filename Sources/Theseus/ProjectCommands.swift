@@ -5,18 +5,18 @@ import Foundation
 extension CLI {
     @MainActor
     static func project(_ args: [String]) async throws -> Int32 {
-        let o = try parse(args, switches: ["podcast"])
+        let o = try parse(args, switches: [])
         guard let what = o.positional.first else { print(usage); return 2 }
         guard useLibrary(o) else { print("theseus project needs --library DIR."); return 2 }
         loadEnv(o)
 
         if what == "new" {
-            guard o.positional.count == 2, let p = Project.create(name: o.positional[1], podcast: o.switches.contains("podcast")) else { print(usage); return 2 }
+            guard o.positional.count == 2, let p = Project.create(name: o.positional[1]) else { print(usage); return 2 }
             print(p.id)
             return 0
         }
         if what == "list" {
-            for p in Project.all() { print("\(p.id)  \(p.name)  (\(p.count(p.sync(with: SessionSummary.all(in: Session.root)).entries.count)))") }
+            for p in Project.all() { print("\(p.id)  \(p.name)  (\(Project.count(p.sync(with: SessionSummary.all(in: Session.root)).entries.count)))") }
             return 0
         }
         guard o.positional.count >= 2, let p = findProject(o.positional[1]) else { print("No such project. See `theseus project list`."); return 2 }
@@ -27,7 +27,7 @@ extension CLI {
                 print("Not a session: \(path)")
                 return 2
             }
-            print("\(p.name): \(p.count(p.index.entries.count))")
+            print("\(p.name): \(Project.count(p.index.entries.count))")
         case "index":
             let index = p.searchable(p.sync(with: SessionSummary.all(in: Session.root)))
             print(Prompts.recallIndex(index))

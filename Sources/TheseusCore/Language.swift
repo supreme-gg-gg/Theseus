@@ -93,7 +93,7 @@ struct SessionLanguage: Identifiable, Hashable, Sendable {
         return tested.first { $0.written == found.key } ?? .english
     }
 
-    /// Settings: the language a new session starts in.
+    /// Settings: the language a new session starts in. Each session can be given another before it starts.
     static let defaultsKey = "sessionLanguage"
     static var preferred: SessionLanguage { saved(UserDefaults.standard.string(forKey: defaultsKey)) }
 }

@@ -218,10 +218,10 @@ extension Project {
     /// The index has nothing on it. It holds topics and main points, so a passing remark can be missed, and the card says so.
     func notFound(question: String?, about: String, recall: Recall, at now: Date) -> Card {
         let l = recall.language
-        let all = podcast ? l.count(recall.searched, .oneEpisode, .severalEpisodes) : l.count(recall.searched, .oneConversation, .severalConversations)
+        let all = l.count(recall.searched, .oneSession, .severalSessions)
         return Card(id: "card-" + UUID().uuidString.prefix(8).lowercased(), createdAt: now, origin: question == nil ? .proactive : .direct,
                     question: question, kind: .answer, about: about,
-                    headline: l[recall.unread != nil ? .notFoundUnread : podcast ? .notInEpisodes : .notInConversations],
+                    headline: l[recall.unread != nil ? .notFoundUnread : .notInSessions],
                     detail: Words.join(l.text(.notAmongTopics, all), recall.unread ?? l[.couldBeMissed]),
                     verdict: .na, confidence: .medium, sources: [], moments: [])
     }
@@ -230,7 +230,7 @@ extension Project {
 /// The questions asked on a project's page and their answers, kept in the project's folder.
 @MainActor
 final class ProjectAnswers: ObservableObject {
-    /// Its name and kind can be edited while a question is running; its id stays.
+    /// Its name can be edited while a question is running; its id stays.
     var project: Project
     @Published private(set) var answers: [Card]
     @Published private(set) var pending: [String] = []

@@ -74,13 +74,13 @@ struct SettingsView: View {
                 }
 
                 Section {
-                    Picker("Language", selection: $language) {
+                    Picker("Default Language", selection: $language) {
                         ForEach(choices.list(with: SessionLanguage.saved(language))) { Text($0.listName).tag($0.id) }
                     }
                 } header: {
                     Text("Speech")
                 } footer: {
-                    Text("The language a new chat is spoken in. It is transcribed on this iPhone, and the cards and topics are written in it. A chat is in one language and keeps the one it started in. The speech model for a language downloads the first time. Experimental languages haven’t been tried in real conversations yet.")
+                    Text("The language new chats start in. For one chat in another language, choose it under Listen. A chat is transcribed on this iPhone in its language, and its cards and topics are written in it. The speech model for a language downloads the first time. Experimental languages haven’t been tried in real conversations yet.")
                 }
             }
             .navigationTitle("Settings")

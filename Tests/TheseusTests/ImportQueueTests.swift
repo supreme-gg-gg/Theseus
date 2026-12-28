@@ -67,7 +67,7 @@ final class ImportQueueTests: ImportTestCase {
 
     // MARK: Projects
 
-    private func project(_ name: String) throws -> Project { try XCTUnwrap(Project.create(name: name, podcast: false)) }
+    private func project(_ name: String) throws -> Project { try XCTUnwrap(Project.create(name: name)) }
     /// The project the session of the N-th import says it is in.
     private func home(_ q: ImportQueue, _ n: Int) throws -> String? {
         let dir = try XCTUnwrap(q.folder(of: q.items[n]))

@@ -14,7 +14,7 @@ final class ProjectFilingTests: SessionTestCase {
         library = FileManager.default.temporaryDirectory.appendingPathComponent("filing-tests-" + UUID().uuidString)
         try FileManager.default.createDirectory(at: library, withIntermediateDirectories: true)
         Session.libraryOverride = library
-        project = try XCTUnwrap(Project.create(name: "Night Shift", podcast: true))
+        project = try XCTUnwrap(Project.create(name: "Night Shift"))
         try add("one", day: 1, ["Ben: Rent caps made owners sell, and I think they backfire.", "Ana: Who would pay for the repairs then?"], question: 2)
         try add("two", day: 2, ["Ben: I have come round, rent caps are worth it after all.", "Ana: The city pays for the repairs, it says so now."])
         try add("three", day: 3, ["Ana: Rent caps kept my street together.", "Ben: And the goose is back."])
@@ -258,8 +258,8 @@ final class ProjectFilingTests: SessionTestCase {
         XCTAssertNil(recap("one"), "it is in the later one's recap")
 
         let md = r.markdown(in: .english)
-        XCTAssertTrue(md.contains("- **Picks Up**: Rent caps\n  - Ep 1 · 0:10: Ana: “\(asked)”\n  - This episode · 0:10: Ana: “\(answer)”\n"), md)
-        XCTAssertTrue(md.contains("\n- Rent caps (Ep 1 · 0:10; This episode · 0:10)\n"), md)
+        XCTAssertTrue(md.contains("- **Picks Up**: Rent caps\n  - Ep 1 · 0:10: Ana: “\(asked)”\n  - This session · 0:10: Ana: “\(answer)”\n"), md)
+        XCTAssertTrue(md.contains("\n- Rent caps (Ep 1 · 0:10; This session · 0:10)\n"), md)
         XCTAssertFalse(md.contains("Change of Mind"), "not before it is confirmed")
         XCTAssertFalse(md.contains("Rent caps work"), "the claim is shown nowhere")
         XCTAssertEqual(RecapConnections(session: "two", in: Project.find(project.id), library: library)?.items.map(\.link.kind), [.alsoDiscussed], "the kinds that passed no test wait")

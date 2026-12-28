@@ -67,7 +67,7 @@ final class AddedLanguagesTests: XCTestCase {
                 }
                 // Words don't start or end with a space; the punctuation between pieces may, and so may a count that
                 // goes into the middle of a Chinese sentence.
-                if ![.comma, .listComma, .colon, .semicolon, .inBrackets, .afterQuote, .worthPickingUp, .severalEpisodes, .severalConversations].contains(text) {
+                if ![.comma, .listComma, .colon, .semicolon, .inBrackets, .afterQuote, .worthPickingUp, .severalSessions].contains(text) {
                     XCTAssertEqual(wording, wording.trimmingCharacters(in: .whitespaces), "\(key) \(text)")
                 }
             }
@@ -301,20 +301,18 @@ final class AddedLanguagesTests: XCTestCase {
     }
 
     func testNothingFoundInEarlierSessionsReadsAsASentence() {
-        func detail(_ l: SessionLanguage, _ n: Int, podcast: Bool) -> String {
-            l.text(.notAmongTopics, podcast ? l.count(n, .oneEpisode, .severalEpisodes) : l.count(n, .oneConversation, .severalConversations))
+        func detail(_ l: SessionLanguage, _ n: Int) -> String {
+            l.text(.notAmongTopics, l.count(n, .oneSession, .severalSessions))
         }
-        XCTAssertEqual(detail(language("de"), 3, podcast: true), "Unter den Themen und Hauptpunkten der 3 durchsuchten Folgen kommt es nicht vor.")
-        XCTAssertEqual(detail(language("de"), 1, podcast: false), "Unter den Themen und Hauptpunkten des einen durchsuchten Gesprächs kommt es nicht vor.")
-        XCTAssertEqual(detail(language("es"), 2, podcast: false), "No está entre los temas y puntos principales de las 2 conversaciones revisadas.")
-        XCTAssertEqual(detail(language("ja"), 12, podcast: true), "調べた 12 回分の話題と主な論点の中にはありません。")
+        XCTAssertEqual(detail(language("de"), 3), "Unter den Themen und Hauptpunkten der 3 durchsuchten Gespräche kommt es nicht vor.")
+        XCTAssertEqual(detail(language("de"), 1), "Unter den Themen und Hauptpunkten des einen durchsuchten Gesprächs kommt es nicht vor.")
+        XCTAssertEqual(detail(language("es"), 2), "No está entre los temas y puntos principales de las 2 sesiones revisadas.")
+        XCTAssertEqual(detail(language("ja"), 12), "調べた 12 件のセッションの話題と主な論点の中にはありません。")
         for l in SessionLanguage.tested where l != .english {
             for n in [1, 4] {
-                for podcast in [true, false] {
-                    let text = detail(l, n, podcast: podcast)
-                    XCTAssertFalse(text.contains("%"), "\(l.name): \(text)")
-                    XCTAssertEqual(text.contains("4"), n == 4, "\(l.name): \(text)")
-                }
+                let text = detail(l, n)
+                XCTAssertFalse(text.contains("%"), "\(l.name): \(text)")
+                XCTAssertEqual(text.contains("4"), n == 4, "\(l.name): \(text)")
             }
         }
     }

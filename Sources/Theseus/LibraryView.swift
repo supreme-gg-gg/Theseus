@@ -100,7 +100,7 @@ struct SessionSidebar: View {
             SidebarHeading("Projects") {
                 Button { app.projectSheet = .edit(nil) } label: { Label("New Project…", systemImage: "plus").labelStyle(.iconOnly) }
                     .buttonStyle(.borderless)
-                    .help("New project: a podcast’s episodes, or a group’s conversations")
+                    .help("New project: sessions that belong together, such as a podcast’s episodes")
             }
             ForEach(shownProjects) { p in
                 Label(p.name, systemImage: "folder")
