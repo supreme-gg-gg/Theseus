@@ -12,6 +12,8 @@ struct ProjectPage: View {
     @AppStorage(PodcastMode.key) private var podcastMode = false
     @State private var index = ProjectIndex()
     @State private var pages: [ThemePage] = []
+    /// The themes were read. Before that the page would open on the wrong part, and forget how far down the right one was.
+    @State private var loaded = false
     /// Read only when its tab is opened: it takes every session's file.
     @State private var evidence: ProjectEvidence?
     /// Sessions that aren't connected to the others yet.
@@ -31,19 +33,7 @@ struct ProjectPage: View {
         VStack(spacing: 0) {
             header.padding(Space.large)
             Divider()
-            switch tab {
-            case .themes:
-                ProjectThemes(project: project, pages: pages, answers: answered, waiting: writing, shown: place.shown) { askField } answerList: { answerList }
-            case .sessions:
-                ScrollView { sessionList.padding(Space.large) }
-                if pages.isEmpty, !sessions.isEmpty {   // the way to ask while there are no themes to go to
-                    Divider()
-                    askField.padding(Space.medium).frame(maxWidth: 760)
-                }
-            case .evidence:
-                ScrollView { if let evidence { EvidenceList(evidence: evidence, project: project, opened: place.opened).padding(Space.large) } }
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-            }
+            if loaded { part } else { Spacer(minLength: 0) }
         }
         .onChange(of: tab, initial: true) { readEvidence() }
         .navigationTitle(project.name)
@@ -62,10 +52,31 @@ struct ProjectPage: View {
         } message: { Text("You can ask the question again. That is a new call to Claude.") }
     }
 
+    @ViewBuilder private var part: some View {
+        switch tab {
+        case .themes:
+            ProjectThemes(project: project, pages: pages, answers: answered, waiting: writing, place: place, scroll: app.scroll(of: project)) { askField } answerList: { answerList }
+        case .sessions:
+            KeptScroll(tab, in: app.scroll(of: project)) { sessionList.padding(Space.large) }
+            if pages.isEmpty, !sessions.isEmpty {   // the way to ask while there are no themes to go to
+                Divider()
+                askField.padding(Space.medium).frame(maxWidth: 760)
+            }
+        case .evidence:
+            Group {   // no scroll view until there is something to scroll back down to
+                if let evidence {
+                    KeptScroll(tab, in: app.scroll(of: project)) { EvidenceList(evidence: evidence, project: project, opened: place.opened).padding(Space.large) }
+                }
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+        }
+    }
+
     private func reload() {
         index = project.sync(with: app.library)
         waiting = project.waiting(index, ProjectConnections(project: project)).count
         pages = ThemePage.all(project, index: index)
+        loaded = true
         evidence = nil
         readEvidence()
     }
@@ -162,11 +173,14 @@ struct ProjectPage: View {
         } else {
             LazyVStack(spacing: 0) {
                 ForEach(sessions, id: \.path) { s in
-                    if s.path != sessions.first?.path { Divider().padding(.horizontal, Space.medium) }
-                    ProjectSessionRow(summary: s, project: project, themes: pages.filter { $0.theme.sessions.contains(s.id) }.map(\.theme.name),
-                                      topics: index.entries.first { $0.session == s.id }?.topics ?? [])
+                    VStack(spacing: 0) {
+                        if s.path != sessions.first?.path { Divider().padding(.horizontal, Space.medium) }
+                        ProjectSessionRow(summary: s, project: project, themes: pages.filter { $0.theme.sessions.contains(s.id) }.map(\.theme.name),
+                                          topics: index.entries.first { $0.session == s.id }?.topics ?? [])
+                    }
                 }
             }
+            .scrollTargetLayout()
             .padding(.leading, -Space.medium)   // the text lines up with the heading; the highlight reaches past it
         }
     }
@@ -207,7 +221,7 @@ private struct ProjectSessionRow: View {
 
     var body: some View {
         HStack(spacing: Space.small) {
-            Button { app.open(summary) } label: {
+            Button { app.open(summary, from: project.id) } label: {
                 HStack(spacing: Space.medium) {
                     VStack(alignment: .leading, spacing: 3) {
                         Text(summary.displayTitle).font(.body.weight(.medium)).lineLimit(2)
@@ -236,7 +250,7 @@ private struct ProjectSessionRow: View {
     }
 
     @ViewBuilder private var commands: some View {
-        Button("Open") { app.open(summary) }
+        Button("Open") { app.open(summary, from: project.id) }
         Divider()
         Toggle("Remember This Session",
                isOn: Binding(get: { project.remembers(summary.id) }, set: { app.remember(summary, in: project, $0) }))

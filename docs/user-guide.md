@@ -142,6 +142,8 @@ To take a session out, press **…** → **Remove from Project**, or right-click
 
 Buttons such as **Ep 2 · 14:20** open that session at that line. While you're listening, a button shows what was said there first, because opening another session stops listening. Titles that start with "Episode 2" or "Ep 2" give the button its number; others show the date.
 
+**To go back,** press the button with the project's name, at the left of the toolbar (**⌘[**, or View → **Back to Project**). It shows when you opened a session from the project's page, and stays while you follow more of these buttons. The page is as you left it: the same theme or tab, scrolled to the same place. The button goes away once you use it or pick something else in the sidebar.
+
 Every quote on a card is checked against the transcript. When nothing is found the card says so, and says when part of a session couldn't be read, which happens when Claude declined a passage or there was no connection. Theseus looks through topics and main points, so it can miss a passing remark. An answer takes about 3 to 7 seconds and costs 1 to 4 cents.
 
 A project can hold sessions in different [languages](#language). During a session, answers are in that session's language; on the project's page, they are in the language you ask in. Quotes stay as they were said. A theme is written in the language of its newest session. Projects in Chinese are new and have only been checked without real conversations, and in the other experimental languages they have not been tried yet.

@@ -7,6 +7,7 @@ import Foundation
 /// - `theme1`: the first theme in the list. `moment1.2`: opens the second thing said under it.
 /// - `sessions`, `answers`: the project's sessions; the questions asked.
 /// - `evidence`: its checked cards; `evidence2.1` with the first card of the second group open.
+/// - `scroll300`: scrolls the part of the page that is shown down by 300 points. `back`: the button back to the project, from a session opened there.
 /// - `forget1`, `remember1`: whether the project remembers its newest session.
 /// - `add`, `close`: the Add Sessions sheet, with two ticked; closes it.
 /// - `session1`: opens its newest session; `topic1`: clicks the first topic there that other sessions discuss too. `answer`: opens the first place that session's newest answer points to.
@@ -45,12 +46,13 @@ extension AppModel {
         case "add": projectSheet = .addSessions(p, ticked: Set(library.filter { project(of: $0) == nil }.prefix(2).map(\.path)))
         case "close": projectSheet = nil
         case "topic": mapTopic.send(n)
-        case "session": if let s = sessions.dropFirst(n).first { open(s) }
+        case "session": if let s = sessions.dropFirst(n).first { open(s, from: shownProject?.id) }
+        case "back": backToProject()
         case "new":
             newSession()
             put(session.summary, in: p)
             Task { try? await Task.sleep(for: .seconds(0.7)); showOutlineRequest += 1 }   // once its view is there to hear it
-        case "open", "save", "claim": tourStep.send((step, n))
+        case "open", "save", "claim", "scroll": tourStep.send((step, n))
         case "recap":
             guard let s = sessions.dropFirst(n).first else { return }
             open(s)

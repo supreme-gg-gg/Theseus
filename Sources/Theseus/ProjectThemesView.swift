@@ -11,6 +11,45 @@ struct ProjectPlace: Equatable {
     var shown: Shown?
     /// The cards that were opened under Evidence.
     var opened: Set<String> = []
+    /// And in the themes.
+    var openedInThemes: Set<String> = []
+}
+
+/// How far down a project's page was scrolled, and in which part of it. A class, so that scrolling redraws nothing.
+final class ScrollPlace {
+    var part: AnyHashable?
+    var y: CGFloat = 0
+    /// The first row in sight, in a lazy list (`scrollTargetLayout`). Such a list only guesses how high the rows above are,
+    /// so the same distance can be another row the next time.
+    var row: String?
+}
+
+/// A part of a project's page that scrolls. It starts at its top, or where it was left if the page was left there.
+struct KeptScroll<Content: View>: View {
+    @EnvironmentObject private var app: AppModel
+    private let part: AnyHashable
+    private let place: ScrollPlace
+    private let content: Content
+    @State private var position: ScrollPosition
+
+    init(_ part: some Hashable, in place: ScrollPlace, @ViewBuilder content: () -> Content) {
+        self.part = part
+        self.place = place
+        self.content = content()
+        _position = State(initialValue: place.part == AnyHashable(part) ? ScrollPosition(y: place.y) : ScrollPosition())
+    }
+
+    var body: some View {
+        ScrollView { content }
+            .scrollPosition($position)
+            .onAppear {
+                if place.part != part { (place.part, place.y, place.row) = (part, 0, nil) }
+                else if place.y > 0, let row = place.row { position.scrollTo(id: row, anchor: .top) }
+            }
+            .onScrollTargetVisibilityChange(idType: String.self, threshold: 0.5) { if place.part == part { place.row = $0.first } }
+            .onScrollGeometryChange(for: CGFloat.self) { $0.contentOffset.y } action: { _, y in if place.part == part { place.y = y } }
+            .onReceive(app.tourStep) { if $0.name == "scroll" { position.scrollTo(y: CGFloat($0.n + 1)) } }
+    }
 }
 
 /// The themes on the left, the one that was chosen on the right.
@@ -21,15 +60,16 @@ struct ProjectThemes<Ask: View, Answers: View>: View {
     let answers: Int
     /// Why where a theme stands isn't written yet.
     let waiting: String
-    @Binding var shown: ProjectPlace.Shown?
+    @Binding var place: ProjectPlace
+    let scroll: ScrollPlace
     @ViewBuilder let ask: Ask
     @ViewBuilder let answerList: Answers
 
     /// What was chosen, as long as it is still there.
     private var current: ProjectPlace.Shown? {
-        switch shown {
+        switch place.shown {
         case .answers where answers > 0: return .answers
-        case .theme(let id) where pages.contains { $0.id == id }: return shown
+        case .theme(let id) where pages.contains { $0.id == id }: return place.shown
         default: return pages.first.map { .theme($0.id) } ?? (answers > 0 ? .answers : nil)
         }
     }
@@ -42,9 +82,9 @@ struct ProjectThemes<Ask: View, Answers: View>: View {
                 ask.padding(Space.medium)
             }
             .frame(minWidth: 280, idealWidth: 370, maxWidth: 460)
-            ScrollView {
+            KeptScroll(current, in: scroll) {
                 Group {
-                    if case .theme(let id) = current, let page = pages.first(where: { $0.id == id }) { ThemeDetail(page: page, waiting: waiting) }
+                    if case .theme(let id) = current, let page = pages.first(where: { $0.id == id }) { ThemeDetail(page: page, waiting: waiting, opened: $place.openedInThemes) }
                     else if current == .answers { answerList }
                 }
                 .frame(maxWidth: 760, alignment: .leading)
@@ -59,7 +99,13 @@ struct ProjectThemes<Ask: View, Answers: View>: View {
     }
 
     private var list: some View {
-        List(selection: Binding(get: { current }, set: { if let s = $0 { shown = s } })) {
+        ScrollViewReader { proxy in
+            rows.onAppear { if case .theme(let id) = place.shown { proxy.scrollTo(id) } }   // the one that was open is in sight
+        }
+    }
+
+    private var rows: some View {
+        List(selection: Binding(get: { current }, set: { if let s = $0 { place.shown = s } })) {
             if pages.isEmpty {
                 Text("A theme appears here when a second session returns to a subject.")
                     .foregroundStyle(.secondary)
@@ -91,7 +137,7 @@ private struct ThemeRow: View {
 private struct ThemeDetail: View {
     let page: ThemePage
     let waiting: String
-    @State private var opened: Set<String> = []
+    @Binding var opened: Set<String>
 
     var body: some View {
         VStack(alignment: .leading, spacing: Space.large * 1.5) {

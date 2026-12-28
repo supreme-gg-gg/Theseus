@@ -39,6 +39,18 @@ extension AppModel {
     /// The project whose page is shown, or nil for the open session.
     var shownProject: Project? { projects.first { $0.id == openProject } }
 
+    /// The project the open session was opened from, while that session is on screen.
+    var projectToGoBackTo: Project? { shownProject == nil ? project(id: cameFrom) : nil }
+    /// Its page opens where it was left (`projectPlaces`, `projectScrolls`).
+    func backToProject() { if let p = projectToGoBackTo { openProject = p.id } }
+
+    func scroll(of p: Project) -> ScrollPlace {
+        if let s = projectScrolls[p.id] { return s }
+        let s = ScrollPlace()
+        projectScrolls[p.id] = s
+        return s
+    }
+
     /// nil also for a project this Mac doesn't have. For a recording that is being imported: the one it is going to.
     func project(of s: SessionSummary) -> Project? {
         project(id: imports.isUnfinished(s.path) ? imports.item(at: s.path)?.project ?? s.project : s.project)
@@ -134,10 +146,11 @@ extension AppModel {
         session.meta.id == m.session ? session.summary : library.first { $0.id == m.session }
     }
 
-    /// Opens the session of a moment, with its transcript at that line.
+    /// Opens the session of a moment, with its transcript at that line. Going on from one moment to the next keeps the
+    /// way back to the project.
     func open(_ m: Moment) {
         guard let s = summary(of: m) else { return }
-        open(s, recap: false)
+        open(s, recap: false, from: shownProject?.id ?? cameFrom)
         // A test launch shares the person's settings and must not change them; it can pass `-showTranscript YES`.
         if !TestLaunch.isOn { UserDefaults.standard.set(true, forKey: "showTranscript") }
         jump = TranscriptJump(path: s.path, line: m.line)
