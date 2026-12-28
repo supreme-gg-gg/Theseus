@@ -42,7 +42,7 @@ build() {
   # Start from no app: when only the profile has changed, Xcode copies it in without signing the app again.
   rm -rf "$APP"
   xcodebuild -project iOS/Theseus.xcodeproj -scheme Theseus -destination 'generic/platform=iOS' -derivedDataPath "$DD" \
-    DEVELOPMENT_TEAM="$TEAM" $(tools/build-label.sh xcode) build -quiet "$@"
+    DEVELOPMENT_TEAM="$TEAM" build -quiet "$@"
 }
 FAILED="The build failed. If the errors above are about signing or your account: Xcode > Settings > Accounts, sign in again, then rerun."
 # Signing needs the Apple account only when the saved profile is missing, has expired or is about to.

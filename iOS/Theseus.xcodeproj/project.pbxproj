@@ -60,6 +60,7 @@
 				25D902C24283AB8CFBAC54DF /* Sources */,
 				8F51EF3B9040A527832BEBBA /* Frameworks */,
 				9B207167E5381C47682C6B4F /* Resources */,
+				C1D7A54E3F0B4A6E9D2275B8 /* Stamp the version */,
 			);
 			buildRules = (
 			);
@@ -120,6 +121,25 @@
 		};
 /* End PBXResourcesBuildPhase section */
 
+/* Begin PBXShellScriptBuildPhase section */
+		C1D7A54E3F0B4A6E9D2275B8 /* Stamp the version */ = {
+			isa = PBXShellScriptBuildPhase;
+			alwaysOutOfDate = 1;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			inputPaths = (
+				"$(TARGET_BUILD_DIR)/$(INFOPLIST_PATH)",
+			);
+			name = "Stamp the version";
+			outputPaths = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+			shellPath = /bin/bash;
+			shellScript = "\"$SRCROOT/../tools/build-label.sh\" stamp \"$TARGET_BUILD_DIR/$INFOPLIST_PATH\" --iphone\n";
+		};
+/* End PBXShellScriptBuildPhase section */
+
 /* Begin PBXSourcesBuildPhase section */
 		25D902C24283AB8CFBAC54DF /* Sources */ = {
 			isa = PBXSourcesBuildPhase;
@@ -137,7 +157,7 @@
 				ALWAYS_SEARCH_USER_PATHS = NO;
 				CLANG_ENABLE_MODULES = YES;
 				CLANG_ENABLE_OBJC_ARC = YES;
-				ENABLE_USER_SCRIPT_SANDBOXING = YES;
+				ENABLE_USER_SCRIPT_SANDBOXING = NO;
 				GCC_C_LANGUAGE_STANDARD = gnu17;
 				IPHONEOS_DEPLOYMENT_TARGET = 27.0;
 				SDKROOT = iphoneos;
@@ -158,7 +178,7 @@
 				ALWAYS_SEARCH_USER_PATHS = NO;
 				CLANG_ENABLE_MODULES = YES;
 				CLANG_ENABLE_OBJC_ARC = YES;
-				ENABLE_USER_SCRIPT_SANDBOXING = YES;
+				ENABLE_USER_SCRIPT_SANDBOXING = NO;
 				GCC_C_LANGUAGE_STANDARD = gnu17;
 				IPHONEOS_DEPLOYMENT_TARGET = 27.0;
 				SDKROOT = iphoneos;
@@ -189,7 +209,7 @@
 					"$(inherited)",
 					"@executable_path/Frameworks",
 				);
-				MARKETING_VERSION = 1.0.0;
+				MARKETING_VERSION = 0.0.0;
 				PRODUCT_BUNDLE_IDENTIFIER = "app.theseus.phone";
 				PRODUCT_NAME = Theseus;
 				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
@@ -218,7 +238,7 @@
 					"$(inherited)",
 					"@executable_path/Frameworks",
 				);
-				MARKETING_VERSION = 1.0.0;
+				MARKETING_VERSION = 0.0.0;
 				PRODUCT_BUNDLE_IDENTIFIER = "app.theseus.phone";
 				PRODUCT_NAME = Theseus;
 				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";

@@ -49,8 +49,8 @@ apps: ## List every copy of Theseus on this Mac and which are stale (ARGS=--tras
 release: ## Build the app optimised
 	$(MAKE) app CONFIG=release
 
-dmg: ## Pack a release DMG into dist/ as the Release workflow does: make dmg VERSION=0.6.0 (SIGN_IDENTITY=... to sign)
-	tools/package-mac.sh $(or $(VERSION),0.0.0)
+dmg: ## Pack a release DMG into dist/ as the Release workflow does (SIGN_IDENTITY=... to sign, VERSION=... to override the tag's)
+	tools/package-mac.sh $(VERSION)
 
 run: app ## Build the app and open it
 	open "$(APP)" --args $(ENVARG)
@@ -108,7 +108,7 @@ test-live-long: app ## Tier 3: 60-min clip at 1.5x through the mic path (~42 min
 	-@$(KEEP) runs/test-live-long-$(STAMP)
 
 ios: ## Build the iPhone app for the Simulator (iOS/Theseus.xcodeproj)
-	xcodebuild -project iOS/Theseus.xcodeproj -scheme Theseus -destination "platform=iOS Simulator,name=$(IOS_DEVICE)" -derivedDataPath build/ios-dd $$(tools/build-label.sh xcode) build -quiet
+	xcodebuild -project iOS/Theseus.xcodeproj -scheme Theseus -destination "platform=iOS Simulator,name=$(IOS_DEVICE)" -derivedDataPath build/ios-dd build -quiet
 
 ios-device: ## Build, install and open the app on an iPhone connected by cable (IPHONE=<UDID> if several)
 	IPHONE="$(IPHONE)" DEVELOPMENT_TEAM="$(DEVELOPMENT_TEAM)" tools/ios-device.sh

@@ -139,7 +139,7 @@ class Copy:
         self.guessed = False
         exe = os.path.join(path, "" if self.platform != "mac" else "Contents/MacOS", info.get("CFBundleExecutable", ""))
         self.built = os.path.getmtime(exe if os.path.exists(exe) else path)
-        if info.get("TheseusBuildDate"):          # empty when Xcode itself built the iPhone app
+        if info.get("TheseusBuildDate"):          # empty when Xcode itself built an iPhone app up to 1.2.0
             stamp = datetime.datetime.strptime(info["TheseusBuildDate"], "%Y-%m-%dT%H:%M:%SZ")
             self.built = stamp.replace(tzinfo=datetime.timezone.utc).timestamp()
         elif self.folder:

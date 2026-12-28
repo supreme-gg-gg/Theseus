@@ -1,24 +1,23 @@
 #!/bin/bash
 # Build Theseus.app for release and pack it into a DMG in dist/. Used by .github/workflows/release.yml and `make dmg`.
 #
-#   tools/package-mac.sh 0.6.0            version shown in About and Finder
+#   tools/package-mac.sh                  the version comes from the release tag (tools/build-label.sh)
+#   tools/package-mac.sh 0.6.0            or say which one About and Finder show
 #
 # Signing depends on what is set:
 #   SIGN_IDENTITY="Developer ID Application: Name (TEAMID)"   sign with the hardened runtime (needed to notarize)
 #   (unset)                                                    ad-hoc signature: opens after "Open Anyway" in System Settings
 # Notarizing needs SIGN_IDENTITY and an App Store Connect API key:
 #   NOTARY_KEY_PATH=/path/AuthKey_XXXX.p8  NOTARY_KEY_ID=XXXX  NOTARY_ISSUER=<issuer uuid>
-# BUILD_NUMBER sets CFBundleVersion (default: the number of commits).
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
-VERSION="${1:?Usage: tools/package-mac.sh <version, e.g. 0.6.0>}"
-BUILD_NUMBER="${BUILD_NUMBER:-$(git rev-list --count HEAD 2>/dev/null || echo 1)}"
+VERSION="${1:-$(tools/build-label.sh version)}"
 APP=build/release/Theseus.app
 DIST=dist
 DMG="$DIST/Theseus-$VERSION-mac.dmg"
 
-echo "==> Building Theseus $VERSION ($BUILD_NUMBER), Apple silicon"
+echo "==> Building Theseus $VERSION, Apple silicon"
 swift build -c release --arch arm64
 BIN="$(swift build -c release --arch arm64 --show-bin-path)/Theseus"
 
@@ -27,9 +26,7 @@ cp "$BIN" "$APP/Contents/MacOS/Theseus"
 cp Resources/Info.plist "$APP/Contents/Info.plist"
 cp Resources/AppIcon.icns "$APP/Contents/Resources/AppIcon.icns"
 # Same layout as `make app`. FluidAudio's resource bundles (text-to-speech) aren't used by Theseus, so they stay out.
-plutil -replace CFBundleShortVersionString -string "$VERSION" "$APP/Contents/Info.plist"
-plutil -replace CFBundleVersion -string "$BUILD_NUMBER" "$APP/Contents/Info.plist"
-tools/build-label.sh stamp "$APP/Contents/Info.plist" --release
+THESEUS_VERSION="$VERSION" tools/build-label.sh stamp "$APP/Contents/Info.plist" --release
 
 if [ -n "${SIGN_IDENTITY:-}" ]; then
   echo "==> Signing with $SIGN_IDENTITY (hardened runtime)"
