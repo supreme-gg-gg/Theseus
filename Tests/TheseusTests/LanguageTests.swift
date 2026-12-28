@@ -366,6 +366,35 @@ final class ChineseSessionTests: SessionTestCase {
         XCTAssertNil(session().meta.language, "an English session has no language field")
     }
 
+    func testOneSessionInAnotherLanguageLeavesTheDefaultAlone() throws {
+        let before = UserDefaults.standard.string(forKey: SessionLanguage.defaultsKey)
+        let s = session()
+        s.setLanguage(.chinese)
+        XCTAssertEqual(UserDefaults.standard.string(forKey: SessionLanguage.defaultsKey), before)
+        XCTAssertEqual(try XCTUnwrap(Session.open(dir: s.dir, tickInterval: nil)).language, .chinese, "saved before anything was said")
+    }
+
+    func testASessionThatHasNotStartedFollowsTheDefaultUnlessItWasGivenItsOwnLanguage() {
+        let french = SessionLanguage.saved("fr-FR")
+        let s = session()
+        s.defaultLanguageChanged(from: .english, to: french)
+        XCTAssertEqual(s.language, french)
+        s.setLanguage(.chinese)
+        s.defaultLanguageChanged(from: french, to: .english)
+        XCTAssertEqual(s.language, .chinese, "chosen for this session")
+        s.addUtterance("电动车更环保。", source: .replay)
+        s.defaultLanguageChanged(from: .chinese, to: .english)
+        XCTAssertEqual(s.language, .chinese, "already started")
+    }
+
+    func testARecordingKeepsTheLanguageItWasImportedIn() {
+        let s = chinese()
+        s.meta.importedFrom = "talk.m4a"
+        s.setLanguage(.english)
+        s.defaultLanguageChanged(from: .chinese, to: .english)
+        XCTAssertEqual(s.language, .chinese)
+    }
+
     func testChineseTalkReachesTheLookForClaimsAndSaysItsLanguage() async {
         claude.reply[.triage] = { _ in StandInClaude.json(#"{"check": false, "claim": "", "label": "", "priority": "normal"}"#) }
         let s = chinese()

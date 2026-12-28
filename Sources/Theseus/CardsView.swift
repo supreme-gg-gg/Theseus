@@ -63,7 +63,13 @@ struct CardsColumn: View {
                                 .transition(.asymmetric(insertion: .move(edge: .top).combined(with: .opacity), removal: .opacity))
                         }
                         if visible.isEmpty && session.pendingQuestions.isEmpty && session.checkingClaim == nil && session.claims.isEmpty {
-                            EmptyCardsHint(imported: session.meta.importedFrom != nil, wakePhrase: session.language.wakePhrase)
+                            VStack(alignment: .leading, spacing: Space.small) {
+                                EmptyCardsHint(imported: session.meta.importedFrom != nil, wakePhrase: session.language.wakePhrase)
+                                if session.canChangeLanguage {
+                                    LanguagePicker(session: session, listening: app.isListening).padding(.horizontal, Space.small)
+                                }
+                            }
+                            .frame(maxWidth: .infinity, alignment: .leading)
                         }
                         ClaimList(session: session, opened: $openedClaims) { e in
                             EarlierCard(check: e, project: session.meta.project)
@@ -112,23 +118,21 @@ struct CardFrequencyPicker: View {
     }
 }
 
-/// The language the session is held in: in the Session menu. It is chosen before the session starts, so it can't be
-/// changed once something was said or while listening. The choice is also the one for the next new session (Settings).
+/// The language this session is held in: under the hint of a session that hasn't started, and in the Session menu.
+/// It can't be changed once something was said or while listening. It leaves the language of new sessions (Settings) alone.
 struct LanguagePicker: View {
     @ObservedObject var session: Session
     var listening: Bool
-    @AppStorage(SessionLanguage.defaultsKey) private var preferred = SessionLanguage.english.id
     /// The languages the recognizer on this Mac supports.
     @ObservedObject private var choices = LanguageChoices.shared
 
     var body: some View {
-        let current = session.lines.isEmpty ? SessionLanguage.saved(preferred) : session.language
-        Picker("Language", selection: Binding(get: { current }, set: { preferred = $0.id; session.setLanguage($0) })) {
-            ForEach(choices.list(with: current)) { Text($0.listName).tag($0) }
+        Picker("Language", selection: Binding(get: { session.language }, set: { session.setLanguage($0) })) {
+            ForEach(choices.list(with: session.language)) { Text($0.listName).tag($0) }
         }
         .pickerStyle(.menu)
-        .disabled(!session.lines.isEmpty || listening)
-        .help("The language this session is spoken in. Theseus transcribes it and writes its cards and map in it. It is chosen before the session starts.")
+        .disabled(!session.canChangeLanguage || listening)
+        .help("The language this session is spoken in. Theseus transcribes it and writes its cards and map in it. It is chosen before the session starts. New sessions start in the one chosen in Settings.")
     }
 }
 

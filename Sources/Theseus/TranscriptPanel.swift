@@ -244,7 +244,8 @@ struct SettingsView: View {
                 Picker("New sessions are in", selection: $language) {
                     ForEach(choices.list(with: SessionLanguage.saved(language))) { Text($0.listName).tag($0.id) }
                 }
-                Text("Theseus transcribes the session in this language and writes its cards and map in it. A session is in one language and keeps the one it started in. The speech model for a language downloads the first time. Experimental languages haven’t been tried in real conversations yet. “Hey Theseus” works in English only: in other languages, hold ⌃⌥Space or type.")
+                .onChange(of: language) { old, new in AppModel.shared?.session.defaultLanguageChanged(from: .saved(old), to: .saved(new)) }
+                Text("To hold one session in another language, choose it under Cards before you start. Theseus transcribes the session in its language and writes its cards and map in it. The speech model for a language downloads the first time. Experimental languages haven’t been tried in real conversations yet. “Hey Theseus” works in English only: in other languages, hold ⌃⌥Space or type.")
                     .font(.caption).foregroundStyle(.secondary)
             }
             Section("Podcast") {

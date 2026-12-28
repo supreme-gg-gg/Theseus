@@ -318,12 +318,9 @@ final class AppModel: ObservableObject {
         transcriber.language = session.language
     }
 
-    /// Before anything is heard: a session with nothing said yet takes the language chosen in Settings or the Session
-    /// menu, and the recognizer listens in the session's language. One that has lines keeps its own.
-    private func useSessionLanguage() {
-        if session.lines.isEmpty { session.setLanguage(.preferred) }
-        transcriber.language = session.language
-    }
+    /// Before anything is heard: the recognizer listens in the session's language, which may have been changed since
+    /// the session was opened.
+    private func useSessionLanguage() { transcriber.language = session.language }
 
     private var sessionWatch: AnyCancellable?
     /// The Session menu's End and Share depend on whether the open session has any lines, and any new ones

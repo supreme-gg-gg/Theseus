@@ -313,11 +313,19 @@ final class Session: ObservableObject {
     /// The language the session is held in: it sets the recognizer and what the models write in.
     var language: SessionLanguage { SessionLanguage.saved(meta.language) }
 
-    /// One language per session, chosen before it starts: once something was said, it stays.
+    /// One language per session, chosen before it starts: once something was said, it stays. A recording's is chosen
+    /// in the import sheet.
+    var canChangeLanguage: Bool { lines.isEmpty && meta.importedFrom == nil }
+
     func setLanguage(_ l: SessionLanguage) {
-        guard lines.isEmpty, l != language else { return }
+        guard canChangeLanguage, l != language else { return }
         meta.language = l == .english ? nil : l.id   // English sessions are saved as they always were
         saveMeta()
+    }
+
+    /// The default in Settings changed: a session that hasn't started follows it, unless it was given a language of its own.
+    func defaultLanguageChanged(from old: SessionLanguage, to new: SessionLanguage) {
+        if language == old { setLanguage(new) }
     }
 
     /// "Hey Theseus" on its own: the next line is the question, if it is begun within `askWindow`.
