@@ -126,7 +126,7 @@ To take a session out, press **…** → **Remove from Project**, or right-click
 
 **A project also helps before, during and after a session:**
 
-![A new session's outline with questions left open earlier, a claim that was checked in Episode 2, a topic on the map that also came up in Episode 4, and a recap that lists connections to earlier episodes](images/projects-session-demo.gif)
+![A new session's outline with questions left open earlier, a claim that was checked in Episode 2, a topic on the map that also came up in Episode 4, and a recap that lists connections to earlier sessions](images/projects-session-demo.gif)
 
 *The same made-up podcast. First a new session's outline, then a claim that already has a card, the map of an episode that has ended, and the recap of another. The claim and the map were written by hand for this demo.*
 

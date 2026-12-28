@@ -91,7 +91,7 @@ App launch flags (after `open "$(tools/build-label.sh path)" --args`):
   The two projects demos are tours of a made-up library, with no calls. `steps.txt` beside the frames says when each step began, which is what the captions are timed by:
 
   ```bash
-  "$(tools/build-label.sh path)/Contents/MacOS/Theseus" --library /tmp/demo-lib --record-frames /tmp/frames --appearance dark --film-sheet 4 -showTranscript YES --show "project:theme1*5,moment1.1*4,theme4*5,evidence1.1*5,answers*6"      # projects-demo.gif
+  "$(tools/build-label.sh path)/Contents/MacOS/Theseus" --library /tmp/demo-lib --record-frames /tmp/frames --appearance dark --film-sheet 4 -showTranscript YES --show "project:theme1*5,moment1.1*4,back*3,theme4*5,evidence1.1*5,answers*6"      # projects-demo.gif
   "$(tools/build-label.sh path)/Contents/MacOS/Theseus" --library /tmp/demo-lib --record-frames /tmp/frames --appearance dark --film-sheet 4 -showTranscript NO --show "project:new*3.5,open2*3,session1*4,claim1*5,session2*3,topic1*5,recap3*6"      # projects-session-demo.gif
   ```
 
