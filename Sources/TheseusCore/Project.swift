@@ -1,6 +1,6 @@
 import Foundation
 
-// Projects: a podcast's episodes, or a group's conversations. A session says which project it is in (`SessionMeta.project`),
+// Projects: sessions that belong together, such as a podcast's episodes. A session says which project it is in (`SessionMeta.project`),
 // and is otherwise untouched: everything here points at sessions by id, line and map node. No AppKit or SwiftUI, and
 // nothing here calls a model.
 
@@ -13,17 +13,11 @@ struct Project: Codable, Identifiable, Hashable {
 
     var id: String
     var name: String
-    /// A podcast has episodes; anything else has conversations.
-    var podcast: Bool
     var createdAt: Date
     var keptOut: [KeptOut]? = nil
 
-    /// What its sessions are called on screen: "Episodes", "9 episodes".
-    var sessionsTitle: String { podcast ? "Episodes" : "Conversations" }
-    func count(_ n: Int) -> String {
-        let word = podcast ? "episode" : "conversation"
-        return n == 1 ? "1 \(word)" : "\(n) \(word)s"
-    }
+    /// "9 sessions".
+    static func count(_ n: Int) -> String { n == 1 ? "1 session" : "\(n) sessions" }
 
     /// Whether a session, or one topic of it, is used when earlier sessions are looked up and connected.
     func remembers(_ session: String, topic: String? = nil) -> Bool { keptOut?.contains(KeptOut(session: session, topic: topic)) != true }
@@ -60,8 +54,8 @@ struct Project: Codable, Identifiable, Hashable {
     }
 
     /// Makes and saves a new project; nil if it couldn't be written.
-    static func create(name: String, podcast: Bool) -> Project? {
-        let p = Project(id: Session.newSessionId(), name: name.trimmingCharacters(in: .whitespacesAndNewlines), podcast: podcast, createdAt: Date())
+    static func create(name: String) -> Project? {
+        let p = Project(id: Session.newSessionId(), name: name.trimmingCharacters(in: .whitespacesAndNewlines), createdAt: Date())
         return p.save() ? p : nil
     }
 

@@ -26,12 +26,12 @@ enum SessionText: CaseIterable {
     case noReliableAnswer, couldntFinish, searchedNoAnswer, foundNoAnswer, cantReachClaude, keyNotAccepted, declined, askAgain
     // Cards that rest on earlier sessions of a project, and the answer when they have nothing on it.
     case fromEarlier, earlierSessions, episodeNumber
-    case notInEpisodes, notInConversations, notFoundUnread, notAmongTopics, oneEpisode, severalEpisodes, oneConversation, severalConversations
+    case notInSessions, notFoundUnread, notAmongTopics, oneSession, severalSessions
     case couldBeMissed, partUnread, andMore
     // A topic of the map that other sessions of the project discuss too.
     case alsoIn, listComma
     // What a session came back to from the project's earlier ones, in its recap.
-    case connectionsEpisodes, connectionsConversations, thisEpisode, thisConversation, inOneTheme, inThemes
+    case connections, thisSession, inOneTheme, inThemes
     case sameSubject, samePoint, otherSide, picksUp, changeOfMind, changeOfMindAsk, lookingForConnections, notComparedYet
     // Claims worth checking, under the cards.
     case worthChecking, notCheckedYet, checking, checkedNoAnswer, checkedIn, checkedOn, check, checkNamed, checkAgain, checkAgainNamed, showAll, showFewer, toCheck
@@ -102,24 +102,19 @@ enum SessionText: CaseIterable {
         case .fromEarlier: "From earlier"
         case .earlierSessions: "Earlier Sessions"
         case .episodeNumber: "Ep %@"
-        case .notInEpisodes: "Not found in earlier episodes"
-        case .notInConversations: "Not found in earlier conversations"
+        case .notInSessions: "Not found in earlier sessions"
         case .notFoundUnread: "Not found, but not everything could be read"
         case .notAmongTopics: "It isn't among the topics and main points of %@ searched."
-        case .oneEpisode: "the one episode"
-        case .severalEpisodes: "the %d episodes"
-        case .oneConversation: "the one conversation"
-        case .severalConversations: "the %d conversations"
+        case .oneSession: "the one session"
+        case .severalSessions: "the %d sessions"
         case .couldBeMissed: "A passing remark could be missed."
         case .partUnread: "Part of %@ couldn't be read, so it could be there."
         case .andMore: "%@ and %d more"
         case .alsoIn: "Also in %@"
         case .listComma: ", "
 
-        case .connectionsEpisodes: "Connections to Earlier Episodes"
-        case .connectionsConversations: "Connections to Earlier Conversations"
-        case .thisEpisode: "This episode"
-        case .thisConversation: "This conversation"
+        case .connections: "Connections to Earlier Sessions"
+        case .thisSession: "This session"
         case .inOneTheme: "Added to %d theme in %@"
         case .inThemes: "Added to %d themes in %@"
         case .sameSubject: "Same Subject"
@@ -270,16 +265,16 @@ enum SessionText: CaseIterable {
         .askAgain: "请再问一次。",
 
         .fromEarlier: "此前谈到", .earlierSessions: "以往的讨论", .episodeNumber: "第 %@ 集",
-        .notInEpisodes: "往期节目中未找到", .notInConversations: "以往的对话中未找到",
+        .notInSessions: "以往的讨论中未找到",
         .notFoundUnread: "未找到，但有部分内容无法读取",
         .notAmongTopics: "已查看%@的话题和要点，没有找到。",
-        .oneEpisode: "仅有的 1 期节目", .severalEpisodes: " %d 期节目", .oneConversation: "仅有的 1 次对话", .severalConversations: " %d 次对话",
+        .oneSession: "仅有的 1 次讨论", .severalSessions: " %d 次讨论",
         .couldBeMissed: "一带而过的内容可能会漏掉。",
         .partUnread: "%@有部分内容无法读取，也许就在其中。", .andMore: "%@等，另有 %d 次",
         .alsoIn: "%@也谈到", .listComma: "、",
 
-        .connectionsEpisodes: "与往期节目的联系", .connectionsConversations: "与以往对话的联系",
-        .thisEpisode: "本集", .thisConversation: "本次对话",
+        .connections: "与以往讨论的联系",
+        .thisSession: "本次讨论",
         .inOneTheme: "已加入 %d 个主题，所属项目：%@", .inThemes: "已加入 %d 个主题，所属项目：%@",
         .sameSubject: "同一话题", .samePoint: "观点相同", .otherSide: "观点相反", .picksUp: "接续此前的问题",
         .changeOfMind: "看法改变", .changeOfMindAsk: "看法改变了？",

@@ -90,8 +90,8 @@ extension AppModel {
         return Files.readJSON(Session.root.appendingPathComponent(entry.folder).appendingPathComponent("cards.json"), as: [Card].self)?.first { $0.id == e.card }
     }
 
-    func createProject(name: String, podcast: Bool, adding s: SessionSummary?) {
-        guard let p = Project.create(name: name, podcast: podcast) else {
+    func createProject(name: String, adding s: SessionSummary?) {
+        guard let p = Project.create(name: name) else {
             notice = ("Couldn’t make the project", "Theseus can’t write to \(Project.root.path).")
             return
         }
@@ -99,10 +99,9 @@ extension AppModel {
         openProject = p.id
     }
 
-    func update(_ p: Project, name: String, podcast: Bool) {
+    func update(_ p: Project, name: String) {
         var p = p
         p.name = name
-        p.podcast = podcast
         p.save()
         refreshLibrary()
     }

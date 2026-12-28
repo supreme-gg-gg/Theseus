@@ -314,7 +314,7 @@ struct OutlineSheet: View {
                 }
             }
             if !leftOpen.isEmpty {
-                Section("Left Open in Earlier \(app.project(id: project)?.sessionsTitle ?? "Sessions")") {
+                Section("Left Open in Earlier Sessions") {
                     ForEach(allOpen ? leftOpen : Array(leftOpen.prefix(Self.shownOpen))) { q in
                         LabeledContent {
                             let added = Outline.lines(text).contains(q.question)

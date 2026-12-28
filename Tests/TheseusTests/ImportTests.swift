@@ -424,7 +424,7 @@ final class ImportTests: ImportTestCase {
         let library = dir.appendingPathComponent("library"), at = library.appendingPathComponent("s1")
         Session.libraryOverride = library
         defer { Session.libraryOverride = nil }
-        let project = try XCTUnwrap(Project.create(name: "Rents", podcast: true))
+        let project = try XCTUnwrap(Project.create(name: "Rents"))
         let first = ready(try ImportRunner(audio: audio, dir: at, date: recorded, language: .english, seconds: 600))
         XCTAssertNil(ProjectIndex.Entry(sessionAt: at), "nothing in it yet")
         XCTAssertTrue(Project.put(sessionAt: at, in: project.id))

@@ -14,7 +14,7 @@ final class ProjectMemoryTests: SessionTestCase {
         try FileManager.default.createDirectory(at: library, withIntermediateDirectories: true)
         Session.libraryOverride = library
         dir = library.appendingPathComponent("today")
-        project = try XCTUnwrap(Project.create(name: "Night Shift", podcast: true))
+        project = try XCTUnwrap(Project.create(name: "Night Shift"))
         try earlier("one", title: "Episode 1: Homes", ["Rent caps made owners sell, and I think they backfire.", "I don't see it, people got to stay."])
         try earlier("two", title: "Episode 2: Trams", ["The tram should be free for everyone.", "Free trams would be packed by eight."])
     }
@@ -155,8 +155,8 @@ final class ProjectMemoryTests: SessionTestCase {
         s.setLanguage(.chinese)
         s.ask("我们聊过核电吗？")
         await settle(s)
-        XCTAssertEqual(s.cards.first?.headline, "往期节目中未找到")
-        XCTAssertEqual(s.cards.first?.detail, "已查看 2 期节目的话题和要点，没有找到。一带而过的内容可能会漏掉。")
+        XCTAssertEqual(s.cards.first?.headline, "以往的讨论中未找到")
+        XCTAssertEqual(s.cards.first?.detail, "已查看 2 次讨论的话题和要点，没有找到。一带而过的内容可能会漏掉。")
     }
 
     /// A project can hold sessions in different languages: the answer on its page is in the question's.
@@ -195,8 +195,8 @@ final class ProjectMemoryTests: SessionTestCase {
         let s = today()
         s.ask("What did we say about whales?")
         await settle(s)
-        XCTAssertEqual(s.cards.map(\.headline), ["Not found in earlier episodes"])
-        XCTAssertTrue(s.cards[0].detail.contains("the 2 episodes"))
+        XCTAssertEqual(s.cards.map(\.headline), ["Not found in earlier sessions"])
+        XCTAssertTrue(s.cards[0].detail.contains("the 2 sessions"))
         XCTAssertEqual(claude.count(.ask), 0, "nothing to answer from, nothing to pay for")
     }
 
@@ -405,12 +405,12 @@ final class ProjectMemoryTests: SessionTestCase {
         XCTAssertEqual(card.origin, .direct)
         claude.reply[.memory] = { _ in self.reminder("Nobody ever said these words") }
         let wrong = await page.ask("And Ana?")
-        XCTAssertEqual(wrong.headline, "Not found in earlier episodes", "no quote holds up, so there is no answer")
+        XCTAssertEqual(wrong.headline, "Not found in earlier sessions", "no quote holds up, so there is no answer")
         claude.reply[.lookup] = { _ in throw StandInClaude.offline }
         await page.ask("Anyone else?")
 
         let again = ProjectAnswers(project)
-        XCTAssertEqual(again.answers.map(\.headline), ["Ben: caps backfire", "Not found in earlier episodes", "Couldn't finish this one"])
+        XCTAssertEqual(again.answers.map(\.headline), ["Ben: caps backfire", "Not found in earlier sessions", "Couldn't finish this one"])
         XCTAssertGreaterThan(project.cost, 0)
         again.remove(card.id)
         XCTAssertEqual(ProjectAnswers(project).answers.count, 2)

@@ -15,7 +15,7 @@ final class EarlierChecksTests: SessionTestCase {
         try FileManager.default.createDirectory(at: library, withIntermediateDirectories: true)
         Session.libraryOverride = library
         dir = library.appendingPathComponent("today")
-        project = try XCTUnwrap(Project.create(name: "Night Shift", podcast: true))
+        project = try XCTUnwrap(Project.create(name: "Night Shift"))
         let start = Date(timeIntervalSince1970: 1_780_000_000)
         func node(_ id: String, _ parent: String, _ type: NodeType, _ label: String, _ line: Int) -> MapNode {
             MapNode(id: id, parent: parent, type: type, label: label, summary: "", drift: .onTrack, evidence: .none, cardId: "", branchedFrom: "", firstLine: line)

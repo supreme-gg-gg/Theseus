@@ -61,7 +61,7 @@ struct ProjectThemes<Ask: View, Answers: View>: View {
     private var list: some View {
         List(selection: Binding(get: { current }, set: { if let s = $0 { shown = s } })) {
             if pages.isEmpty {
-                Text("A theme appears here when a second \(project.podcast ? "episode" : "conversation") returns to a subject.")
+                Text("A theme appears here when a second session returns to a subject.")
                     .foregroundStyle(.secondary)
                     .padding(.vertical, Space.small)
             }
@@ -193,7 +193,7 @@ struct EvidenceList: View {
 
     var body: some View {
         if evidence.groups.isEmpty {
-            Text("Cards with sources from this project’s \(project.sessionsTitle.lowercased()) appear here.")
+            Text("Cards with sources from this project’s sessions appear here.")
                 .foregroundStyle(.secondary)
                 .frame(maxWidth: .infinity, alignment: .leading)
         } else {

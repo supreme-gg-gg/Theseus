@@ -70,10 +70,10 @@ struct RecapConnections: Equatable {
     func markdown(in l: SessionLanguage) -> String {
         let sure = items.filter { !$0.asks }
         guard !sure.isEmpty else { return "" }
-        let here = l[project.podcast ? .thisEpisode : .thisConversation]
+        let here = l[.thisSession]
         func place(_ m: Moment, _ name: String?) -> String { name.map { "\($0) · \(Moment.time(m.seconds))" } ?? m.label(in: l) }
         func side(_ m: Moment, _ name: String?) -> String { "  - \(place(m, name))\(l[.colon])\(m.speaker.map { $0 + l[.colon] } ?? "")\(l.quoted(m.quote))\n" }
-        return "\n## \(l[project.podcast ? .connectionsEpisodes : .connectionsConversations])\n\n" + sure.map { i in
+        return "\n## \(l[.connections])\n\n" + sure.map { i in
             i.quoted ? "- **\(i.link.title(in: l))**\(l[.colon])\(i.subject)\n" + side(i.earlier[0], nil) + side(i.later[0], here)
                 : "- \(i.subject)\(l.text(.inBrackets, (i.earlier.map { place($0, nil) } + i.later.map { place($0, here) }).joined(separator: l[.semicolon])))\n"
         }.joined()

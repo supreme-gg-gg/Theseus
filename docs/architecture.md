@@ -226,7 +226,7 @@ A project is a folder too, next to the sessions: `~/Documents/Theseus Projects/<
 
 | File | What's in it |
 |---|---|
-| `project.json` | Name, whether it is a podcast, and the sessions and topics it doesn't remember |
+| `project.json` | Name, and the sessions and topics it doesn't remember |
 | `index.json` | What it remembers of each session. Rebuilt when a session changes |
 | `answers.json` | Questions asked on its page, with their answers |
 | `links.json` | Connections between two moments in different sessions, including removed ones, so they stay removed |

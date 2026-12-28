@@ -31,11 +31,10 @@ extension SessionText {
 
         // Cards that rest on earlier sessions of a project.
         .fromEarlier: "Von früher", .earlierSessions: "Frühere Gespräche", .episodeNumber: "Folge %@",
-        .notInEpisodes: "In früheren Folgen nicht gefunden", .notInConversations: "In früheren Gesprächen nicht gefunden",
+        .notInSessions: "In früheren Gesprächen nicht gefunden",
         .notFoundUnread: "Nicht gefunden, aber nicht alles war lesbar",
         .notAmongTopics: "Unter den Themen und Hauptpunkten %@ kommt es nicht vor.",
-        .oneEpisode: "der einen durchsuchten Folge", .severalEpisodes: "der %d durchsuchten Folgen",
-        .oneConversation: "des einen durchsuchten Gesprächs", .severalConversations: "der %d durchsuchten Gespräche",
+        .oneSession: "des einen durchsuchten Gesprächs", .severalSessions: "der %d durchsuchten Gespräche",
         .couldBeMissed: "Eine beiläufige Bemerkung kann dabei fehlen.",
         .partUnread: "Ein Teil von %@ war nicht lesbar, es könnte also dort stehen.", .andMore: "%@ und %d weitere",
         .alsoIn: "Auch besprochen: %@", .listComma: ", ",
@@ -84,8 +83,8 @@ extension SessionText {
         .nothingMapped: "In dieser Sitzung wurden keine Themen erfasst.",
         .noTopicsMapped: "In diesem Gespräch wurden keine Themen erfasst.",
 
-        .connectionsEpisodes: "Bezüge zu früheren Folgen", .connectionsConversations: "Bezüge zu früheren Gesprächen",
-        .thisEpisode: "Diese Folge", .thisConversation: "Dieses Gespräch",
+        .connections: "Bezüge zu früheren Gesprächen",
+        .thisSession: "Dieses Gespräch",
         .inOneTheme: "Zu %d Leitthema in %@ hinzugefügt", .inThemes: "Zu %d Leitthemen in %@ hinzugefügt",
         .sameSubject: "Gleiches Thema", .samePoint: "Gleicher Standpunkt", .otherSide: "Gegenposition", .picksUp: "Greift eine Frage auf",
         .changeOfMind: "Meinung geändert", .changeOfMindAsk: "Meinung geändert?",
@@ -126,11 +125,10 @@ extension SessionText {
 
         // Cards that rest on earlier sessions of a project.
         .fromEarlier: "De antes", .earlierSessions: "Sesiones anteriores", .episodeNumber: "Ep. %@",
-        .notInEpisodes: "No aparece en episodios anteriores", .notInConversations: "No aparece en conversaciones anteriores",
+        .notInSessions: "No aparece en sesiones anteriores",
         .notFoundUnread: "No aparece, pero no se pudo leer todo",
         .notAmongTopics: "No está entre los temas y puntos principales %@.",
-        .oneEpisode: "del único episodio revisado", .severalEpisodes: "de los %d episodios revisados",
-        .oneConversation: "de la única conversación revisada", .severalConversations: "de las %d conversaciones revisadas",
+        .oneSession: "de la única sesión revisada", .severalSessions: "de las %d sesiones revisadas",
         .couldBeMissed: "Un comentario de pasada puede haberse escapado.",
         .partUnread: "Parte de %@ no se pudo leer, así que podría estar ahí.", .andMore: "%@ y %d más",
         .alsoIn: "También: %@", .listComma: ", ",
@@ -177,8 +175,8 @@ extension SessionText {
         .nothingMapped: "No se registraron temas en esta sesión.",
         .noTopicsMapped: "No se registraron temas en esta conversación.",
 
-        .connectionsEpisodes: "Conexiones con episodios anteriores", .connectionsConversations: "Conexiones con conversaciones anteriores",
-        .thisEpisode: "Este episodio", .thisConversation: "Esta conversación",
+        .connections: "Conexiones con sesiones anteriores",
+        .thisSession: "Esta sesión",
         .inOneTheme: "Añadido a %d tema recurrente de %@", .inThemes: "Añadido a %d temas recurrentes de %@",
         .sameSubject: "Mismo tema", .samePoint: "Misma postura", .otherSide: "Postura contraria", .picksUp: "Retoma una pregunta",
         .changeOfMind: "Cambio de opinión", .changeOfMindAsk: "¿Cambio de opinión?",
@@ -219,11 +217,10 @@ extension SessionText {
 
         // Cards that rest on earlier sessions of a project.
         .fromEarlier: "Précédemment", .earlierSessions: "Sessions précédentes", .episodeNumber: "Ép. %@",
-        .notInEpisodes: "Introuvable dans les épisodes précédents", .notInConversations: "Introuvable dans les conversations précédentes",
+        .notInSessions: "Introuvable dans les sessions précédentes",
         .notFoundUnread: "Introuvable, mais tout n’a pas pu être lu",
         .notAmongTopics: "Ce n’est pas parmi les sujets et points principaux %@.",
-        .oneEpisode: "du seul épisode consulté", .severalEpisodes: "des %d épisodes consultés",
-        .oneConversation: "de la seule conversation consultée", .severalConversations: "des %d conversations consultées",
+        .oneSession: "de la seule session consultée", .severalSessions: "des %d sessions consultées",
         .couldBeMissed: "Une remarque faite en passant peut avoir échappé.",
         .partUnread: "Une partie de %@ n’a pas pu être lue, cela pourrait donc s’y trouver.", .andMore: "%@ et %d autres",
         .alsoIn: "Abordé aussi\u{00A0}: %@", .listComma: ", ",
@@ -271,8 +268,8 @@ extension SessionText {
         .nothingMapped: "Aucun sujet n’a été relevé pendant cette session.",
         .noTopicsMapped: "Aucun sujet n’a été relevé dans cette conversation.",
 
-        .connectionsEpisodes: "Liens avec les épisodes précédents", .connectionsConversations: "Liens avec les conversations précédentes",
-        .thisEpisode: "Cet épisode", .thisConversation: "Cette conversation",
+        .connections: "Liens avec les sessions précédentes",
+        .thisSession: "Cette session",
         .inOneTheme: "Ajouté à %d thème de %@", .inThemes: "Ajouté à %d thèmes de %@",
         .sameSubject: "Même sujet", .samePoint: "Même point de vue", .otherSide: "Point de vue opposé", .picksUp: "Reprend une question",
         .changeOfMind: "Changement d’avis", .changeOfMindAsk: "Changement d’avis\u{00A0}?",

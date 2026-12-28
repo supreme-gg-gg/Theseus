@@ -90,7 +90,7 @@ struct ProjectPage: View {
                 .help("Put sessions you already have in this project")
             Picker("Show", selection: Binding(get: { tab }, set: { place.wrappedValue.tab = $0 })) {
                 Text("Themes").tag(ProjectPlace.Tab.themes)
-                Text(project.sessionsTitle).tag(ProjectPlace.Tab.sessions)
+                Text("Sessions").tag(ProjectPlace.Tab.sessions)
                 Text("Evidence").tag(ProjectPlace.Tab.evidence)
             }
             .pickerStyle(.segmented)
@@ -106,9 +106,9 @@ struct ProjectPage: View {
         }
     }
 
-    /// "9 episodes · Ben, Ana · last on Dec 12", and what is still to be connected.
+    /// "9 sessions · Ben, Ana · last on Dec 12", and what is still to be connected.
     private var facts: String {
-        var out = [project.count(sessions.count)]
+        var out = [Project.count(sessions.count)]
         let people = index.people
         if !people.isEmpty { out.append(people.prefix(4).joined(separator: ", ") + (people.count > 4 ? " and \(people.count - 4) more" : "")) }
         if let last = sessions.first?.createdAt { out.append("last on \(Moment.day(last))") }
@@ -128,7 +128,7 @@ struct ProjectPage: View {
     private var answerList: some View {
         VStack(alignment: .leading, spacing: Space.medium) {
             Text("Your Questions").font(.title2.weight(.semibold))
-            ForEach(answers.pending, id: \.self) { PendingCard(title: "Looking through earlier \(project.sessionsTitle.lowercased())", text: $0) }
+            ForEach(answers.pending, id: \.self) { PendingCard(title: "Looking through earlier sessions", text: $0) }
             ForEach(answers.answers.reversed()) { c in
                 CardView(card: c, session: nil, inline: true, remove: { removing = c })
                     .environment(\.sessionLanguage, SessionLanguage.of(c.question ?? ""))   // an answer is in its question's language
@@ -142,7 +142,7 @@ struct ProjectPage: View {
             .controlSize(.large)
             .focused($asking)
             .disabled(sessions.isEmpty)
-            .help("Answers come only from what was said in this project’s \(project.sessionsTitle.lowercased()) (⌘K)")
+            .help("Answers come only from what was said in this project’s sessions (⌘K)")
             .onSubmit {
                 let q = question.trimmingCharacters(in: .whitespacesAndNewlines)
                 guard !q.isEmpty, !answers.pending.contains(q) else { return }
@@ -156,7 +156,7 @@ struct ProjectPage: View {
 
     @ViewBuilder private var sessionList: some View {
         if sessions.isEmpty {
-            Text("Nothing here yet. Press \(podcastMode ? "Record" : "Listen") to start \(project.podcast ? "an episode" : "a conversation"), import recordings, or add sessions you already have.")
+            Text("Nothing here yet. Press \(podcastMode ? "Record" : "Listen") to start a session, import recordings, or add sessions you already have.")
                 .foregroundStyle(.secondary)
                 .frame(maxWidth: .infinity, alignment: .leading)
         } else {
@@ -238,7 +238,7 @@ private struct ProjectSessionRow: View {
     @ViewBuilder private var commands: some View {
         Button("Open") { app.open(summary) }
         Divider()
-        Toggle("Remember This \(project.podcast ? "Episode" : "Conversation")",
+        Toggle("Remember This Session",
                isOn: Binding(get: { project.remembers(summary.id) }, set: { app.remember(summary, in: project, $0) }))
         if !topics.isEmpty {
             Menu("Topics to Remember") {
@@ -299,13 +299,11 @@ struct ProjectEditSheet: View {
     let project: Project?
     let adding: SessionSummary?
     @State private var name: String
-    @State private var podcast: Bool
 
     init(project: Project?, adding: SessionSummary?) {
         self.project = project
         self.adding = adding
         _name = State(initialValue: project?.name ?? "")
-        _podcast = State(initialValue: project?.podcast ?? PodcastMode.isOn)
     }
 
     private var trimmed: String { name.trimmingCharacters(in: .whitespacesAndNewlines) }
@@ -314,11 +312,8 @@ struct ProjectEditSheet: View {
         Form {
             Section {
                 TextField("Name", text: $name, prompt: Text("Book Club"))
-                Toggle("This is a podcast", isOn: $podcast)
             } header: {
                 Text(project == nil ? "New Project" : "Edit Project")
-            } footer: {
-                Text(podcast ? "Its sessions are called episodes." : "Its sessions are called conversations.").foregroundStyle(.secondary)
             }
         }
         .formStyle(.grouped)
@@ -327,7 +322,7 @@ struct ProjectEditSheet: View {
             ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
             ToolbarItem(placement: .confirmationAction) {
                 Button(project == nil ? "Create" : "Save") {
-                    if let project { app.update(project, name: trimmed, podcast: podcast) } else { app.createProject(name: trimmed, podcast: podcast, adding: adding) }
+                    if let project { app.update(project, name: trimmed) } else { app.createProject(name: trimmed, adding: adding) }
                     dismiss()
                 }
                 .disabled(trimmed.isEmpty)
@@ -369,7 +364,7 @@ struct AddSessionsSheet: View {
             .overlay { if free.isEmpty { Text("Every session is in a project.").foregroundStyle(.secondary) } }
             Divider()
             HStack(spacing: Space.medium) {
-                Text("Theseus looks for themes they share with the other \(project.sessionsTitle.lowercased()). That costs a few cents each.")
+                Text("Theseus looks for themes they share with the other sessions. That costs a few cents each.")
                     .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                 Spacer()
                 Button("Cancel", role: .cancel) { dismiss() }.keyboardShortcut(.cancelAction)

@@ -95,7 +95,7 @@ Sessions are stored in `~/Documents/Theseus Sessions/`, and projects in `~/Docum
 
 *A made-up podcast with eight episodes: two of its themes, a quote opened at its moment, the evidence checked, and questions asked about earlier episodes.*
 
-**Make one:** press **+** beside **Projects** in the sidebar, or File → **New Project…**. Turn on **This is a podcast** to have its sessions called episodes.
+**Make one:** press **+** beside **Projects** in the sidebar, or File → **New Project…**.
 
 **Put sessions in it**, any of these ways:
 
@@ -114,11 +114,11 @@ Sessions are stored in `~/Documents/Theseus Sessions/`, and projects in `~/Docum
 
 When you end a session, Theseus compares it with the earlier ones, which takes about a minute and never holds up the recap. Until a session has been compared, the line under the project's name says so, and Theseus tries again when you open the page. It never starts while you are listening.
 
-**Episodes** (or **Conversations**) lists the sessions with their themes. Press **…** beside one to choose what the project remembers: turn off **Remember This Episode**, or a single topic under **Topics to Remember**. What is left out no longer shows in themes or in answers. The session itself is unchanged, and you can turn it back on.
+**Sessions** lists the sessions with their themes. Press **…** beside one to choose what the project remembers: turn off **Remember This Session**, or a single topic under **Topics to Remember**. What is left out no longer shows in themes or in answers. The session itself is unchanged, and you can turn it back on.
 
-**In the recap,** **Connections to Earlier Episodes** shows each subject the session came back to, with a button to the moment in each episode. **Remove** takes a wrong one out of the themes and the map as well, and Theseus won't add it again. **Undo** brings it back while the recap is open.
+**In the recap,** **Connections to Earlier Sessions** shows each subject the session came back to, with a button to the moment in each session. **Remove** takes a wrong one out of the themes and the map as well, and Theseus won't add it again. **Undo** brings it back while the recap is open.
 
-**On the map,** a topic that belongs to a theme says where else it came up, such as **Also in Ep 2, 5**. Click the topic for what was said there, in the last two if there are more, and a button to each moment. This shows once a session has ended and been compared. While you are talking, only a topic you took over from **Left Open in Earlier Episodes** shows it.
+**On the map,** a topic that belongs to a theme says where else it came up, such as **Also in Ep 2, 5**. Click the topic for what was said there, in the last two if there are more, and a button to each moment. This shows once a session has ended and been compared. While you are talking, only a topic you took over from **Left Open in Earlier Sessions** shows it.
 
 **Evidence** lists every card with sources from the project's sessions, under the theme it came up in, with the date it was checked. Click one to see the whole card and its sources. Cards that belong to no theme come last.
 
@@ -130,7 +130,7 @@ To take a session out, press **…** → **Remove from Project**, or right-click
 
 *The same made-up podcast. First a new session's outline, then a claim that already has a card, the map of an episode that has ended, and the recap of another. The claim and the map were written by hand for this demo.*
 
-**Before you start,** a new session's outline sheet has **Left Open in Earlier Episodes**: questions the maps of earlier sessions still have open, the newest first. Press **Add** to put one in the outline. Once you start talking, it shows on the map as a topic to come.
+**Before you start,** a new session's outline sheet has **Left Open in Earlier Sessions**: questions the maps of earlier sessions still have open, the newest first. Press **Add** to put one in the outline. Once you start talking, it shows on the map as a topic to come.
 
 **When a claim was already checked** in an earlier session, Theseus can show that card under **Worth Checking** instead of looking it up again. The line says when it was checked, such as **Checked in Ep 2 · Oct 20**. Click the headline for the whole card, or press **Check Again** to look it up now. Theseus does this only when it is sure the claim is the same and about something that is over: it names a past year, is in the past tense and has the same words. So you will rarely see it. Every other claim is checked as usual, and so is every claim in a language other than English. On **Quiet** and **Off** it never shows.
 

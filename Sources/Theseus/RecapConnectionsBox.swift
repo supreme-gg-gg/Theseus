@@ -51,7 +51,7 @@ struct RecapConnectionsBox: View {
     private func box(_ c: RecapConnections) -> some View {
         VStack(alignment: .leading, spacing: Space.medium) {
             VStack(alignment: .leading, spacing: 2) {
-                Text(language[c.project.podcast ? .connectionsEpisodes : .connectionsConversations]).font(.title3.weight(.semibold))
+                Text(language[.connections]).font(.title3.weight(.semibold))
                 if c.waiting {
                     Text(language[filer.working[c.project.id] != nil ? .lookingForConnections : .notComparedYet]).font(.callout).foregroundStyle(.secondary)
                 } else if c.themes > 0 {
@@ -80,7 +80,7 @@ struct RecapConnectionsBox: View {
                     if i.link.kind != .alsoDiscussed { Text(i.link.title(in: language)).font(.caption.weight(.semibold)).foregroundStyle(.secondary) }
                     Text(i.subject).font(.headline).fixedSize(horizontal: false, vertical: true)
                 }
-                let here = language[project.podcast ? .thisEpisode : .thisConversation]
+                let here = language[.thisSession]
                 if i.quoted {
                     side(i.earlier[0])
                     side(i.later[0], name: here)
