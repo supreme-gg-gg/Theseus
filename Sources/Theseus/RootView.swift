@@ -120,7 +120,7 @@ struct SessionView: View {
         .onAppear { if app.recapOnOpen { app.recapOnOpen = false; showRecap = true } }
         .onChange(of: app.showOutlineRequest) { showOutline = true }
         .navigationTitle(windowTitle)
-        .navigationSubtitle(projectName)
+        .navigationSubtitle(app.project(of: session.summary)?.name ?? "")
         .toolbar { toolbar }
         .onChange(of: app.isListening) { _, listening in
             if listening, showTranscript {
@@ -141,19 +141,12 @@ struct SessionView: View {
             : session.meta.title
     }
 
-    /// The project it is in, unless the button back to that project says so already.
-    private var projectName: String {
-        guard let p = app.project(of: session.summary), p.id != app.projectToGoBackTo?.id else { return "" }
-        return p.name
-    }
-
     // Plain system items: the toolbar draws their shape, size and hover. Each is also a menu command.
     @ToolbarContentBuilder private var toolbar: some ToolbarContent {
         if let p = app.projectToGoBackTo {
             ToolbarItem(placement: .navigation) {
-                Button { app.backToProject() } label: { Label { Text(p.name).lineLimit(1).frame(maxWidth: 160) } icon: { Image(systemName: "chevron.backward") } }
-                    .labelStyle(.titleAndIcon)
-                    .accessibilityLabel("Back to \(p.name)")
+                Button { app.backToProject() } label: { Label("Back to \(p.name)", systemImage: "chevron.backward") }
+                    .labelStyle(.iconOnly)
                     .help("Back to “\(p.name)” (⌘[)")
             }
             ToolbarSpacer(.fixed, placement: .navigation)

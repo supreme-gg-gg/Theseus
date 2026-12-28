@@ -242,7 +242,7 @@ The two long benchmark clips are `samples/external/shapiro-destiny-35min.txt` an
 
 ## Languages
 
-A session is held in one language, chosen before it starts: for that session alone under **Cards** or in the **Session** menu on the Mac and under **Listen** on the iPhone. It starts as the language of new sessions, which is in Settings on both apps. Once something has been said it is fixed, and it is saved with the session (`language` in `meta.json`; absent for English). Mixing languages in one session is not supported.
+A session is held in one language, chosen before it starts: for that session alone in **Session → Language** on the Mac and under **Listen** on the iPhone. It starts as the language of new sessions, which is in Settings on both apps. Once something has been said it is fixed, and it is saved with the session (`language` in `meta.json`; absent for English). Mixing languages in one session is not supported.
 
 A language is data, not code. `SessionLanguage.tested` in `Language.swift` has one entry for each language, and the apps list only those: English, Chinese (Mandarin, `zh-CN`), French (`fr-FR`), German (`de-DE`), Japanese (`ja-JP`), Korean (`ko-KR`) and Spanish (`es-ES`). Each is heard as its main region speaks it; another region would be one more entry. The list is kept short so that every language on it can be checked. Every picker (Settings on both apps, the one for a single session, the import sheet) reads the same list through `LanguageChoices`, which leaves out a language the device's recognizer has no locale for (`ModelSetup.supportedLanguages`). `theseus languages` prints the list, which speech models are installed and which the system is keeping. An entry sets:
 

@@ -63,13 +63,7 @@ struct CardsColumn: View {
                                 .transition(.asymmetric(insertion: .move(edge: .top).combined(with: .opacity), removal: .opacity))
                         }
                         if visible.isEmpty && session.pendingQuestions.isEmpty && session.checkingClaim == nil && session.claims.isEmpty {
-                            VStack(alignment: .leading, spacing: Space.small) {
-                                EmptyCardsHint(imported: session.meta.importedFrom != nil, wakePhrase: session.language.wakePhrase)
-                                if session.canChangeLanguage {
-                                    LanguagePicker(session: session, listening: app.isListening).padding(.horizontal, Space.small)
-                                }
-                            }
-                            .frame(maxWidth: .infinity, alignment: .leading)
+                            EmptyCardsHint(imported: session.meta.importedFrom != nil, wakePhrase: session.language.wakePhrase)
                         }
                         ClaimList(session: session, opened: $openedClaims) { e in
                             EarlierCard(check: e, project: session.meta.project)
@@ -118,7 +112,7 @@ struct CardFrequencyPicker: View {
     }
 }
 
-/// The language this session is held in: under the hint of a session that hasn't started, and in the Session menu.
+/// The language this session is held in: in the Session menu.
 /// It can't be changed once something was said or while listening. It leaves the language of new sessions (Settings) alone.
 struct LanguagePicker: View {
     @ObservedObject var session: Session
